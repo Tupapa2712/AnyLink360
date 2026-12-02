@@ -600,7 +600,7 @@ static VOID notify_pad_connected(uint8_t userIndex, BT360_PAD_TYPE padType) {
     char  ascii[96];
     size_t i;
 
-    RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360: %s conectado (Jugador %u)",
+    RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360: %s connected (Player %u)",
                 pName, (unsigned)(userIndex + 1u));
     ascii[sizeof(ascii) - 1u] = '\0';
     for (i = 0; i < 95u && ascii[i]; i++) {
@@ -717,7 +717,7 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
 
     BtLog_Printf("BT360: Escaneo Classic GIAC(12.8s) + BLE(8s) iniciado (%lu s, autoConnect=%d).",
                  (unsigned long)durationSec, (int)autoConnect);
-    BtXInput_Notify(L"BT360: Buscando mandos y audio BT...");
+    BtXInput_Notify(L"BT360: Scanning for controllers & BT audio...");
 }
 
 static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType, const char* name, BT360_PAD_TYPE padType) {
@@ -982,7 +982,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                 BtLog_Printf("HID: Mando desconectado cid=%u (%s)",
                              (unsigned)cid, BtHid_PadTypeName(pad->padType));
                 free_active_pad(pad);
-                BtXInput_Notify(L"BT360: Mando Bluetooth desconectado");
+                BtXInput_Notify(L"BT360: Bluetooth controller disconnected");
             }
             break;
         }
@@ -1218,7 +1218,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                              g_localBdAddr[3], g_localBdAddr[4], g_localBdAddr[5]);
                 BtLog_Printf("============================================================");
 
-                BtXInput_Notify(L"BT360: Dongle Bluetooth listo");
+                BtXInput_Notify(L"BT360: Bluetooth dongle ready");
                 g_pageTimeoutSet = FALSE; /* Applied safely in TickPassive once HCI command slot is free */
 
                 /* Only run initial boot scan if NO devices are paired yet; otherwise stay immediately connectable! */
@@ -1551,7 +1551,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             if (pad != NULL && pad->isBle) {
                 BtLog_Printf("BLE: Mando desconectado handle=0x%04X", (unsigned)handle);
                 free_active_pad(pad);
-                BtXInput_Notify(L"BT360: Mando BLE desconectado");
+                BtXInput_Notify(L"BT360: BLE controller disconnected");
             }
             if (g_lastIncomingAudioValid && BtAudio_GetState() == BT360_AUDIO_STATE_IDLE && !g_audioManualDisconnect) {
                 ULONG k;
@@ -1835,13 +1835,13 @@ VOID BtHost_TickPassive(VOID) {
         g_btstackPoweredOn = FALSE;
         g_btstackWorking   = FALSE;
         hci_power_control(HCI_POWER_OFF);
-        BtXInput_Notify(L"BT360: Dongle Bluetooth desconectado");
+        BtXInput_Notify(L"BT360: Bluetooth dongle disconnected");
     }
 
     /* Check DualShock 3 / DualShock 4 USB Bluetooth pairing completions */
     if (BtUsb_ConsumeDs3PairedFlag()) {
         g_ds3RecentlyPaired = TRUE;
-        BtXInput_Notify(L"BT360: DualShock 3 emparejado! Desconecta USB y pulsa PS");
+        BtXInput_Notify(L"BT360: DualShock 3 paired! Unplug USB & press PS");
     }
     {
         uint8_t ds4Addr[6];
@@ -1852,7 +1852,7 @@ VOID BtHost_TickPassive(VOID) {
             gap_store_link_key_for_bd_addr(ds4Addr, ds4Key, COMBINATION_KEY);
             BtLog_Printf("BT360: Link Key de DualShock 4 (%02X:%02X:%02X:%02X:%02X:%02X) guardada en bt360_keys.bin!",
                          ds4Addr[0], ds4Addr[1], ds4Addr[2], ds4Addr[3], ds4Addr[4], ds4Addr[5]);
-            BtXInput_Notify(L"BT360: DualShock 4 emparejado! Desconecta USB y pulsa PS");
+            BtXInput_Notify(L"BT360: DualShock 4 paired! Unplug USB & press PS");
         }
     }
 
@@ -1860,7 +1860,7 @@ VOID BtHost_TickPassive(VOID) {
     if (g_btstackWorking && BtXInput_PollQuickScanCombo()) {
         if (g_scanning) {
             host_stop_scan_internal();
-            BtXInput_Notify(L"BT360: Escaneo detenido");
+            BtXInput_Notify(L"BT360: Scan stopped");
         } else {
             host_start_scan_internal(30u, TRUE);
         }
@@ -1879,16 +1879,16 @@ VOID BtHost_TickPassive(VOID) {
                 DWORD nv = (ast.volume <= 90u) ? ((DWORD)ast.volume + 10u) : 100u;
                 BtAudio_SetVolume(nv);
                 g_a2dpVolume = nv;
-                RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volumen %lu%%", (unsigned long)nv);
+                RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volume %lu%%", (unsigned long)nv);
             } else if (hk == -1) {
                 DWORD nv = (ast.volume >= 10u) ? ((DWORD)ast.volume - 10u) : 0u;
                 BtAudio_SetVolume(nv);
                 g_a2dpVolume = nv;
-                RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volumen %lu%%", (unsigned long)nv);
+                RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volume %lu%%", (unsigned long)nv);
             } else {
                 BOOL nm = ast.muted ? FALSE : TRUE;
                 BtAudio_SetMute(nm);
-                RtlSnprintf(ascii, sizeof(ascii) - 1u, nm ? "BT360 Audio: Silenciado" : "BT360 Audio: Sonido activo");
+                RtlSnprintf(ascii, sizeof(ascii) - 1u, nm ? "BT360 Audio: Muted" : "BT360 Audio: Sound active");
             }
             ascii[sizeof(ascii) - 1u] = '\0';
             for (k = 0; k < 63u && ascii[k]; k++) msg[k] = (WCHAR)(unsigned char)ascii[k];

@@ -1,66 +1,115 @@
-# BT360 — Bluetooth Controllers, USB HID & A2DP Audio System Plugin for Xbox 360
+# BT360
 
-**BT360** is a resident Xbox 360 system plugin (`bt360.xex`, base `0x81E60000`, 100% static memory, zero CRT in `DISPATCH_LEVEL`) paired with a modern **Xbox 360 Blades / XBLA** D3D9 companion app (`bt360_manager.xex`).
+**BT360** is a free, open-source Bluetooth & USB controller + wireless Bluetooth audio plugin and companion app for **Xbox 360** consoles (**ABadAvatar / RGH / JTAG**).
 
-It adds native **Bluetooth Classic HID**, **Bluetooth Low Energy (BLE HOGP)**, **Wired USB HID + UsbdSecPatch**, **persistent per-controller button remapping**, and **low-latency Bluetooth A2DP SBC system/game audio** to RGH/JTAG Xbox 360 consoles (tested on retail kernel `2.0.17559.0`).
+Plug a standard USB Bluetooth adapter into your Xbox 360 to connect **Bluetooth controllers**, **USB / 2.4 GHz dongle controllers** (up to **4 players simultaneously**), and **Bluetooth headphones or speakers** — with a clean Xbox 360 Blades interface to pair devices, adjust volume, and remap buttons.
 
 ---
 
 ## Features
 
-- **Multi-Controller Bluetooth & USB Coexistence (up to 4 XInput ports):**
-  - **Bluetooth Classic HID:** DualShock 3 (with USB auto-pairing of host MAC), DualShock 4 (with USB Link Key pairing), DualSense, Nintendo Switch Pro, and Generic HID gamepads.
-  - **Bluetooth LE (HOGP):** Xbox One S / Xbox Series X\|S wireless controllers.
-  - **Wired USB HID + Integrated `UsbdSecPatch`:** PlayStation/Nintendo USB HID controllers + native 3rd-party XInput USB controllers/receivers (e.g., GameSir 2.4 GHz receivers) with hot-plug support and rumble.
-- **Bluetooth Audio (A2DP Source + SBC + Xbox 360 Kernel MEC):**
-  - Captures 48 kHz 5.1 system & game audio via Xbox 360 kernel MEC (`XAudioRegisterRenderDriverMECClient` / `XAudioCaptureRenderDriverFrame`) and streams Joint Stereo SBC to Bluetooth headphones and speakers.
-  - Low-latency ring buffer (`~21 ms` pre-buffer, `drop-oldest` ceiling) with TX priority for HID over A2DP Media and ACL backpressure so audio never starves gamepads.
-  - **Global In-Game Volume Hotkeys:** `LB + RB + D-Pad Up / Down` (volume) and `LB + RB + D-Pad Left / Right` (mute) anywhere in Aurora or games.
-- **Autonomous Auto-Reconnect & Persistent Storage:**
-  - Saves paired controllers and audio devices in `/Hdd1/bt360_paired.bin` and BTstack link/LE keys in `/Hdd1/bt360_keys.bin`.
-  - Automatically reconnects paired controllers and headphones/speakers in Aurora and in-game without opening `BT360 Manager`.
-- **Persistent Controller Remapping (`/Hdd1/bt360_maps.bin`):**
-  - 17-input remap including the **Xbox Guide button**, deadzone (`0–30%`), stick swap, axis inversion, 3 quick presets, live visual controller tester, and rumble test.
-- **Modern Xbox 360 Blades / XBLA UI (`bt360_manager.xex`):**
-  - Vertical animated Blades sidebar, anti-aliased Spanish UI, 4:3 SDTV (`480i/480p`) and 16:9 HDTV (`720p/1080p`) support.
+- **Up to 4 Controllers at Once:** Mix and match Bluetooth controllers, wired/2.4 GHz USB controllers, and native Xbox 360 controllers seamlessly across Ports 1–4.
+- **Bluetooth Headphones & Speakers (A2DP):** Stream your Xbox 360 game and dashboard audio wirelessly to Bluetooth headphones or speakers, with automatic reconnection on boot.
+- **Easy Volume Controls:** Adjust volume or mute from the BT360 app, or anytime **in-game** using quick controller shortcuts:
+  - `LB + RB + D-Pad Up` — Volume Up
+  - `LB + RB + D-Pad Down` — Volume Down
+  - `LB + RB + D-Pad Left` — Mute / Unmute
+- **Companion App in 4 Languages:** Includes **English** (default), **Español**, **Português**, and **Français**. Press `Y` on the Home screen to switch languages (saved automatically).
+- **Button Remapping & Rumble Test:** Remap buttons per controller, set stick deadzones, apply presets, and test vibration directly from the app.
 
 ---
 
-## Compatible Bluetooth USB Dongles
+## Easy Installation Guide
 
-BT360 dynamically detects **any standard USB Bluetooth HCI dongle** exposing USB Wireless Controller class `0xE0 / 0x01 / 0x01` and opens its Interrupt IN, Bulk IN, and Bulk OUT endpoints automatically.
+BT360 has two files included in the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
+1. **`bt360.xex`** — the background **BT360 plugin** (loaded automatically by DashLaunch when your console starts).
+2. **`bt360_manager.xex`** — the **BT360 app** (launched from Aurora or XeXMenu to pair devices, remap buttons, and control audio).
 
-- **Works out-of-the-box:** Standard HCI dongles with built-in ROM/flash firmware (no host OS firmware download required), including **CSR8510 A10 Bluetooth 4.0** (verified reference hardware, `VID 0x0A12 / PID 0x0001`), **Barrot**, **ATS2851**, and generic Bluetooth 2.0 / 4.0 / 5.0 / 5.3 HCI dongles with onboard firmware.
-- **Not supported (yet):** Dongles that require the host OS to upload a proprietary `.bin`/`.hcd` firmware patch on every boot (e.g., some **Broadcom BCM20702**, **Intel**, or flashless **Realtek RTL8761B** adapters).
+### Step 1: Install the BT360 Plugin
+1. Download `bt360.xex` from the latest [GitHub Release](https://github.com/Tupapa2712/bt360/releases).
+2. Copy `bt360.xex` to the root of your Xbox 360 hard drive (`Hdd1:\bt360.xex`) using FTP or a USB drive.
+3. Open **DashLaunch** on your Xbox 360 (or edit `Hdd1:\launch.ini` on your PC) and add `bt360.xex` to an empty plugin slot:
+   ```ini
+   [Plugins]
+   plugin1 = Hdd1:\bt360.xex
+   ```
+   *(If `plugin1` is already used, put it in `plugin2`, `plugin3`, `plugin4`, or `plugin5`.)*
+4. Save `launch.ini` and **reboot** your Xbox 360.
+
+### Step 2: Install the BT360 App
+1. Download `bt360_manager.xex` from the same [GitHub Release](https://github.com/Tupapa2712/bt360/releases).
+2. Copy it into a folder on your hard drive, for example:
+   ```text
+   Hdd1:\Apps\BT360\bt360_manager.xex
+   ```
+3. Launch it from **Aurora** (add `Hdd1:\Apps` to your Content Paths if you haven't already) or directly from **XeXMenu**.
+
+### Step 3: Connect Your Bluetooth Adapter & Devices
+1. Plug your USB Bluetooth dongle into any USB port on your Xbox 360.
+2. Open the **BT360** app and press `RB` to go to the **Bluetooth** tab.
+3. Put your controller, headphones, or speaker into **pairing mode** and press **`X`** to scan.
+4. Select your device from the list and press **`A`** to connect!
+   - *Tip for Original PS3 DualShock 3:* Plug the PS3 controller into the Xbox 360 via USB cable for a couple of seconds — BT360 automatically pairs it to your Bluetooth dongle. Unplug the cable and press the PS button to play wirelessly!
 
 ---
 
-## Installation (RGH / JTAG)
+## Hardware Compatibility & Community Testing
 
-1. Copy `bt360.xex` to `Hdd1:\bt360.xex`.
-2. Add `bt360.xex` as a plugin in `Hdd1:\launch.ini` (for example, `plugin4 = Hdd1:\bt360.xex`).
-3. Copy `bt360_manager.xex` to `Hdd1:\Content\0000000000000000\BT360 Manager\default.xex` (or your preferred Aurora homebrew folder).
-4. Plug in your Bluetooth USB dongle and reboot the Xbox 360.
+### Tested Console
+- **Xbox 360 Slim (ABadAvatar, Aurora Dashboard, Kernel `2.0.17559.0`)**
+  > BT360 has **only** been tested on the creator's personal Xbox 360 Slim running **ABadAvatar**. Other exploits/modifications (RGH, JTAG), motherboard revisions, and dashboards should work with DashLaunch, but have not been personally tested yet.
+
+### USB Bluetooth Adapters
+- **Tested & Confirmed:** **CSR8510 A10 (Bluetooth 4.0)** USB dongle.
+- **General Support:** BT360 is designed to work dynamically with standard USB Bluetooth HCI adapters (`Class E0/01/01`, Bluetooth 2.0 / 4.0 / 5.0 / 5.3) that have onboard firmware.
+- **Not Yet Supported:** Adapters that require the operating system to upload firmware over USB on every boot (such as some flashless Realtek, Broadcom, or Intel dongles).
+
+### Controllers — Tested & Community Testing Welcome!
+BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
+
+| Controller | Connection | Status |
+| :--- | :--- | :--- |
+| **Original PS3 DualShock 3** | Bluetooth & USB Cable | **Tested & Working** *(generic/clone PS3 pads not yet tested)* |
+| **GameSir Controllers** | USB Cable & 2.4 GHz USB Dongle | **Tested & Working** |
+| **Xbox One / Xbox Series X\|S** | Bluetooth / USB | *Untested — community feedback welcome!* |
+| **PlayStation 5 (DualSense) / PS4 (DualShock 4)** | Bluetooth / USB | *Untested — community feedback welcome!* |
+| **Nintendo Switch Pro / Joy-Con** | Bluetooth / USB | *Untested — community feedback welcome!* |
+| **Other Generic / 3rd-Party Bluetooth Pads** | Bluetooth | *Untested — community feedback welcome!* |
+
+**Want to help?** If you test BT360 with an **Xbox One**, **Xbox Series X|S**, **PlayStation 5**, **PlayStation 4**, **Nintendo Switch**, or any other Bluetooth/USB controller or dongle, please open an [Issue](https://github.com/Tupapa2712/bt360/issues) to share your results!
 
 ---
 
-## Building from Source
+## Transparency, Source Code & Checksums
 
-Requires the **Xbox 360 XDK** (`2.0.21256.0`) and Visual Studio 2010 toolchain:
+- **100% Open Source:** Every line of source code used to build `bt360.xex` and `bt360_manager.xex` is published openly in this repository so anyone can inspect or compile it themselves.
+- **Verified Checksums:** Every release includes a `SHA256SUMS.txt` file (and SHA-256 hashes listed directly in the release notes) so you can verify that your downloaded `.xex` files match the official build byte-for-byte.
 
+### Building from Source
+Requires the Xbox 360 XDK (`XEDK` environment variable configured):
 ```bat
+:: Build the BT360 plugin (output: build\bt360.xex)
 build.bat
+
+:: Build the BT360 app (output: build\bt360_manager.xex)
 cd manager
 build_manager.bat
 ```
 
-- `build\bt360.xex` — System DLL plugin (`0x81E60000`, `0xA0000` image size, `/W4 /WX`, 0 CRT in `DISPATCH_LEVEL`).
-- `build\bt360_manager.xex` — Aurora D3D9 Blades Manager app (Title ID `0x42543336`).
+---
+
+## Credits & Acknowledgments
+
+BT360 stands on the shoulders of incredible open-source projects and Xbox 360 community research:
+
+- **[BlueKitchen BTstack](https://github.com/bluekitchen/btstack)** — Portable Bluetooth host stack (HCI, L2CAP, SDP, HID Host, AVDTP/A2DP).
+- **Bluedroid SBC** — SBC audio codec encoder used for low-latency Bluetooth A2DP audio streaming.
+- **[InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch)** — Inspiration and foundational Xbox 360 USB security research.
+- **`hiddriver360` & the Xbox 360 Homebrew Community** — Research and prior work on Xbox 360 USB HID drivers, XInput injection, and kernel audio capture.
+- **Google Gemini AI** — In the interest of full transparency, **most of the code in this repository was written with the assistance of Google Gemini**.
 
 ---
 
-## Credits & Third-Party Libraries
+## Disclaimer
 
-- [BlueKitchen BTstack](https://github.com/bluekitchen/btstack) (static zero-malloc port for Xbox 360 kernel USBD).
-- Bluedroid SBC encoder (bundled via BTstack).
-- `UsbdSecPatch` concept by InvoxiPlayGames.
+**Use at your own risk.** This software is provided *"as is"*, without warranty of any kind. The creator is **not responsible** for bricked consoles, bans, data loss, or any hardware or software damage resulting from installing or using BT360. This project was tested exclusively on the creator's own Xbox 360 Slim.

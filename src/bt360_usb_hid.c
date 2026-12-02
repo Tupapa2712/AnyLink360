@@ -786,7 +786,7 @@ static VOID notify_usb_pad_connected(uint8_t userIndex, BT360_PAD_TYPE padType) 
     WCHAR msg[96];
     char  ascii[96];
     size_t i;
-    RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 USB: %s conectado (Jugador %u)",
+    RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 USB: %s connected (Player %u)",
                 BtHid_PadTypeName(padType), (unsigned)(userIndex + 1u));
     ascii[sizeof(ascii) - 1u] = '\0';
     for (i = 0; i < 95u && ascii[i]; i++) {
@@ -806,7 +806,7 @@ VOID BtUsbHid_TickPassive(VOID) {
 
         if (s->needNotifyPair) {
             s->needNotifyPair = FALSE;
-            BtXInput_Notify(L"BT360: DualShock 3 listo por cable y Bluetooth!");
+            BtXInput_Notify(L"BT360: DualShock 3 paired! Ready for USB & Bluetooth");
         }
 
         if (s->needDetach) {
@@ -815,7 +815,7 @@ VOID BtUsbHid_TickPassive(VOID) {
                 BtXInput_DetachSlot(s->xinputSlot);
                 s->xinputSlot = -1;
                 s->userIndex  = 0xFFu;
-                BtXInput_Notify(L"BT360 USB: Mando desconectado");
+                BtXInput_Notify(L"BT360 USB: Controller disconnected");
             }
             continue;
         }

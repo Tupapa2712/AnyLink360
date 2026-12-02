@@ -541,7 +541,7 @@ static void a2dp_source_packet_handler(uint8_t packet_type, uint16_t channel, ui
             mec_start_if_needed();
             BtLog_Printf("AUDIO A2DP: Streaming SBC ACTIVO (%uHz, bitpool=%u, frame=%u B)!",
                          (unsigned)g_sampleRate, (unsigned)g_bitpool, (unsigned)g_sbcFrameBytes);
-            BtXInput_Notify(L"BT360 Audio: Conectado (A2DP SBC)");
+            BtXInput_Notify(L"BT360 Audio: Connected (A2DP SBC)");
             break;
         }
 
@@ -566,7 +566,7 @@ static void a2dp_source_packet_handler(uint8_t packet_type, uint16_t channel, ui
             mec_stop_if_active();
             if (wasActive) {
                 BtLog_Printf("AUDIO A2DP: Dispositivo de audio desconectado.");
-                BtXInput_Notify(L"BT360 Audio: Desconectado");
+                BtXInput_Notify(L"BT360 Audio: Disconnected");
             }
             break;
         }

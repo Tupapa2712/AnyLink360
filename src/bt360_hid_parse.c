@@ -112,8 +112,8 @@ const char* BtHid_PadTypeName(BT360_PAD_TYPE type) {
         case BT_PAD_SWITCH_PRO:  return "Switch Pro";
         case BT_PAD_DS3:         return "DualShock 3";
         case BT_PAD_XBOX_BLE:    return "Xbox BT (BLE)";
-        case BT_PAD_GENERIC_HID: return "HID Generico";
-        default:                 return "Desconocido";
+        case BT_PAD_GENERIC_HID: return "Generic HID";
+        default:                 return "Unknown";
     }
 }
 

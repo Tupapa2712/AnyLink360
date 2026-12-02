@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ui_d3d9.h"
+#include "lang.h"
 #include "../src/bt360_ipc.h"
 
 /* Kernel dynamic resolver exports (xboxkrnl.lib) */
@@ -89,19 +90,27 @@ static BT360_IPC_API g_ipc;
 static const DWORD g_playerCols[4] = { COL_GREEN_HI, COL_CYAN, COL_GOLD, COL_PURPLE };
 static const DWORD g_bladeCols[4]  = { COL_GREEN, COL_CYAN, COL_GOLD, COL_GREEN_HI };
 
-static const char* const g_tabNames[4] = {
-    "Mandos",
-    "Bluetooth",
-    "Mapear",
-    "Audio BT"
-};
+static BT360_LANG g_lang = LANG_EN;
+#define TR(id) (g_str[g_lang][(id)])
 
-static const char* const g_tabSubtitles[4] = {
-    "Puertos 1-4",
-    "Buscar / Red",
-    "Botones y Ejes",
-    "A2DP y Vol"
-};
+static VOID lang_load(VOID) {
+    FILE* fp = fopen("Hdd1:\\bt360_lang.cfg", "rb");
+    if (fp != NULL) {
+        int ch = fgetc(fp);
+        fclose(fp);
+        if (ch >= 0 && ch < (int)LANG_COUNT) {
+            g_lang = (BT360_LANG)ch;
+        }
+    }
+}
+
+static VOID lang_save(VOID) {
+    FILE* fp = fopen("Hdd1:\\bt360_lang.cfg", "wb");
+    if (fp != NULL) {
+        fputc((int)g_lang, fp);
+        fclose(fp);
+    }
+}
 
 static const UINT g_tabIcons[4] = {
     UI_ICON_GAMEPAD,
@@ -112,10 +121,10 @@ static const UINT g_tabIcons[4] = {
 
 /* 17 logical inputs (0..16, including Guide!) */
 static const char* const g_inputNames[17] = {
-    "D-Pad Arriba", "D-Pad Abajo", "D-Pad Izquierda", "D-Pad Derecha",
-    "START", "BACK", "Stick Izq (LS)", "Stick Der (RS)",
-    "LB", "RB", "Bot\xC3\xB3n A", "Bot\xC3\xB3n B", "Bot\xC3\xB3n X", "Bot\xC3\xB3n Y",
-    "Gatillo LT", "Gatillo RT", "Bot\xC3\xB3n Gu\xC3\xAD""a (Xbox)"
+    "D-Pad Up", "D-Pad Down", "D-Pad Left", "D-Pad Right",
+    "START", "BACK", "Left Stick (LS)", "Right Stick (RS)",
+    "LB", "RB", "A Button", "B Button", "X Button", "Y Button",
+    "LT Trigger", "RT Trigger", "Xbox Guide Button"
 };
 
 static const WORD g_inputMasks[14] = {
@@ -129,9 +138,9 @@ static const WORD g_inputMasks[14] = {
 };
 
 static const char* const g_presetNames[3] = {
-    "Est\xC3\xA1ndar (1:1)",
-    "Switch (A\xE2\x86\x94""B, X\xE2\x86\x94""Y)",
-    "Swap (LB\xE2\x86\x94""LT, RB\xE2\x86\x94""RT)"
+    "Standard (1:1)",
+    "Switch (A<->B, X<->Y)",
+    "Swap (LB<->LT, RB<->RT)"
 };
 
 #define REMAP_TOTAL_ROWS 23 /* 0..16 inputs (incl. Guide) + 17 deadzone + 18..22 stick flags */
@@ -173,9 +182,9 @@ static VOID set_toast(const char* msg) {
 }
 
 static const char* target_input_name(uint8_t idx) {
-    if (idx == BT360_IN_NONE) return "Desactivado";
+    if (idx == BT360_IN_NONE) return TR(S_DISABLED);
     if (idx < BT360_REMAP_INPUT_COUNT) return g_inputNames[idx];
-    return "Est\xC3\xA1ndar";
+    return "Default";
 }
 
 static BOOL resolve_ipc(VOID) {
@@ -284,10 +293,10 @@ static VOID poll_ipc_data(VOID) {
 
 static const char* audio_state_str(uint8_t st) {
     switch (st) {
-        case BT360_AUDIO_STATE_CONNECTING: return "Conectando...";
-        case BT360_AUDIO_STATE_CONNECTED:  return "Conectado";
-        case BT360_AUDIO_STATE_STREAMING:  return "Transmitiendo SBC";
-        default:                           return "Sin conexi\xC3\xB3n";
+        case BT360_AUDIO_STATE_CONNECTING: return TR(S_ST_CONNECTING);
+        case BT360_AUDIO_STATE_CONNECTED:  return TR(S_ST_CONNECTED);
+        case BT360_AUDIO_STATE_STREAMING:  return TR(S_ST_STREAMING);
+        default:                           return TR(S_ST_IDLE);
     }
 }
 
@@ -330,24 +339,25 @@ static VOID draw_header_and_tabs(VOID) {
     Ui_DrawIcon(UI_ICON_RING,   14.0f, 8.0f, 38.0f, COL_GREEN_HI);
     Ui_DrawIcon(UI_ICON_BLUETOOTH, 21.0f, 15.0f, 24.0f, COL_TEXT);
 
-    Ui_DrawText(60.0f, 9.0f, 0.96f, COL_TEXT, "BT360 Manager");
+    Ui_DrawText(60.0f, 9.0f, 0.96f, COL_TEXT, "BT360");
     Ui_DrawTextF(60.0f, 32.0f, 0.62f, g_ipc.loaded ? COL_GREEN_HI : COL_RED,
-                 "%s  \xE2\x80\xA2  %s",
-                 g_ipc.loaded ? "BLADES XBLA" : "PLUGIN INACTIVO",
-                 Ui_IsWidescreen() ? "16:9 HD" : "4:3 SD");
+                 "%s  -  %s  -  %s",
+                 g_ipc.loaded ? TR(S_PLUGIN_ACTIVE) : TR(S_PLUGIN_INACTIVE),
+                 Ui_IsWidescreen() ? "16:9 HD" : "4:3 SD",
+                 g_langCodes[g_lang]);
 
     /* Top status pills: Dongle + MAC + Connected Pads + Audio */
     Ui_DrawRoundRect(254.0f, 12.0f, 268.0f, 30.0f, 10.0f, 0xAA0C121Au);
     Ui_DrawIcon(UI_ICON_CIRCLE, 264.0f, 21.0f, 12.0f, g_status.dongleReady ? COL_GREEN_HI : COL_RED);
     Ui_DrawTextF(282.0f, 18.0f, 0.68f, COL_TEXT,
                  "%s  %02X:%02X:%02X:%02X:%02X:%02X",
-                 g_status.dongleReady ? "BT OK" : "SIN BT",
+                 g_status.dongleReady ? TR(S_BT_OK) : TR(S_NO_BT),
                  g_status.localBdAddr[0], g_status.localBdAddr[1], g_status.localBdAddr[2],
                  g_status.localBdAddr[3], g_status.localBdAddr[4], g_status.localBdAddr[5]);
 
     Ui_DrawRoundRect(532.0f, 12.0f, 162.0f, 30.0f, 10.0f, 0xAA0C121Au);
     Ui_DrawIcon(UI_ICON_GAMEPAD, 542.0f, 17.0f, 20.0f, COL_GREEN_HI);
-    Ui_DrawTextF(568.0f, 18.0f, 0.68f, COL_TEXT, "Mandos: %u/4", (unsigned)g_status.connectedPads);
+    Ui_DrawTextF(568.0f, 18.0f, 0.68f, COL_TEXT, TR(S_PADS_COUNT), (unsigned)g_status.connectedPads);
 
     Ui_DrawRoundRect(704.0f, 12.0f, 240.0f, 30.0f, 10.0f, 0xAA0C121Au);
     Ui_DrawIcon(UI_ICON_HEADPHONES, 714.0f, 17.0f, 20.0f,
@@ -356,7 +366,7 @@ static VOID draw_header_and_tabs(VOID) {
                  (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT,
                  "%.18s",
                  (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING && g_audioStatus.deviceName[0])
-                     ? g_audioStatus.deviceName : "Audio inactivo");
+                     ? g_audioStatus.deviceName : TR(S_AUDIO_IDLE));
 
     /* Left Vertical Xbox 360 Blades Navigation Stack */
     {
@@ -381,16 +391,16 @@ static VOID draw_header_and_tabs(VOID) {
 
         Ui_DrawIcon(g_tabIcons[i], bx + (active ? 19.0f : 18.0f), by + (active ? 25.0f : 26.0f),
                     active ? 24.0f : 22.0f, active ? bCol : COL_SUBTEXT);
-        Ui_DrawText(bx + 58.0f, by + 18.0f, active ? 0.86f : 0.80f,
-                    active ? COL_TEXT : COL_SUBTEXT, g_tabNames[i]);
-        Ui_DrawText(bx + 58.0f, by + 44.0f, 0.62f,
-                    active ? bCol : COL_DIM, g_tabSubtitles[i]);
+        Ui_DrawText(bx + 58.0f, by + 18.0f, active ? 0.84f : 0.78f,
+                    active ? COL_TEXT : COL_SUBTEXT, TR(S_TAB_PADS + i));
+        Ui_DrawText(bx + 58.0f, by + 44.0f, 0.60f,
+                    active ? bCol : COL_DIM, TR(S_SUB_PADS + i));
     }
 
     /* Compact LB/RB Blade switcher hint under the sidebar */
     Ui_DrawRoundRect(16.0f, 434.0f, 166.0f, 44.0f, 10.0f, 0x88121B26u);
     Ui_DrawTextCenter(99.0f, 442.0f, 0.64f, COL_GREEN_HI, "LB / RB");
-    Ui_DrawTextCenter(99.0f, 459.0f, 0.60f, COL_SUBTEXT, "Cambiar Blade");
+    Ui_DrawTextCenter(99.0f, 459.0f, 0.60f, COL_SUBTEXT, TR(S_SWITCH_BLADE));
 }
 
 typedef struct _FOOTER_HINT {
@@ -421,7 +431,7 @@ static VOID draw_footer_hints(const FOOTER_HINT* hints, int count) {
         x += Ui_MeasureText(0.72f, hints[i].text) + 18.0f;
     }
 
-    Ui_DrawText(UI_VIRTUAL_W - 190.0f, fy + 2.0f, 0.68f, COL_DIM, "LB/RB Pesta\xC3\xB1""a  \xE2\x80\xA2  BK+ST Salir");
+    Ui_DrawText(UI_VIRTUAL_W - 196.0f, fy + 2.0f, 0.68f, COL_DIM, TR(S_FOOTER_RIGHT));
 
     /* Floating soft pill toast notification */
     if (g_toastMsg[0] != '\0' && (int32_t)(g_toastUntil - GetTickCount()) > 0) {
@@ -449,28 +459,28 @@ static VOID draw_rssi_bars(float x, float y, int8_t rssi) {
     }
 }
 
-/* --- Blade 0: Inicio / Mandos --- */
+/* --- Blade 0: Home / Controllers --- */
 static VOID draw_tab_home(VOID) {
     int i;
     float cx = BLADE_CONTENT_X + g_slideAnim;
     float halfW = (BLADE_CONTENT_W - 14.0f) * 0.5f;
-    static const FOOTER_HINT hints[] = {
-        { "A", COL_GREEN, "Probar vibraci\xC3\xB3n" },
-        { "LB/RB", 0xFF2B3B4Eu, "Cambiar Blade" }
-    };
+    FOOTER_HINT hints[3];
+    hints[0].btn = "A";     hints[0].col = COL_GREEN;    hints[0].text = TR(S_HINT_RUMBLE);
+    hints[1].btn = "Y";     hints[1].col = COL_GOLD;     hints[1].text = TR(S_HINT_LANG);
+    hints[2].btn = "LB/RB"; hints[2].col = 0xFF2B3B4Eu;  hints[2].text = TR(S_HINT_BLADE);
 
     /* Left summary card: Bluetooth Dongle */
     Ui_DrawCard(cx, 72.0f, halfW, 98.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
     Ui_DrawRoundRect(cx + 14.0f, 88.0f, 46.0f, 46.0f, 12.0f, g_status.dongleReady ? 0x3374C914u : 0x33EF4444u);
     Ui_DrawIcon(UI_ICON_BLUETOOTH, cx + 22.0f, 96.0f, 30.0f, g_status.dongleReady ? COL_CYAN : COL_RED);
 
-    Ui_DrawText(cx + 72.0f, 84.0f, 0.84f, COL_TEXT, "Adaptador Bluetooth");
+    Ui_DrawText(cx + 72.0f, 84.0f, 0.84f, COL_TEXT, TR(S_BT_ADAPTER));
     Ui_DrawRoundRect(cx + 72.0f, 110.0f, 102.0f, 20.0f, 8.0f, g_status.dongleReady ? 0x4474C914u : 0x44EF4444u);
     Ui_DrawTextCenter(cx + 123.0f, 111.0f, 0.64f, g_status.dongleReady ? COL_GREEN_HI : COL_RED,
-                      g_status.dongleReady ? "CONECTADO" : "DESCONECTADO");
+                      g_status.dongleReady ? TR(S_CONNECTED) : TR(S_DISCONNECTED));
     Ui_DrawTextF(cx + 184.0f, 111.0f, 0.64f, COL_SUBTEXT, "%04X:%04X",
                  (unsigned)g_status.dongleVid, (unsigned)g_status.donglePid);
-    Ui_DrawTextF(cx + 72.0f, 138.0f, 0.68f, COL_SUBTEXT, "Emparejados: %u  \xE2\x80\xA2  Auto-reconexi\xC3\xB3n ON",
+    Ui_DrawTextF(cx + 72.0f, 138.0f, 0.68f, COL_SUBTEXT, TR(S_PAIRED_AUTO),
                  (unsigned)g_status.pairedCount);
 
     /* Right summary card: Bluetooth Audio */
@@ -480,17 +490,17 @@ static VOID draw_tab_home(VOID) {
     Ui_DrawIcon(UI_ICON_HEADPHONES, cx + halfW + 36.0f, 96.0f, 30.0f,
                 (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT);
 
-    Ui_DrawText(cx + halfW + 86.0f, 84.0f, 0.84f, COL_TEXT, "Audio Inal\xC3\xA1mbrico A2DP");
+    Ui_DrawText(cx + halfW + 86.0f, 84.0f, 0.84f, COL_TEXT, TR(S_BT_AUDIO_TITLE));
     Ui_DrawTextF(cx + halfW + 86.0f, 110.0f, 0.72f,
                  (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT,
                  "%.22s",
                  g_audioStatus.deviceName[0] ? g_audioStatus.deviceName : audio_state_str(g_audioStatus.state));
-    Ui_DrawTextF(cx + halfW + 86.0f, 138.0f, 0.68f, COL_SUBTEXT, "Volumen: %u%%  \xE2\x80\xA2  %s",
+    Ui_DrawTextF(cx + halfW + 86.0f, 138.0f, 0.68f, COL_SUBTEXT, TR(S_VOL_LINE),
                  (unsigned)g_audioStatus.volume,
-                 g_audioStatus.muted ? "Silenciado" : "Sonido activo");
+                 g_audioStatus.muted ? TR(S_MUTED) : TR(S_SOUND_ON));
 
     /* Section title */
-    Ui_DrawText(cx + 4.0f, 184.0f, 0.84f, COL_GREEN_HI, "Puertos de Mandos Activos (XInput 1 - 4)");
+    Ui_DrawText(cx + 4.0f, 184.0f, 0.84f, COL_GREEN_HI, TR(S_ACTIVE_PORTS));
 
     /* 4 rounded player port cards in a clean 2x2 grid */
     for (i = 0; i < 4; i++) {
@@ -515,7 +525,7 @@ static VOID draw_tab_home(VOID) {
                     px + 32.0f, py + 40.0f, 32.0f,
                     act ? g_playerCols[i] : COL_DIM);
 
-        Ui_DrawTextF(px + 84.0f, py + 18.0f, 0.86f, act ? COL_TEXT : COL_SUBTEXT, "Jugador %d", i + 1);
+        Ui_DrawTextF(px + 84.0f, py + 18.0f, 0.86f, act ? COL_TEXT : COL_SUBTEXT, TR(S_PLAYER), i + 1);
 
         if (act) {
             Ui_DrawRoundRect(px + 182.0f, py + 18.0f, 76.0f, 20.0f, 8.0f, g_ports[i].isUsb ? 0x4438BDF8u : 0x4474C914u);
@@ -528,13 +538,13 @@ static VOID draw_tab_home(VOID) {
             }
 
             Ui_DrawTextF(px + 84.0f, py + 48.0f, 0.76f, COL_TEXT, "%.22s",
-                         g_ports[i].name[0] ? g_ports[i].name : "Mando Compatible");
+                         g_ports[i].name[0] ? g_ports[i].name : TR(S_COMPAT_PAD));
             Ui_DrawTextF(px + 84.0f, py + 76.0f, 0.64f, COL_SUBTEXT, "ID: %02X:%02X:%02X:%02X:%02X:%02X",
                          g_ports[i].deviceId[0], g_ports[i].deviceId[1], g_ports[i].deviceId[2],
                          g_ports[i].deviceId[3], g_ports[i].deviceId[4], g_ports[i].deviceId[5]);
         } else {
-            Ui_DrawText(px + 84.0f, py + 52.0f, 0.74f, COL_DIM, "Puerto disponible");
-            Ui_DrawText(px + 84.0f, py + 76.0f, 0.62f, COL_DIM, "(o mando Xbox 360 nativo)");
+            Ui_DrawText(px + 84.0f, py + 52.0f, 0.74f, COL_DIM, TR(S_PORT_AVAIL));
+            Ui_DrawText(px + 84.0f, py + 76.0f, 0.62f, COL_DIM, TR(S_NATIVE_PAD));
         }
 
         if (sel) {
@@ -542,23 +552,22 @@ static VOID draw_tab_home(VOID) {
         }
     }
 
-    draw_footer_hints(hints, 2);
+    draw_footer_hints(hints, 3);
 }
 
-/* --- Blade 1: Bluetooth (Mandos y Audio) --- */
+/* --- Blade 1: Bluetooth (Controllers & Audio) --- */
 static VOID draw_tab_bluetooth(VOID) {
     int i;
     int maxVis = 6;
     int startIdx = 0;
     float cx = BLADE_CONTENT_X + g_slideAnim;
     float cw = BLADE_CONTENT_W;
-    static const FOOTER_HINT hints[] = {
-        { "X", COL_BLUE,  "Escanear" },
-        { "A", COL_GREEN, "Conectar" },
-        { "START", 0xFFD97706u, "Forzar Audio" },
-        { "Y", COL_GOLD,  "Desconectar" },
-        { "B", COL_RED,   "Olvidar" }
-    };
+    FOOTER_HINT hints[5];
+    hints[0].btn = "X";     hints[0].col = COL_BLUE;    hints[0].text = TR(S_HINT_SCAN);
+    hints[1].btn = "A";     hints[1].col = COL_GREEN;   hints[1].text = TR(S_HINT_CONNECT);
+    hints[2].btn = "START"; hints[2].col = 0xFFD97706u; hints[2].text = TR(S_HINT_AUDIO);
+    hints[3].btn = "Y";     hints[3].col = COL_GOLD;    hints[3].text = TR(S_HINT_DISCONN);
+    hints[4].btn = "B";     hints[4].col = COL_RED;     hints[4].text = TR(S_HINT_FORGET);
 
     /* Scan banner card */
     Ui_DrawCard(cx, 72.0f, cw, 52.0f, 14.0f,
@@ -571,20 +580,18 @@ static VOID draw_tab_bluetooth(VOID) {
         DWORD pCol = ((DWORD)(0x60u + (DWORD)(pulse * 160.0f)) << 24) | (COL_GREEN_HI & 0x00FFFFFFu);
         Ui_DrawIcon(UI_ICON_RING, cx + 12.0f, 82.0f, 32.0f, pCol);
         Ui_DrawIcon(UI_ICON_SEARCH, cx + 18.0f, 88.0f, 20.0f, COL_GREEN_HI);
-        Ui_DrawTextF(cx + 54.0f, 87.0f, 0.80f, COL_GREEN_HI,
-                     "Buscando mandos y audio BT (GIAC + LIAC + BLE)...  %u s",
+        Ui_DrawTextF(cx + 54.0f, 87.0f, 0.78f, COL_GREEN_HI, TR(S_SCANNING_BANNER),
                      (unsigned)g_status.scanRemainingSec);
     } else {
         Ui_DrawIcon(UI_ICON_SEARCH, cx + 16.0f, 86.0f, 24.0f, COL_CYAN);
-        Ui_DrawText(cx + 50.0f, 87.0f, 0.78f, COL_TEXT,
-                    "Pon tu mando o audio en modo emparejamiento y pulsa X");
+        Ui_DrawText(cx + 50.0f, 87.0f, 0.76f, COL_TEXT, TR(S_SCAN_PROMPT));
     }
 
     if (g_btListCount == 0u) {
         Ui_DrawCard(cx, 136.0f, cw, 342.0f, 16.0f, COL_CARD, COL_BORDER, FALSE);
         Ui_DrawIcon(UI_ICON_BLUETOOTH, cx + cw * 0.5f - 32.0f, 224.0f, 64.0f, 0x5574C914u);
-        Ui_DrawTextCenter(cx + cw * 0.5f, 304.0f, 0.86f, COL_SUBTEXT, "No hay dispositivos detectados todav\xC3\xAD""a");
-        Ui_DrawTextCenter(cx + cw * 0.5f, 334.0f, 0.72f, COL_DIM, "Pulsa X para iniciar un escaneo completo (mandos y audio)");
+        Ui_DrawTextCenter(cx + cw * 0.5f, 304.0f, 0.86f, COL_SUBTEXT, TR(S_NO_DEVICES));
+        Ui_DrawTextCenter(cx + cw * 0.5f, 334.0f, 0.72f, COL_DIM, TR(S_NO_DEVICES_SUB));
     } else {
         if (g_btSel >= maxVis) startIdx = g_btSel - maxVis + 1;
         for (i = 0; i < maxVis && (startIdx + i) < (int)g_btListCount; i++) {
@@ -603,11 +610,11 @@ static VOID draw_tab_bluetooth(VOID) {
             Ui_DrawRoundRect(cx + 12.0f, ry + 9.0f, 32.0f, 32.0f, 10.0f, isAudio ? 0x33F59E0Bu : 0x3338BDF8u);
             Ui_DrawIcon(isAudio ? UI_ICON_HEADPHONES : UI_ICON_GAMEPAD, cx + 17.0f, ry + 14.0f, 22.0f, accent);
 
-            Ui_DrawRoundRect(cx + 52.0f, ry + 14.0f, 64.0f, 21.0f, 8.0f, isAudio ? 0x33F59E0Bu : 0x3338BDF8u);
-            Ui_DrawTextCenter(cx + 84.0f, ry + 15.0f, 0.62f, accent, isAudio ? "AUDIO" : "MANDO");
+            Ui_DrawRoundRect(cx + 52.0f, ry + 14.0f, 68.0f, 21.0f, 8.0f, isAudio ? 0x33F59E0Bu : 0x3338BDF8u);
+            Ui_DrawTextCenter(cx + 86.0f, ry + 15.0f, 0.60f, accent, isAudio ? TR(S_TAG_AUDIO) : TR(S_TAG_PAD));
 
-            Ui_DrawTextF(cx + 126.0f, ry + 14.0f, 0.78f, COL_TEXT, "%.22s",
-                         d->name[0] ? d->name : "Resolviendo nombre...");
+            Ui_DrawTextF(cx + 128.0f, ry + 14.0f, 0.78f, COL_TEXT, "%.22s",
+                         d->name[0] ? d->name : TR(S_RESOLVING_NAME));
             Ui_DrawTextF(cx + 392.0f, ry + 16.0f, 0.66f, COL_SUBTEXT, "%02X:%02X:%02X:%02X:%02X:%02X",
                          d->bdAddr[0], d->bdAddr[1], d->bdAddr[2],
                          d->bdAddr[3], d->bdAddr[4], d->bdAddr[5]);
@@ -616,12 +623,12 @@ static VOID draw_tab_bluetooth(VOID) {
 
             if (d->isConnected) {
                 Ui_DrawRoundRect(cx + 596.0f, ry + 13.0f, 128.0f, 23.0f, 9.0f, 0x4474C914u);
-                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_GREEN_HI, "CONECTADO");
+                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_GREEN_HI, TR(S_CONNECTED));
             } else if (d->isPaired) {
                 Ui_DrawRoundRect(cx + 596.0f, ry + 13.0f, 128.0f, 23.0f, 9.0f, 0x33F59E0Bu);
-                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_GOLD, "EMPAREJADO");
+                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_GOLD, TR(S_PAIRED_BADGE));
             } else {
-                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_DIM, isAudio ? "Audio A2DP" : "Disponible");
+                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_DIM, isAudio ? "A2DP Audio" : TR(S_AVAIL_BADGE));
             }
         }
     }
@@ -650,30 +657,29 @@ static VOID draw_tab_remap(VOID) {
     const float leftW  = 410.0f;
     const float rightX = cx + leftW + 12.0f;
     const float rightW = BLADE_CONTENT_W - leftW - 12.0f;
-    static const FOOTER_HINT hints[] = {
-        { "A", COL_GREEN, "Capturar" },
-        { "L/R", 0xFF2B3B4Eu, "Cambiar" },
-        { "X", COL_BLUE,  "Preset" },
-        { "START", COL_GREEN_DARK, "Guardar" },
-        { "Y", COL_GOLD,  "Reset" }
-    };
+    FOOTER_HINT hints[5];
+    hints[0].btn = "A";     hints[0].col = COL_GREEN;      hints[0].text = TR(S_HINT_CAPTURE);
+    hints[1].btn = "L/R";   hints[1].col = 0xFF2B3B4Eu;    hints[1].text = TR(S_HINT_CHANGE);
+    hints[2].btn = "X";     hints[2].col = COL_BLUE;       hints[2].text = TR(S_HINT_PRESET);
+    hints[3].btn = "START"; hints[3].col = COL_GREEN_DARK; hints[3].text = TR(S_HINT_SAVE);
+    hints[4].btn = "Y";     hints[4].col = COL_GOLD;       hints[4].text = TR(S_HINT_RESET);
 
     /* Port selector pills */
     Ui_DrawCard(cx, 72.0f, BLADE_CONTENT_W, 42.0f, 12.0f, COL_CARD, COL_BORDER, FALSE);
-    Ui_DrawText(cx + 12.0f, 83.0f, 0.72f, COL_SUBTEXT, "Puerto [LT/RT]:");
+    Ui_DrawText(cx + 12.0f, 83.0f, 0.72f, COL_SUBTEXT, TR(S_PORT_LABEL));
     for (i = 0; i < 4; i++) {
         float px = cx + 138.0f + (float)i * 58.0f;
         BOOL sel = (i == g_remapPort);
         Ui_DrawRoundRect(px, 80.0f, 50.0f, 24.0f, 9.0f,
                          sel ? g_playerCols[i] : (g_ports[i].active ? 0x4438BDF8u : 0x2264748Bu));
         Ui_DrawTextCenter(px + 25.0f, 83.0f, 0.68f, sel ? 0xFF07111Au : COL_TEXT,
-                          i == 0 ? "J1" : (i == 1 ? "J2" : (i == 2 ? "J3" : "J4")));
+                          i == 0 ? "P1" : (i == 1 ? "P2" : (i == 2 ? "P3" : "P4")));
     }
     Ui_DrawTextF(cx + 382.0f, 83.0f, 0.72f, g_ports[g_remapPort].active ? COL_GREEN_HI : COL_DIM,
                  "%.26s",
                  g_ports[g_remapPort].active
-                     ? (g_ports[g_remapPort].name[0] ? g_ports[g_remapPort].name : "Mando conectado")
-                     : "Sin mando en puerto");
+                     ? (g_ports[g_remapPort].name[0] ? g_ports[g_remapPort].name : TR(S_COMPAT_PAD))
+                     : TR(S_NO_PAD_PORT));
 
     /* Left panel: 17 buttons (incl. Guide) + Deadzone + Swap/Invert sticks */
     Ui_DrawCard(leftX, 124.0f, leftW, 354.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
@@ -702,27 +708,27 @@ static VOID draw_tab_remap(VOID) {
                               (dst == BT360_IN_NONE) ? COL_RED : (modified ? COL_GOLD : COL_TEXT),
                               target_input_name(dst));
         } else if (row == 17) {
-            Ui_DrawText(leftX + 20.0f, ry + 6.0f, 0.70f, sel ? COL_GOLD : COL_TEXT, "Zona muerta (Deadzone)");
+            Ui_DrawText(leftX + 20.0f, ry + 6.0f, 0.70f, sel ? COL_GOLD : COL_TEXT, TR(S_DEADZONE));
             Ui_DrawTextF(leftX + 266.0f, ry + 6.0f, 0.72f, COL_GOLD, "<  %u%%  >", (unsigned)g_editProf.deadzonePct);
         } else {
             static const char* const flagLabels[5] = {
-                "Intercambiar Sticks (Izq \xE2\x86\x94 Der)",
-                "Invertir Stick Izq X",
-                "Invertir Stick Izq Y",
-                "Invertir Stick Der X",
-                "Invertir Stick Der Y"
+                "Swap Sticks (LS <-> RS)",
+                "Invert Left Stick X",
+                "Invert Left Stick Y",
+                "Invert Right Stick X",
+                "Invert Right Stick Y"
             };
             uint8_t bit = (uint8_t)(1u << (row - 18));
             BOOL on = ((g_editProf.flags & bit) != 0u);
             Ui_DrawText(leftX + 20.0f, ry + 6.0f, 0.70f, sel ? COL_TEXT : COL_SUBTEXT, flagLabels[row - 18]);
             Ui_DrawRoundRect(leftX + 324.0f, ry + 4.0f, 68.0f, 21.0f, 10.0f, on ? COL_GREEN : 0x44475569u);
-            Ui_DrawTextCenter(leftX + 358.0f, ry + 5.0f, 0.66f, COL_TEXT, on ? "SI" : "NO");
+            Ui_DrawTextCenter(leftX + 358.0f, ry + 5.0f, 0.66f, COL_TEXT, on ? TR(S_YES) : TR(S_NO));
         }
     }
 
     /* Right panel: Visual Xbox 360 Controller Tester + Quick Presets (fits 316 px cleanly!) */
     Ui_DrawCard(rightX, 124.0f, rightW, 354.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
-    Ui_DrawText(rightX + 14.0f, 136.0f, 0.78f, COL_GREEN_HI, "Probador Visual en Vivo");
+    Ui_DrawText(rightX + 14.0f, 136.0f, 0.78f, COL_GREEN_HI, TR(S_LIVE_TESTER));
 
     /* Triggers LT / RT */
     Ui_DrawText(rightX + 14.0f, 168.0f, 0.66f, COL_SUBTEXT, "LT");
@@ -788,7 +794,7 @@ static VOID draw_tab_remap(VOID) {
 
     /* Presets card */
     Ui_DrawRoundRect(rightX + 12.0f, 404.0f, rightW - 24.0f, 62.0f, 12.0f, COL_CARD_SOFT);
-    Ui_DrawText(rightX + 22.0f, 412.0f, 0.66f, COL_GOLD, "Preset r\xC3\xA1pido (pulsa X):");
+    Ui_DrawText(rightX + 22.0f, 412.0f, 0.66f, COL_GOLD, TR(S_QUICK_PRESET));
     Ui_DrawText(rightX + 22.0f, 436.0f, 0.74f, COL_TEXT, g_presetNames[g_remapPreset]);
 
     /* Smooth rounded interactive capture modal */
@@ -796,24 +802,22 @@ static VOID draw_tab_remap(VOID) {
         Ui_FillRect(0.0f, 0.0f, UI_VIRTUAL_W, UI_VIRTUAL_H, 0x99050B14u);
         Ui_DrawCard(180.0f, 190.0f, 600.0f, 144.0f, 18.0f, 0xF5132238u, COL_GOLD, TRUE);
         Ui_DrawIcon(UI_ICON_GAMEPAD, 456.0f, 206.0f, 48.0f, COL_GOLD);
-        Ui_DrawTextCenter(480.0f, 258.0f, 0.98f, COL_TEXT, "Presiona el bot\xC3\xB3n f\xC3\xADsico (o Bot\xC3\xB3n Gu\xC3\xAD""a)...");
-        Ui_DrawTextF(236.0f, 294.0f, 0.74f, COL_SUBTEXT, "Mapeando salida para: %s  \xE2\x80\xA2  Espera 5s para cancelar",
-                     g_inputNames[g_remapRow]);
+        Ui_DrawTextCenter(480.0f, 258.0f, 0.94f, COL_TEXT, TR(S_CAPTURE_TITLE));
+        Ui_DrawTextF(236.0f, 294.0f, 0.72f, COL_SUBTEXT, TR(S_CAPTURE_SUB), g_inputNames[g_remapRow]);
     }
 
     draw_footer_hints(hints, 5);
 }
 
-/* --- Blade 3: Audio Bluetooth --- */
+/* --- Blade 3: Bluetooth Audio --- */
 static VOID draw_tab_audio(VOID) {
     int i;
     float barW;
     float cx = BLADE_CONTENT_X + g_slideAnim;
     float cw = BLADE_CONTENT_W;
-    static const FOOTER_HINT hints[] = {
-        { "A", COL_GREEN, "Activar / Alternar" },
-        { "L/R", 0xFF2B3B4Eu, "Ajustar Volumen" }
-    };
+    FOOTER_HINT hints[2];
+    hints[0].btn = "A";   hints[0].col = COL_GREEN;   hints[0].text = TR(S_HINT_TOGGLE);
+    hints[1].btn = "L/R"; hints[1].col = 0xFF2B3B4Eu; hints[1].text = TR(S_HINT_VOL);
 
     /* Hero Audio Status Card */
     Ui_DrawCard(cx, 72.0f, cw, 114.0f, 16.0f, COL_CARD,
@@ -826,7 +830,7 @@ static VOID draw_tab_audio(VOID) {
                 (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT);
 
     Ui_DrawTextF(cx + 104.0f, 88.0f, 0.92f, COL_TEXT, "%s",
-                 g_audioStatus.deviceName[0] ? g_audioStatus.deviceName : "Sin altavoz / aud\xC3\xAD""fonos conectados");
+                 g_audioStatus.deviceName[0] ? g_audioStatus.deviceName : TR(S_NO_AUDIO_DEV));
 
     Ui_DrawRoundRect(cx + 104.0f, 120.0f, 152.0f, 22.0f, 9.0f,
                      (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? 0x4474C914u : 0x33475569u);
@@ -835,13 +839,13 @@ static VOID draw_tab_audio(VOID) {
                       audio_state_str(g_audioStatus.state));
 
     Ui_DrawTextF(cx + 268.0f, 122.0f, 0.70f, COL_SUBTEXT,
-                 "SBC %u Hz  \xE2\x80\xA2  BP %u  \xE2\x80\xA2  Pkts: %lu",
+                 "SBC %u Hz  -  BP %u  -  Pkts: %lu",
                  (unsigned)g_audioStatus.sampleRate, (unsigned)g_audioStatus.bitpool,
                  (unsigned long)g_audioStatus.framesSent);
 
     Ui_DrawTextF(cx + 104.0f, 152.0f, 0.68f, g_audioStatus.captureActive ? COL_GREEN_HI : COL_SUBTEXT,
-                 "Kernel MEC: %s (%lu)  \xE2\x80\xA2  Tono 440Hz: %s  \xE2\x80\xA2  LB+RB+D-Pad Vol",
-                 g_audioStatus.captureActive ? "ACTIVA" : "Espera",
+                 "Kernel MEC: %s (%lu)  -  440Hz: %s  -  LB+RB+D-Pad Vol",
+                 g_audioStatus.captureActive ? "ON" : "Idle",
                  (unsigned long)g_audioStatus.mecCallbacks,
                  g_audioStatus.testToneActive ? "ON" : "Off");
 
@@ -857,7 +861,7 @@ static VOID draw_tab_audio(VOID) {
         if (i == 0) {
             Ui_DrawIcon(g_audioStatus.muted ? UI_ICON_MUTE : UI_ICON_SPEAKER, cx + 14.0f, ry + 12.0f, 24.0f,
                         g_audioStatus.muted ? COL_RED : COL_CYAN);
-            Ui_DrawTextF(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, "Volumen: %u%%", (unsigned)g_audioStatus.volume);
+            Ui_DrawTextF(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, TR(S_AUDIO_VOL), (unsigned)g_audioStatus.volume);
             Ui_DrawRoundRect(cx + 210.0f, ry + 16.0f, 404.0f, 16.0f, 8.0f, 0xFF0A1018u);
             barW = (404.0f * g_volAnim) / 100.0f;
             if (barW > 8.0f) {
@@ -866,22 +870,22 @@ static VOID draw_tab_audio(VOID) {
             Ui_DrawText(cx + 628.0f, ry + 14.0f, 0.68f, COL_SUBTEXT, "< D-Pad >");
         } else if (i == 1) {
             Ui_DrawIcon(UI_ICON_MUTE, cx + 14.0f, ry + 12.0f, 24.0f, g_audioStatus.muted ? COL_RED : COL_SUBTEXT);
-            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, "Silenciar (Mute)");
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, TR(S_AUDIO_MUTE));
             Ui_DrawRoundRect(cx + cw - 110.0f, ry + 12.0f, 94.0f, 24.0f, 10.0f, g_audioStatus.muted ? COL_RED : 0x44475569u);
-            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_TEXT, g_audioStatus.muted ? "MUDO" : "ACTIVO");
+            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_TEXT, g_audioStatus.muted ? TR(S_AUDIO_MUTE_ON) : TR(S_AUDIO_MUTE_OFF));
         } else if (i == 2) {
             Ui_DrawIcon(UI_ICON_SLIDERS, cx + 14.0f, ry + 12.0f, 24.0f, g_audioStatus.captureEnabled ? COL_GREEN_HI : COL_SUBTEXT);
-            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, "Captura de audio del sistema (MEC)");
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, TR(S_AUDIO_MEC));
             Ui_DrawRoundRect(cx + cw - 110.0f, ry + 12.0f, 94.0f, 24.0f, 10.0f, g_audioStatus.captureEnabled ? COL_GREEN : 0x44475569u);
             Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_TEXT, g_audioStatus.captureEnabled ? "ON" : "OFF");
         } else if (i == 3) {
             Ui_DrawIcon(UI_ICON_SPEAKER, cx + 14.0f, ry + 12.0f, 24.0f, COL_GOLD);
-            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_GOLD, "Probar audio (tono 440 Hz, 2 segundos)");
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_GOLD, TR(S_AUDIO_TONE));
             Ui_DrawRoundRect(cx + cw - 110.0f, ry + 12.0f, 94.0f, 24.0f, 10.0f, 0x44F59E0Bu);
-            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_GOLD, "PROBAR");
+            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_GOLD, TR(S_AUDIO_TEST_BTN));
         } else if (i == 4) {
             Ui_DrawIcon(UI_ICON_HEADPHONES, cx + 14.0f, ry + 12.0f, 24.0f, COL_RED);
-            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_RED, "Desconectar dispositivo de audio");
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_RED, TR(S_AUDIO_DISCONN));
         }
     }
 
@@ -901,7 +905,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
         if ((GetTickCount() - g_captureStart) >= 5000u) {
             g_capturing = FALSE;
             if (g_ipc.SetRemapBypass) g_ipc.SetRemapBypass(FALSE);
-            set_toast("Captura cancelada (tiempo agotado).");
+            set_toast(TR(S_TOAST_CAP_CANCEL));
             return TRUE;
         }
         if (g_liveValid) {
@@ -910,7 +914,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
                 g_editProf.btnMap[g_remapRow] = (uint8_t)phys;
                 g_capturing = FALSE;
                 if (g_ipc.SetRemapBypass) g_ipc.SetRemapBypass(FALSE);
-                set_toast("Bot\xC3\xB3n capturado. Pulsa START para guardar.");
+                set_toast(TR(S_TOAST_CAPTURED));
             }
         }
         return TRUE;
@@ -940,7 +944,12 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
         if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) g_homeSel ^= 1;
         if ((pressed & XINPUT_GAMEPAD_A) && g_ipc.TestRumble) {
             g_ipc.TestRumble((DWORD)g_homeSel, 220u, 220u, 600u);
-            set_toast("Vibraci\xC3\xB3n de prueba enviada.");
+            set_toast(TR(S_TOAST_RUMBLE));
+        }
+        if (pressed & XINPUT_GAMEPAD_Y) {
+            g_lang = (BT360_LANG)(((int)g_lang + 1) % (int)LANG_COUNT);
+            lang_save();
+            set_toast(TR(S_TOAST_LANG));
         }
     }
     /* Tab 1: Bluetooth */
@@ -952,10 +961,10 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
         if (pressed & XINPUT_GAMEPAD_X) {
             if (g_status.scanning && g_ipc.StopScan) {
                 g_ipc.StopScan();
-                set_toast("Escaneo detenido.");
+                set_toast(TR(S_TOAST_SCAN_STOP));
             } else if (g_ipc.StartScan) {
                 g_ipc.StartScan(35u);
-                set_toast("Buscando mandos y audio BT (35 s)...");
+                set_toast(TR(S_TOAST_SCAN_START));
             }
         }
         if (g_btListCount > 0u) {
@@ -963,25 +972,25 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
             if (pressed & XINPUT_GAMEPAD_A) {
                 if (d->deviceClass == BT360_DEV_CLASS_AUDIO && g_ipc.ConnectAudio) {
                     g_ipc.ConnectAudio(d->bdAddr);
-                    set_toast("Conectando audio A2DP...");
+                    set_toast(TR(S_TOAST_CONN_AUDIO));
                 } else if (g_ipc.ConnectDevice) {
                     g_ipc.ConnectDevice(d->bdAddr, d->addrType);
-                    set_toast("Conectando mando Bluetooth...");
+                    set_toast(TR(S_TOAST_CONN_PAD));
                 }
             } else if ((pressed & XINPUT_GAMEPAD_START) && g_ipc.ConnectAudio) {
                 g_ipc.ConnectAudio(d->bdAddr);
-                set_toast("Conectando dispositivo como Audio A2DP...");
+                set_toast(TR(S_TOAST_CONN_AUDIO));
             } else if (pressed & XINPUT_GAMEPAD_Y) {
                 if (d->deviceClass == BT360_DEV_CLASS_AUDIO && g_ipc.DisconnectAudio) {
                     g_ipc.DisconnectAudio();
-                    set_toast("Audio Bluetooth desconectado.");
+                    set_toast(TR(S_TOAST_AUDIO_DISC));
                 } else if (g_ipc.DisconnectDevice) {
                     g_ipc.DisconnectDevice(d->bdAddr);
-                    set_toast("Mando desconectado.");
+                    set_toast(TR(S_DISCONNECTED));
                 }
             } else if ((pressed & XINPUT_GAMEPAD_B) && g_ipc.ForgetDevice) {
                 g_ipc.ForgetDevice(d->bdAddr);
-                set_toast("Dispositivo olvidado.");
+                set_toast(TR(S_TOAST_FORGET));
             }
         }
     }
@@ -1041,19 +1050,19 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
             g_remapPreset = (g_remapPreset + 1) % 3;
             g_ipc.ApplyRemapPreset(g_ports[g_remapPort].deviceId, g_ports[g_remapPort].isUsb, (DWORD)g_remapPreset);
             reload_edit_profile();
-            set_toast("Preset aplicado y guardado.");
+            set_toast(TR(S_TOAST_PRESET));
         }
         if ((pressed & XINPUT_GAMEPAD_START) && g_ports[g_remapPort].active && g_ipc.SetRemapProfile) {
             g_editProf.inUse = 1u;
             g_editProf.isUsb = g_ports[g_remapPort].isUsb;
             memcpy(g_editProf.deviceId, g_ports[g_remapPort].deviceId, 6u);
             g_ipc.SetRemapProfile(&g_editProf);
-            set_toast("Perfil guardado en /Hdd1/bt360_maps.bin");
+            set_toast(TR(S_TOAST_SAVED));
         }
         if ((pressed & XINPUT_GAMEPAD_Y) && g_ports[g_remapPort].active && g_ipc.ResetRemapProfile) {
             g_ipc.ResetRemapProfile(g_ports[g_remapPort].deviceId);
             reload_edit_profile();
-            set_toast("Perfil restablecido a est\xC3\xA1ndar.");
+            set_toast(TR(S_TOAST_RESET));
         }
     }
     /* Tab 3: Audio */
@@ -1076,10 +1085,10 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
             g_ipc.SetAudioCapture(g_audioStatus.captureEnabled ? FALSE : TRUE);
         } else if (g_audioSel == 3 && (pressed & XINPUT_GAMEPAD_A) && g_ipc.PlayTestTone) {
             g_ipc.PlayTestTone();
-            set_toast("Reproduciendo tono 440 Hz (2 segundos)...");
+            set_toast(TR(S_TOAST_TONE));
         } else if (g_audioSel == 4 && (pressed & XINPUT_GAMEPAD_A) && g_ipc.DisconnectAudio) {
             g_ipc.DisconnectAudio();
-            set_toast("Audio Bluetooth desconectado.");
+            set_toast(TR(S_TOAST_AUDIO_DISC));
         }
     }
 
@@ -1101,6 +1110,7 @@ void __cdecl main(void) {
         return;
     }
 
+    lang_load();
     resolve_ipc();
     poll_ipc_data();
     reload_edit_profile();
