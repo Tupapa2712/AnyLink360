@@ -18,7 +18,8 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
   - `LB + RB + D-Pad Up` — Volume Up
   - `LB + RB + D-Pad Down` — Volume Down
   - `LB + RB + D-Pad Left` — Mute / Unmute
-- **4 Languages Built In:** The BT360 app defaults to **English**, and also includes **Español**, **Português**, and **Français** (press `Y` on the Home screen to switch and save).
+- **4 Languages & 4 Color Themes Built In:** The BT360 app defaults to **English** and **Y2K** colors. Press **`Y`** on the Home screen to switch language (**English / Español / Português / Français**) and **`X`** to switch color theme (**Y2K / Green / Blue / Red**) — both save automatically.
+- **All-in-One Plugin:** You do **not** need extra plugins like `UsbdSecPatch` or `hiddriver360` installed separately — BT360 already includes everything it needs in one plugin and one app.
 - **Button Remapping & Vibration Support:** Customize buttons per controller and enjoy rumble/vibration support on all compatible controllers (controllers without built-in vibration motors simply won't vibrate). You can also test vibration directly from the app.
 
 ---

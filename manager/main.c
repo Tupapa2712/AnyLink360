@@ -67,17 +67,72 @@ typedef struct _BT360_IPC_API {
 
 static BT360_IPC_API g_ipc;
 
-/* Y2K Obsidian Crystal & Neon Saturn Prism Palette */
-#define COL_BG_TOP      0xFF0C0E17u
-#define COL_BG_BOT      0xFF05060Au
-#define COL_CARD        0xFF131624u
-#define COL_CARD_SOFT   0xFF1B1F32u
-#define COL_CARD_SEL    0xFF231838u
-#define COL_BORDER      0xFF2B314Au
-#define COL_BORDER_HI   0xFFF472B6u
-#define COL_GREEN       0xFFD946EFu
-#define COL_GREEN_HI    0xFFF472B6u
-#define COL_GREEN_DARK  0xFF5B21B6u
+/* 4 Selectable Color Themes (Default: Y2K Prism, plus Green, Blue, Red) */
+typedef struct _BT360_THEME {
+    const char* name[LANG_COUNT];
+    DWORD bgTop;
+    DWORD bgBot;
+    DWORD card;
+    DWORD cardSoft;
+    DWORD cardSel;
+    DWORD border;
+    DWORD borderHi;
+    DWORD accent;
+    DWORD accentHi;
+    DWORD accentDark;
+    DWORD halo1;
+    DWORD halo2;
+    DWORD seamTop;
+    DWORD seamBot;
+    DWORD bladeActiveBg;
+    DWORD bladeIconGlow;
+    DWORD toastBg;
+} BT360_THEME;
+
+static const BT360_THEME g_themes[4] = {
+    /* 0: Y2K Prism (Default) */
+    {
+        { "Y2K", "Y2K", "Y2K", "Y2K" },
+        0xFF0C0E17u, 0xFF05060Au, 0xFF131624u, 0xFF1B1F32u, 0xFF231838u,
+        0xFF2B314Au, 0xFFF472B6u, 0xFFD946EFu, 0xFFF472B6u, 0xFF5B21B6u,
+        0x1AD946EFu, 0x1A38E0FFu, 0x66F472B6u, 0x2238E0FFu, 0xFF211635u, 0x38D946EFu, 0xF0251442u
+    },
+    /* 1: Green (Classic Xbox 360 Blades) */
+    {
+        { "Green", "Verde", "Verde", "Vert" },
+        0xFF0E141Cu, 0xFF070A0Fu, 0xFF141D28u, 0xFF1B2634u, 0xFF1A2E22u,
+        0xFF2B3B4Eu, 0xFF9AE62Eu, 0xFF74C914u, 0xFF9AE62Eu, 0xFF107C10u,
+        0x1874C914u, 0x1438BDF8u, 0x669AE62Eu, 0x112B3B4Eu, 0xFF1A2C22u, 0x389AE62Eu, 0xF0104E25u
+    },
+    /* 2: Blue (Electric Cobalt) */
+    {
+        { "Blue", "Azul", "Azul", "Bleu" },
+        0xFF0A1220u, 0xFF050912u, 0xFF111C2Eu, 0xFF182740u, 0xFF162B4Au,
+        0xFF263D5Eu, 0xFF38E0FFu, 0xFF2563EBu, 0xFF60A5FAu, 0xFF1D4ED8u,
+        0x1A2563EBu, 0x1A38E0FFu, 0x6660A5FAu, 0x2238E0FFu, 0xFF132542u, 0x3838BDF8u, 0xF0122A52u
+    },
+    /* 3: Red (Crimson Neon) */
+    {
+        { "Red", "Rojo", "Vermelho", "Rouge" },
+        0xFF170B10u, 0xFF0A0507u, 0xFF221218u, 0xFF2E1820u, 0xFF3B1622u,
+        0xFF4A2532u, 0xFFFB7185u, 0xFFE11D48u, 0xFFFB7185u, 0xFF9F1239u,
+        0x1AE11D48u, 0x1AF59E0Bu, 0x66FB7185u, 0x22F59E0Bu, 0xFF341420u, 0x38E11D48u, 0xF04A1020u
+    }
+};
+
+static int g_themeIdx = 0;
+#define CUR_T (&g_themes[g_themeIdx & 3])
+
+#define COL_BG_TOP      (CUR_T->bgTop)
+#define COL_BG_BOT      (CUR_T->bgBot)
+#define COL_CARD        (CUR_T->card)
+#define COL_CARD_SOFT   (CUR_T->cardSoft)
+#define COL_CARD_SEL    (CUR_T->cardSel)
+#define COL_BORDER      (CUR_T->border)
+#define COL_BORDER_HI   (CUR_T->borderHi)
+#define COL_GREEN       (CUR_T->accent)
+#define COL_GREEN_HI    (CUR_T->accentHi)
+#define COL_GREEN_DARK  (CUR_T->accentDark)
 #define COL_CYAN        0xFF38E0FFu
 #define COL_BLUE        0xFF6366F1u
 #define COL_GOLD        0xFFFFB347u
@@ -87,8 +142,38 @@ static BT360_IPC_API g_ipc;
 #define COL_SUBTEXT     0xFFA5B0C8u
 #define COL_DIM         0xFF586380u
 
-static const DWORD g_playerCols[4] = { COL_CYAN, COL_GREEN_HI, COL_PURPLE, COL_GOLD };
-static const DWORD g_bladeCols[4]  = { COL_GREEN_HI, COL_CYAN, COL_PURPLE, COL_GOLD };
+static DWORD get_player_col(int idx) {
+    if (idx == 0) return COL_GREEN_HI;
+    if (idx == 1) return COL_CYAN;
+    if (idx == 2) return COL_GOLD;
+    return COL_PURPLE;
+}
+
+static DWORD get_blade_col(int idx) {
+    if (idx == 0) return COL_GREEN_HI;
+    if (idx == 1) return COL_CYAN;
+    if (idx == 2) return COL_PURPLE;
+    return COL_GOLD;
+}
+
+static VOID theme_load(VOID) {
+    FILE* fp = fopen("Hdd1:\\bt360_theme.cfg", "rb");
+    if (fp != NULL) {
+        int ch = fgetc(fp);
+        fclose(fp);
+        if (ch >= 0 && ch < 4) {
+            g_themeIdx = ch;
+        }
+    }
+}
+
+static VOID theme_save(VOID) {
+    FILE* fp = fopen("Hdd1:\\bt360_theme.cfg", "wb");
+    if (fp != NULL) {
+        fputc(g_themeIdx & 3, fp);
+        fclose(fp);
+    }
+}
 
 static BT360_LANG g_lang = LANG_EN;
 #define TR(id) (g_str[g_lang][(id)])
@@ -319,16 +404,16 @@ static int detect_pressed_input(const XINPUT_GAMEPAD* cur, const XINPUT_GAMEPAD*
 
 static VOID draw_backdrop(VOID) {
     Ui_FillGradRect(0.0f, 0.0f, UI_VIRTUAL_W, UI_VIRTUAL_H, COL_BG_TOP, COL_BG_BOT);
-    /* Y2K Neon Saturn & Crystal Prism ambient halos */
-    Ui_DrawIcon(UI_ICON_CIRCLE, -140.0f, -130.0f, 380.0f, 0x1AD946EFu);
-    Ui_DrawIcon(UI_ICON_CIRCLE, UI_VIRTUAL_W - 240.0f, UI_VIRTUAL_H - 210.0f, 360.0f, 0x1A38E0FFu);
-    /* Subtle vertical prism spine seam separating sidebar and content */
-    Ui_FillGradRect(194.0f, 54.0f, 2.0f, UI_VIRTUAL_H - 102.0f, 0x66F472B6u, 0x2238E0FFu);
+    /* Ambient theme halos */
+    Ui_DrawIcon(UI_ICON_CIRCLE, -140.0f, -130.0f, 380.0f, CUR_T->halo1);
+    Ui_DrawIcon(UI_ICON_CIRCLE, UI_VIRTUAL_W - 240.0f, UI_VIRTUAL_H - 210.0f, 360.0f, CUR_T->halo2);
+    /* Subtle vertical blade spine seam separating sidebar and content */
+    Ui_FillGradRect(194.0f, 54.0f, 2.0f, UI_VIRTUAL_H - 102.0f, CUR_T->seamTop, CUR_T->seamBot);
 }
 
 static VOID draw_header_and_tabs(VOID) {
     int i;
-    DWORD activeBladeCol = g_bladeCols[g_tab & 3];
+    DWORD activeBladeCol = get_blade_col(g_tab & 3);
 
     /* Top Xbox Live Arcade status bar (Dongle, MAC, Active Devices) */
     Ui_FillGradRect(0.0f, 0.0f, UI_VIRTUAL_W, 54.0f, 0xF017212Eu, 0xE60D131Cu);
@@ -379,11 +464,11 @@ static VOID draw_header_and_tabs(VOID) {
         BOOL  active = (i == g_tab);
         float bw = active ? 174.0f : 162.0f;
         float bx = active ? 18.0f : 14.0f;
-        DWORD bCol = g_bladeCols[i];
+        DWORD bCol = get_blade_col(i);
 
         if (active) {
-            Ui_DrawCard(bx, by, bw, 76.0f, 14.0f, 0xFF211635u, bCol, TRUE);
-            Ui_DrawRoundRect(bx + 10.0f, by + 16.0f, 42.0f, 42.0f, 12.0f, 0x38D946EFu);
+            Ui_DrawCard(bx, by, bw, 76.0f, 14.0f, CUR_T->bladeActiveBg, bCol, TRUE);
+            Ui_DrawRoundRect(bx + 10.0f, by + 16.0f, 42.0f, 42.0f, 12.0f, CUR_T->bladeIconGlow);
         } else {
             Ui_DrawCard(bx, by, bw, 76.0f, 12.0f, 0xDD111420u, 0xFF262B42u, FALSE);
             Ui_DrawRoundRect(bx + 10.0f, by + 18.0f, 38.0f, 38.0f, 10.0f, 0x2264748Bu);
@@ -438,7 +523,7 @@ static VOID draw_footer_hints(const FOOTER_HINT* hints, int count) {
         float tw = Ui_MeasureText(0.80f, g_toastMsg) + 46.0f;
         if (tw < 240.0f) tw = 240.0f;
         if (tw > 700.0f) tw = 700.0f;
-        Ui_DrawCard((UI_VIRTUAL_W - tw) * 0.5f, UI_VIRTUAL_H - 92.0f, tw, 36.0f, 14.0f, 0xF0251442u, COL_CYAN, TRUE);
+        Ui_DrawCard((UI_VIRTUAL_W - tw) * 0.5f, UI_VIRTUAL_H - 92.0f, tw, 36.0f, 14.0f, CUR_T->toastBg, COL_GREEN_HI, TRUE);
         Ui_DrawTextCenter(UI_VIRTUAL_W * 0.5f, UI_VIRTUAL_H - 83.0f, 0.80f, COL_TEXT, g_toastMsg);
     }
 }
@@ -464,10 +549,13 @@ static VOID draw_tab_home(VOID) {
     int i;
     float cx = BLADE_CONTENT_X + g_slideAnim;
     float halfW = (BLADE_CONTENT_W - 14.0f) * 0.5f;
-    FOOTER_HINT hints[3];
+    char themeHint[48];
+    FOOTER_HINT hints[4];
+    _snprintf_s(themeHint, sizeof(themeHint), _TRUNCATE, TR(S_HINT_THEME), CUR_T->name[g_lang]);
     hints[0].btn = "A";     hints[0].col = COL_GREEN;    hints[0].text = TR(S_HINT_RUMBLE);
-    hints[1].btn = "Y";     hints[1].col = COL_GOLD;     hints[1].text = TR(S_HINT_LANG);
-    hints[2].btn = "LB/RB"; hints[2].col = 0xFF2B3B4Eu;  hints[2].text = TR(S_HINT_BLADE);
+    hints[1].btn = "X";     hints[1].col = COL_BLUE;     hints[1].text = themeHint;
+    hints[2].btn = "Y";     hints[2].col = COL_GOLD;     hints[2].text = TR(S_HINT_LANG);
+    hints[3].btn = "LB/RB"; hints[3].col = 0xFF2B3B4Eu;  hints[3].text = TR(S_HINT_BLADE);
 
     /* Left summary card: Bluetooth Dongle */
     Ui_DrawCard(cx, 72.0f, halfW, 98.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
@@ -513,17 +601,17 @@ static VOID draw_tab_home(VOID) {
 
         Ui_DrawCard(px, py, halfW, 118.0f, 14.0f,
                     sel ? COL_CARD_SEL : COL_CARD,
-                    sel ? g_playerCols[i] : COL_BORDER,
+                    sel ? get_player_col(i) : COL_BORDER,
                     sel);
 
         /* Player Ring-of-Light accent strip */
-        Ui_DrawRoundRect(px + 10.0f, py + 16.0f, 5.0f, 86.0f, 3.0f, act ? g_playerCols[i] : COL_DIM);
+        Ui_DrawRoundRect(px + 10.0f, py + 16.0f, 5.0f, 86.0f, 3.0f, act ? get_player_col(i) : COL_DIM);
 
         /* Icon circle */
         Ui_DrawRoundRect(px + 24.0f, py + 32.0f, 48.0f, 48.0f, 14.0f, act ? 0x2A74C914u : 0x1864748Bu);
         Ui_DrawIcon(act && g_ports[i].isUsb ? UI_ICON_USB : UI_ICON_GAMEPAD,
                     px + 32.0f, py + 40.0f, 32.0f,
-                    act ? g_playerCols[i] : COL_DIM);
+                    act ? get_player_col(i) : COL_DIM);
 
         Ui_DrawTextF(px + 84.0f, py + 18.0f, 0.86f, act ? COL_TEXT : COL_SUBTEXT, TR(S_PLAYER), i + 1);
 
@@ -548,11 +636,11 @@ static VOID draw_tab_home(VOID) {
         }
 
         if (sel) {
-            Ui_DrawIcon(UI_ICON_RUMBLE, px + halfW - 38.0f, py + 44.0f, 24.0f, g_playerCols[i]);
+            Ui_DrawIcon(UI_ICON_RUMBLE, px + halfW - 38.0f, py + 44.0f, 24.0f, get_player_col(i));
         }
     }
 
-    draw_footer_hints(hints, 3);
+    draw_footer_hints(hints, 4);
 }
 
 /* --- Blade 1: Bluetooth (Controllers & Audio) --- */
@@ -671,7 +759,7 @@ static VOID draw_tab_remap(VOID) {
         float px = cx + 138.0f + (float)i * 58.0f;
         BOOL sel = (i == g_remapPort);
         Ui_DrawRoundRect(px, 80.0f, 50.0f, 24.0f, 9.0f,
-                         sel ? g_playerCols[i] : (g_ports[i].active ? 0x4438BDF8u : 0x2264748Bu));
+                         sel ? get_player_col(i) : (g_ports[i].active ? 0x4438BDF8u : 0x2264748Bu));
         Ui_DrawTextCenter(px + 25.0f, 83.0f, 0.68f, sel ? 0xFF07111Au : COL_TEXT,
                           i == 0 ? "P1" : (i == 1 ? "P2" : (i == 2 ? "P3" : "P4")));
     }
@@ -946,6 +1034,13 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
             g_ipc.TestRumble((DWORD)g_homeSel, 220u, 220u, 600u);
             set_toast(TR(S_TOAST_RUMBLE));
         }
+        if (pressed & XINPUT_GAMEPAD_X) {
+            char tbuf[96];
+            g_themeIdx = (g_themeIdx + 1) & 3;
+            theme_save();
+            _snprintf_s(tbuf, sizeof(tbuf), _TRUNCATE, TR(S_TOAST_THEME), CUR_T->name[g_lang]);
+            set_toast(tbuf);
+        }
         if (pressed & XINPUT_GAMEPAD_Y) {
             g_lang = (BT360_LANG)(((int)g_lang + 1) % (int)LANG_COUNT);
             lang_save();
@@ -1111,6 +1206,7 @@ void __cdecl main(void) {
     }
 
     lang_load();
+    theme_load();
     resolve_ipc();
     poll_ipc_data();
     reload_edit_profile();
