@@ -90,7 +90,7 @@ Special thanks to the open-source projects and community work that made BT360 po
 - **[BlueKitchen BTstack](https://github.com/bluekitchen/btstack)** — Bluetooth stack
 - **Bluedroid SBC** — Bluetooth audio codec
 - **[InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch)** — Xbox 360 USB patch research
-- **`hiddriver360` & the Xbox 360 Homebrew Community** — Controller driver and console research
+- **[EinTim23 — hiddriver360](https://github.com/EinTim23/hiddriver360)** & the Xbox 360 Homebrew Community — Controller driver and console research
 - **Google Gemini AI** — Most of the code in this project was written with the assistance of Google Gemini.
 
 ---
