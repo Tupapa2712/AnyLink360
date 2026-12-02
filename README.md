@@ -15,7 +15,7 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
   - `LB + RB + D-Pad Down` — Volume Down
   - `LB + RB + D-Pad Left` — Mute / Unmute
 - **4 Languages Built In:** The BT360 app defaults to **English**, and also includes **Español**, **Português**, and **Français** (press `Y` on the Home screen to switch and save).
-- **Button Remapping & Vibration Test:** Customize buttons per controller and test rumble right inside the app.
+- **Button Remapping & Vibration Support:** Customize buttons per controller and enjoy rumble/vibration support on all compatible controllers (controllers without built-in vibration motors simply won't vibrate). You can also test vibration directly from the app.
 
 ---
 
