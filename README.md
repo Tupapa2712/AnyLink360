@@ -58,7 +58,7 @@ Download the two files from the [Releases](https://github.com/Tupapa2712/bt360/r
 ## Compatibility & Community Testing
 
 ### Console Tested
-- **Xbox 360 Slim with ABadAvatar (Aurora)**
+- **Xbox 360 Slim with RGH**
   > BT360 is designed for **ABadAvatar**, **RGH**, and **JTAG** consoles, but it has **only** been tested on the creator's own **Xbox 360 Slim running ABadAvatar**.
 
 ### USB Bluetooth Adapters
