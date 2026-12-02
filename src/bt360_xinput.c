@@ -602,17 +602,28 @@ VOID BtXInput_TickTestRumble(VOID) {
 BOOL BtXInput_ConsumeRumble(int slot, uint8_t* outLeft, uint8_t* outRight) {
     KIRQL oldIrql;
     BOOL  dirty = FALSE;
+    uint8_t devId[6];
+    uint8_t l = 0, r = 0;
     if (slot < 0 || slot >= (int)BT360_MAX_VIRTUAL_PADS) {
         return FALSE;
     }
     oldIrql = KfAcquireSpinLock(&g_padLock);
     if (g_pads[slot].active && g_pads[slot].rumbleDirty) {
-        if (outLeft)  *outLeft  = g_pads[slot].rumbleLeft;
-        if (outRight) *outRight = g_pads[slot].rumbleRight;
+        l = g_pads[slot].rumbleLeft;
+        r = g_pads[slot].rumbleRight;
+        memcpy(devId, g_pads[slot].deviceId, 6u);
         g_pads[slot].rumbleDirty = FALSE;
         dirty = TRUE;
     }
     KfReleaseSpinLock(&g_padLock, oldIrql);
+    if (dirty && BtRemap_IsRumbleDisabled(devId)) {
+        l = 0u;
+        r = 0u;
+    }
+    if (dirty) {
+        if (outLeft)  *outLeft  = l;
+        if (outRight) *outRight = r;
+    }
     return dirty;
 }
 
@@ -692,10 +703,25 @@ int BtXInput_PollAudioHotkey(VOID) {
 
     now = GetTickCount();
 
-    if ((btns & (XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT)) != 0u) {
+    if ((btns & XINPUT_GAMEPAD_Y) != 0u) {
         if (!g_muteComboHeld) {
             g_muteComboHeld = TRUE;
-            return 2; /* Toggle Mute */
+            return 4; /* Open BT360 Guide Audio & Mic Panel (LB + RB + Y) */
+        }
+        return 0;
+    }
+
+    if ((btns & XINPUT_GAMEPAD_DPAD_LEFT) != 0u) {
+        if (!g_muteComboHeld) {
+            g_muteComboHeld = TRUE;
+            return 2; /* Toggle Output Mute */
+        }
+        return 0;
+    }
+    if ((btns & XINPUT_GAMEPAD_DPAD_RIGHT) != 0u) {
+        if (!g_muteComboHeld) {
+            g_muteComboHeld = TRUE;
+            return 3; /* Toggle USB Mic Mute */
         }
         return 0;
     }

@@ -11,7 +11,9 @@ typedef enum _BT360_PAD_TYPE {
     BT_PAD_DUALSENSE,
     BT_PAD_SWITCH_PRO,
     BT_PAD_DS3,
-    BT_PAD_XBOX_BLE
+    BT_PAD_XBOX_BLE,
+    BT_PAD_WII_REMOTE,
+    BT_PAD_WIIU_PRO
 } BT360_PAD_TYPE;
 
 #ifdef __cplusplus

@@ -80,6 +80,7 @@ for %%F in (
     src\bt360_usb_hid.c
     src\bt360_usb_audio.c
     src\bt360_bt_fw.c
+    src\bt360_guide_ui.c
     src\bt360_audio.c
     src\hci_transport_xb360.c
     src\btstack_port_xb360.c
@@ -92,7 +93,7 @@ for %%F in (
 )
 
 echo [BT360] Linking bt360.xex (System DLL with exported IPC ordinals @1..@24)...
-link.exe /nologo /DLL /DEF:src\bt360.def /MAP:build\bt360.map /BASE:0x81E60000 /OUT:build\bt360.xex /XEXCONFIG:src\xex.xml /ENTRY:_DllMainCRTStartup /SUBSYSTEM:XBOX /NODEFAULTLIB:xapilibd.lib /NODEFAULTLIB:libcmtd.lib build\obj\bt360_log.obj build\obj\bt360_detour.obj build\obj\bt360_remap.obj build\obj\bt360_xinput.obj build\obj\bt360_hid_parse.obj build\obj\bt360_usb_hid.obj build\obj\bt360_usb_audio.obj build\obj\bt360_bt_fw.obj build\obj\bt360_audio.obj build\obj\hci_transport_xb360.obj build\obj\btstack_port_xb360.obj build\obj\bt360_host.obj build\obj\main.obj %BT_OBJS% xapilib.lib libcmt.lib xboxkrnl.lib
+link.exe /nologo /DLL /DEF:src\bt360.def /MAP:build\bt360.map /BASE:0x81E60000 /OUT:build\bt360.xex /XEXCONFIG:src\xex.xml /ENTRY:_DllMainCRTStartup /SUBSYSTEM:XBOX /NODEFAULTLIB:xapilibd.lib /NODEFAULTLIB:libcmtd.lib build\obj\bt360_log.obj build\obj\bt360_detour.obj build\obj\bt360_remap.obj build\obj\bt360_xinput.obj build\obj\bt360_hid_parse.obj build\obj\bt360_usb_hid.obj build\obj\bt360_usb_audio.obj build\obj\bt360_bt_fw.obj build\obj\bt360_guide_ui.obj build\obj\bt360_audio.obj build\obj\hci_transport_xb360.obj build\obj\btstack_port_xb360.obj build\obj\bt360_host.obj build\obj\main.obj %BT_OBJS% xapilib.lib libcmt.lib xboxkrnl.lib
 if errorlevel 1 exit /b 1
 
 echo [BT360] Verifying XEX header and exports...

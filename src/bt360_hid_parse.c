@@ -86,8 +86,12 @@ BT360_PAD_TYPE BtHid_DetectPadType(const char* name, uint16_t vid, uint16_t pid,
         if (pid == 0x05C4u || pid == 0x09CCu || pid == 0x0BA0u) return BT_PAD_DS4;
         if (pid == 0x0268u)                                     return BT_PAD_DS3;
     }
-    if (vid == 0x057Eu && (pid == 0x2009u || pid == 0x2006u || pid == 0x2007u)) {
-        return BT_PAD_SWITCH_PRO;
+    if (vid == 0x057Eu) {
+        if (pid == 0x0330u) return BT_PAD_WIIU_PRO;
+        if (pid == 0x0306u) return BT_PAD_WII_REMOTE;
+        if (pid == 0x2009u || pid == 0x2006u || pid == 0x2007u || pid == 0x2069u || pid == 0x206Au) {
+            return BT_PAD_SWITCH_PRO;
+        }
     }
     if (vid == 0x045Eu) {
         return BT_PAD_XBOX_BLE;
@@ -96,6 +100,8 @@ BT360_PAD_TYPE BtHid_DetectPadType(const char* name, uint16_t vid, uint16_t pid,
     if (name != NULL) {
         if (str_contains_ci(name, "DualSense"))             return BT_PAD_DUALSENSE;
         if (str_contains_ci(name, "Wireless Controller"))   return BT_PAD_DS4;
+        if (str_contains_ci(name, "RVL-CNT-01-UC"))         return BT_PAD_WIIU_PRO;
+        if (str_contains_ci(name, "RVL-CNT-01"))            return BT_PAD_WII_REMOTE;
         if (str_contains_ci(name, "Pro Controller"))        return BT_PAD_SWITCH_PRO;
         if (str_contains_ci(name, "PLAYSTATION(R)3"))       return BT_PAD_DS3;
         if (str_contains_ci(name, "Xbox Wireless"))         return BT_PAD_XBOX_BLE;
@@ -112,6 +118,8 @@ const char* BtHid_PadTypeName(BT360_PAD_TYPE type) {
         case BT_PAD_SWITCH_PRO:  return "Switch Pro";
         case BT_PAD_DS3:         return "DualShock 3";
         case BT_PAD_XBOX_BLE:    return "Xbox BT (BLE)";
+        case BT_PAD_WII_REMOTE:  return "Wii Remote";
+        case BT_PAD_WIIU_PRO:    return "Wii U Pro";
         case BT_PAD_GENERIC_HID: return "Generic HID";
         default:                 return "Unknown";
     }
@@ -379,7 +387,8 @@ static BOOL parse_android_no_desc(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD
 
         if (b1 & 0x04u) gp->wButtons |= XINPUT_GAMEPAD_BACK;
         if (b1 & 0x08u) gp->wButtons |= XINPUT_GAMEPAD_START;
-        if (b1 & 0x10u) *guide = TRUE;
+        /* Note: On Ipega (e.g. PG-9068) Report 0x07, do NOT map b1&0x10 to Guide (some pads use it as L1/extra);
+         * real Home/Guide arrives in r[10] bit 0 (Consumer AC Home). */
         if (b1 & 0x20u) gp->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
         if (b1 & 0x40u) gp->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
 
@@ -425,6 +434,9 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
     BOOL     parsedAny = FALSE;
 
     int      maxFields = 128;
+    BOOL     hasZ  = FALSE;
+    BOOL     hasRz = FALSE;
+    int32_t  zVal  = 0;
 
     if (desc == NULL || descLen < 4u || (desc[0] != 0x05u && desc[0] != 0x06u)) {
         return parse_android_no_desc(r, len, gp, guide);
@@ -457,8 +469,8 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
             switch (usage) {
                 case 0x30u: gp->sThumbLX = (SHORT)scaled; break;
                 case 0x31u: gp->sThumbLY = (SHORT)(-scaled); break;
-                case 0x32u: gp->sThumbRX = (SHORT)scaled; break;
-                case 0x35u: gp->sThumbRY = (SHORT)(-scaled); break;
+                case 0x32u: hasZ = TRUE; zVal = scaled; gp->sThumbRX = (SHORT)scaled; break;
+                case 0x35u: hasRz = TRUE; gp->sThumbRY = (SHORT)(-scaled); break;
                 case 0x33u: gp->bLeftTrigger  = (BYTE)((scaled + 32768) >> 8); break;
                 case 0x34u: gp->bRightTrigger = (BYTE)((scaled + 32768) >> 8); break;
                 case 0x39u: /* Hat Switch */
@@ -481,7 +493,7 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
             if (trig > 255) trig = 255;
             if (usage == 0xC5u) gp->bLeftTrigger  = (BYTE)trig; /* Brake -> LT */
             if (usage == 0xC4u) gp->bRightTrigger = (BYTE)trig; /* Accelerator -> RT */
-        } else if (usagePage == 0x09u && value != 0) { /* Buttons (standard Android/8BitDo D-Input order) */
+        } else if (usagePage == 0x09u && value != 0) { /* Buttons (standard Android/8BitDo/Ipega D-Input order) */
             switch (usage) {
                 case 1u:  gp->wButtons |= XINPUT_GAMEPAD_A; break;
                 case 2u:  gp->wButtons |= XINPUT_GAMEPAD_B; break;
@@ -493,14 +505,97 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
                 case 10u: gp->bRightTrigger = 255u; break;
                 case 11u: gp->wButtons |= XINPUT_GAMEPAD_BACK; break;
                 case 12u: gp->wButtons |= XINPUT_GAMEPAD_START; break;
-                case 13u: *guide = TRUE; break;
+                /* Button 13 intentionally NOT bound to Guide on generic HID (prevents Ipega L1/extra firing Guide;
+                 * real Home/Guide on generic HID uses Consumer Page 0x0C AC Home 0x0223 below). */
                 case 14u: gp->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB; break;
                 case 15u: gp->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB; break;
                 default:  break;
             }
+        } else if (usagePage == 0x0Cu && value != 0) { /* Consumer Control Page */
+            if (usage == 0x0223u) { /* AC Home -> Xbox Guide */
+                *guide = TRUE;
+            }
+        }
+    }
+    /* Combined Z-axis trigger support (some generic/iPega modes map LT>center & RT<center on Z when no Rz exists) */
+    if (hasZ && !hasRz && gp->bLeftTrigger == 0u && gp->bRightTrigger == 0u) {
+        gp->sThumbRX = 0;
+        if (zVal > 1024) {
+            gp->bLeftTrigger = (BYTE)((zVal * 255) / 32767);
+        } else if (zVal < -1024) {
+            gp->bRightTrigger = (BYTE)(((-zVal) * 255) / 32767);
         }
     }
     return parsedAny;
+}
+
+/* --- Nintendo Wii Remote (Reports 0x30..0x35 core buttons, sideways NES/emulator layout) --- */
+static BOOL parse_wii_remote(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD* gp, BOOL* guide) {
+    uint8_t b0, b1;
+    if (len < 3u || r[0] < 0x30u || r[0] > 0x3Fu) return FALSE;
+    b0 = r[1];
+    b1 = r[2];
+    /* Sideways Wii Remote layout (ideal for emulators & 2D games): D-Pad rotated 90 deg CCW */
+    if (b0 & 0x01u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
+    if (b0 & 0x02u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_UP;
+    if (b0 & 0x04u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
+    if (b0 & 0x08u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_LEFT;
+    if (b0 & 0x10u) gp->wButtons |= XINPUT_GAMEPAD_START; /* + */
+    if (b1 & 0x01u) gp->wButtons |= XINPUT_GAMEPAD_A;     /* 2 */
+    if (b1 & 0x02u) gp->wButtons |= XINPUT_GAMEPAD_B;     /* 1 */
+    if (b1 & 0x04u) gp->wButtons |= XINPUT_GAMEPAD_X;     /* B */
+    if (b1 & 0x08u) gp->wButtons |= XINPUT_GAMEPAD_Y;     /* A */
+    if (b1 & 0x10u) gp->wButtons |= XINPUT_GAMEPAD_BACK;  /* - */
+    *guide = ((b1 & 0x80u) != 0u) ? TRUE : FALSE;         /* Home */
+    return TRUE;
+}
+
+/* --- Nintendo Wii U Pro Controller (Report 0x32 / 0x35 extension bytes) --- */
+static BOOL parse_wiiu_pro(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD* gp, BOOL* guide) {
+    const uint8_t* ext;
+    uint16_t lx, rx, ly, ry;
+    uint8_t  b0, b1, b2;
+    if (r[0] == 0x32u && len >= 14u) {
+        ext = &r[3];
+    } else if (r[0] == 0x35u && len >= 17u) {
+        ext = &r[6];
+    } else {
+        return parse_wii_remote(r, len, gp, guide);
+    }
+    lx = (uint16_t)((uint16_t)ext[0] | ((uint16_t)(ext[1] & 0x0Fu) << 8));
+    rx = (uint16_t)((uint16_t)ext[2] | ((uint16_t)(ext[3] & 0x0Fu) << 8));
+    ly = (uint16_t)((uint16_t)ext[4] | ((uint16_t)(ext[5] & 0x0Fu) << 8));
+    ry = (uint16_t)((uint16_t)ext[6] | ((uint16_t)(ext[7] & 0x0Fu) << 8));
+    gp->sThumbLX = switch_12bit_to_s16(lx, FALSE);
+    gp->sThumbLY = switch_12bit_to_s16(ly, FALSE);
+    gp->sThumbRX = switch_12bit_to_s16(rx, FALSE);
+    gp->sThumbRY = switch_12bit_to_s16(ry, FALSE);
+
+    /* Wii U Pro buttons are active-LOW */
+    b0 = (uint8_t)(~ext[8]);
+    b1 = (uint8_t)(~ext[9]);
+    b2 = (uint8_t)(~ext[10]);
+
+    if (b0 & 0x02u) gp->wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER; /* R */
+    if (b0 & 0x04u) gp->wButtons |= XINPUT_GAMEPAD_START;          /* + */
+    if (b0 & 0x08u) *guide = TRUE;                                 /* Home */
+    if (b0 & 0x10u) gp->wButtons |= XINPUT_GAMEPAD_BACK;           /* - */
+    if (b0 & 0x20u) gp->wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;  /* L */
+    if (b0 & 0x40u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
+    if (b0 & 0x80u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
+
+    if (b1 & 0x01u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_UP;
+    if (b1 & 0x02u) gp->wButtons |= XINPUT_GAMEPAD_DPAD_LEFT;
+    if (b1 & 0x04u) gp->bRightTrigger = 255u;                      /* ZR */
+    if (b1 & 0x08u) gp->wButtons |= XINPUT_GAMEPAD_Y;              /* X (top) */
+    if (b1 & 0x10u) gp->wButtons |= XINPUT_GAMEPAD_B;              /* A (right) */
+    if (b1 & 0x20u) gp->wButtons |= XINPUT_GAMEPAD_X;              /* Y (left) */
+    if (b1 & 0x40u) gp->wButtons |= XINPUT_GAMEPAD_A;              /* B (bottom) */
+    if (b1 & 0x80u) gp->bLeftTrigger = 255u;                       /* ZL */
+
+    if (b2 & 0x02u) gp->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
+    if (b2 & 0x01u) gp->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
+    return TRUE;
 }
 
 BOOL BtHid_ParseReport(
@@ -525,6 +620,8 @@ BOOL BtHid_ParseReport(
         case BT_PAD_SWITCH_PRO:  return parse_switch_pro(report, reportLen, outGamepad, outGuide);
         case BT_PAD_DS3:         return parse_ds3(report, reportLen, outGamepad, outGuide);
         case BT_PAD_XBOX_BLE:    return parse_xbox_ble(report, reportLen, outGamepad, outGuide);
+        case BT_PAD_WII_REMOTE:  return parse_wii_remote(report, reportLen, outGamepad, outGuide);
+        case BT_PAD_WIIU_PRO:    return parse_wiiu_pro(report, reportLen, outGamepad, outGuide);
         case BT_PAD_GENERIC_HID:
         default:                 return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide);
     }
@@ -557,13 +654,15 @@ uint16_t BtHid_BuildDs4UsbRumble(uint8_t* outBuf, uint16_t cap, uint8_t left, ui
         return 0;
     }
     memset(outBuf, 0, 32u);
-    outBuf[0] = 0x05u; /* USB Output Report ID 0x05 */
-    outBuf[1] = 0xFFu; /* Enable rumble + lightbar */
-    outBuf[4] = right; /* Weak/right motor */
-    outBuf[5] = left;  /* Strong/left motor */
-    outBuf[6] = 0x00u; /* Lightbar R */
-    outBuf[7] = 0x30u; /* Lightbar G (Xbox green) */
-    outBuf[8] = 0x08u; /* Lightbar B */
+    outBuf[0]  = 0x05u; /* USB Output Report ID 0x05 */
+    outBuf[1]  = 0xF7u; /* Enable rumble + lightbar + 3.5mm headphone jack volume */
+    outBuf[4]  = right; /* Weak/right motor */
+    outBuf[5]  = left;  /* Strong/left motor */
+    outBuf[6]  = 0x00u; /* Lightbar R */
+    outBuf[7]  = 0x30u; /* Lightbar G (Xbox green) */
+    outBuf[8]  = 0x08u; /* Lightbar B */
+    outBuf[19] = 0x50u; /* 3.5mm Headphone Left Volume */
+    outBuf[20] = 0x50u; /* 3.5mm Headphone Right Volume */
     return 32u;
 }
 

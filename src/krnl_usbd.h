@@ -313,8 +313,28 @@ NTSTATUS UsbdOpenEndpoint(
     DWORD* OutEndpoint
 );
 
+/* Xbox 360 kernel Isochronous TRB (verified in OHCI_QueueIsoch @ 0x800DC9A8 on 2.0.17559.0) */
+struct _USB_ISOCH_TRB;
+typedef VOID (*PUSB_ISOCH_CALLBACK)(
+    struct _USB_ISOCH_TRB* Trb,
+    NTSTATUS               Status,
+    const USHORT*          ActualLengths,
+    const BYTE*            FrameStatuses
+);
+
+typedef struct _USB_ISOCH_TRB {
+    DWORD               next;          /* +0x00 */
+    PUSB_ISOCH_CALLBACK callback;      /* +0x04 */
+    DWORD               endpoint;      /* +0x08 */
+    DWORD               savedEndpoint; /* +0x0C */
+    PVOID               buffer;        /* +0x10 (128-byte aligned DMA buffer) */
+    ULONG               totalLength;   /* +0x14 (sum of FrameLengths[]) */
+    BYTE                frameCount;    /* +0x18 (1..8 frames per OHCI ITD) */
+    BYTE                reserved[3];   /* +0x19..+0x1B */
+} USB_ISOCH_TRB, *PUSB_ISOCH_TRB;
+
 VOID     UsbdQueueAsyncTransfer(PVOID DeviceHandle, PVOID Trb);
-VOID     UsbdQueueIsochTransfer(PVOID DeviceHandle, PVOID IsochTrb, DWORD StartFrame);
+VOID     UsbdQueueIsochTransfer(PVOID DeviceHandle, PUSB_ISOCH_TRB IsochTrb, const USHORT* FrameLengths);
 VOID     UsbdCancelAsyncTransfer(PVOID Trb);
 VOID     UsbdQueueCloseDefaultEndpoint(PVOID DeviceHandle, PVOID Trb);
 VOID     UsbdQueueCloseEndpoint(PVOID DeviceHandle, PVOID Trb);

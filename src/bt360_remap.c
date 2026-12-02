@@ -314,6 +314,14 @@ BOOL BtRemap_GetBypass(VOID) {
     return g_remapBypass;
 }
 
+BOOL BtRemap_IsRumbleDisabled(const uint8_t deviceId[6]) {
+    int idx;
+    if (deviceId == NULL) return FALSE;
+    idx = BtRemap_FindProfileIndex(deviceId);
+    if (idx < 0) return FALSE;
+    return ((g_mapsFile.profiles[idx].flags & BT360_REMAP_FLAG_NO_RUMBLE) != 0u) ? TRUE : FALSE;
+}
+
 static SHORT apply_axis_deadzone_and_invert(SHORT val, int32_t dzThresh, BOOL invert) {
     int32_t v = (int32_t)val;
     int32_t absV = (v < 0) ? -v : v;
@@ -373,61 +381,39 @@ VOID BtRemap_Apply(
     prof = g_mapsFile.profiles[idx];
     KfReleaseSpinLock(&g_remapLock, oldIrql);
 
-    /* O(1) 17-input digital + trigger + Guide remapping */
-    for (i = 0; i < 14u; i++) {
-        if ((inRaw->wButtons & g_inputToBtnMask[i]) != 0u) {
-            uint8_t dst = prof.btnMap[i];
-            if (dst < 14u) {
-                outButtons |= g_inputToBtnMask[dst];
-            } else if (dst == BT360_IN_LT) {
-                outLT = 255u;
-            } else if (dst == BT360_IN_RT) {
-                outRT = 255u;
-            } else if (dst == BT360_IN_GUIDE) {
-                mappedGuide = TRUE;
-            }
-        }
-    }
+    /* O(1) 100% exclusive per-output remapping:
+     * Each Xbox 360 output (0..16) reads ONLY from the physical input prof.btnMap[outIdx]
+     * (or BT360_IN_NONE = completely suppressed, ZERO button combining/duplication!). */
+    for (i = 0; i < BT360_REMAP_INPUT_COUNT; i++) {
+        uint8_t phys      = prof.btnMap[i];
+        BYTE    analogVal = 0;
+        BOOL    pressed   = FALSE;
 
-    /* Left Trigger -> target */
-    if (inRaw->bLeftTrigger > 0u) {
-        uint8_t dst = prof.btnMap[BT360_IN_LT];
-        if (dst == BT360_IN_LT) {
-            if (inRaw->bLeftTrigger > outLT) outLT = inRaw->bLeftTrigger;
-        } else if (dst == BT360_IN_RT) {
-            if (inRaw->bLeftTrigger > outRT) outRT = inRaw->bLeftTrigger;
-        } else if (dst < 14u && inRaw->bLeftTrigger >= 64u) {
-            outButtons |= g_inputToBtnMask[dst];
-        } else if (dst == BT360_IN_GUIDE && inRaw->bLeftTrigger >= 64u) {
-            mappedGuide = TRUE;
+        if (phys == BT360_IN_NONE) {
+            continue;
         }
-    }
-
-    /* Right Trigger -> target */
-    if (inRaw->bRightTrigger > 0u) {
-        uint8_t dst = prof.btnMap[BT360_IN_RT];
-        if (dst == BT360_IN_RT) {
-            if (inRaw->bRightTrigger > outRT) outRT = inRaw->bRightTrigger;
-        } else if (dst == BT360_IN_LT) {
-            if (inRaw->bRightTrigger > outLT) outLT = inRaw->bRightTrigger;
-        } else if (dst < 14u && inRaw->bRightTrigger >= 64u) {
-            outButtons |= g_inputToBtnMask[dst];
-        } else if (dst == BT360_IN_GUIDE && inRaw->bRightTrigger >= 64u) {
-            mappedGuide = TRUE;
+        if (phys < 14u) {
+            pressed   = ((inRaw->wButtons & g_inputToBtnMask[phys]) != 0u) ? TRUE : FALSE;
+            analogVal = pressed ? 255u : 0u;
+        } else if (phys == BT360_IN_LT) {
+            analogVal = inRaw->bLeftTrigger;
+            pressed   = (analogVal >= 64u) ? TRUE : FALSE;
+        } else if (phys == BT360_IN_RT) {
+            analogVal = inRaw->bRightTrigger;
+            pressed   = (analogVal >= 64u) ? TRUE : FALSE;
+        } else if (phys == BT360_IN_GUIDE) {
+            pressed   = inGuide;
+            analogVal = pressed ? 255u : 0u;
         }
-    }
 
-    /* Physical Guide / Home button -> target (0..16 or 0xFF=disabled!) */
-    if (inGuide) {
-        uint8_t dst = prof.btnMap[BT360_IN_GUIDE];
-        if (dst < 14u) {
-            outButtons |= g_inputToBtnMask[dst];
-        } else if (dst == BT360_IN_LT) {
-            outLT = 255u;
-        } else if (dst == BT360_IN_RT) {
-            outRT = 255u;
-        } else if (dst == BT360_IN_GUIDE) {
-            mappedGuide = TRUE;
+        if (i < 14u) {
+            if (pressed) outButtons |= g_inputToBtnMask[i];
+        } else if (i == BT360_IN_LT) {
+            outLT = analogVal;
+        } else if (i == BT360_IN_RT) {
+            outRT = analogVal;
+        } else if (i == BT360_IN_GUIDE) {
+            mappedGuide = pressed;
         }
     }
 

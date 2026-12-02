@@ -1,4 +1,5 @@
 #include "bt360_usb_hid.h"
+#include "bt360_usb_audio.h"
 #include "bt360_hid_parse.h"
 #include "bt360_xinput.h"
 #include "bt360_remap.h"
@@ -509,10 +510,33 @@ static VOID OnCtrlComplete(PUSB_TRB Trb, NTSTATUS Status) {
                 dLen--;
             }
             if (dLen > 0u && (g_dmaCtrlBuf[idx][0] == 0x05u || g_dmaCtrlBuf[idx][0] == 0x06u)) {
-                KIRQL oldIrql = KfAcquireSpinLock(&g_uhLock);
-                memcpy(s->hidDesc, g_dmaCtrlBuf[idx], dLen);
-                s->hidDescLen = dLen;
-                KfReleaseSpinLock(&g_uhLock, oldIrql);
+                /* Reject USB headset/multimedia HID interfaces (Consumer Control 0x0C / Telephony 0x0B)
+                 * that do NOT declare Gamepad (0x01/0x05) or Joystick (0x01/0x04)! */
+                BOOL hasGamepad = FALSE;
+                BOOL hasConsumerOrTel = FALSE;
+                uint16_t k;
+                for (k = 0; (uint16_t)(k + 1u) < dLen; k++) {
+                    if (g_dmaCtrlBuf[idx][k] == 0x05u &&
+                        (g_dmaCtrlBuf[idx][k + 1u] == 0x0Cu || g_dmaCtrlBuf[idx][k + 1u] == 0x0Bu)) {
+                        hasConsumerOrTel = TRUE;
+                    }
+                    if (g_dmaCtrlBuf[idx][k] == 0x09u &&
+                        (g_dmaCtrlBuf[idx][k + 1u] == 0x04u || g_dmaCtrlBuf[idx][k + 1u] == 0x05u)) {
+                        hasGamepad = TRUE;
+                    }
+                }
+                if (hasConsumerOrTel && !hasGamepad) {
+                    BtLog_Printf("USB HID SKIP: %04X:%04X es interfaz multimedia/telefonia (sin Gamepad/Joystick), ignorando.",
+                                 (unsigned)s->vid, (unsigned)s->pid);
+                    s->initStep = UH_STEP_IDLE;
+                    return;
+                }
+                {
+                    KIRQL oldIrql = KfAcquireSpinLock(&g_uhLock);
+                    memcpy(s->hidDesc, g_dmaCtrlBuf[idx], dLen);
+                    s->hidDescLen = dLen;
+                    KfReleaseSpinLock(&g_uhLock, oldIrql);
+                }
                 BtLog_Printf("USB HID: Descriptor generico leido (%u bytes reales) para %04X:%04X",
                              (unsigned)dLen, (unsigned)s->vid, (unsigned)s->pid);
             } else {
@@ -733,6 +757,14 @@ BOOL BtUsbHid_MatchDevice(USHORT vid, USHORT pid, BYTE devClass, BYTE ifClass, B
      *   only claim 8BitDo when Interface 0 is pure HID (03/00/00) in D-Input mode!
      */
     if (ifClass == 0xFFu && ifSub == 0x5Du) {
+        return FALSE;
+    }
+    if (ifClass == 0x01u) {
+        return FALSE;
+    }
+    /* Block HID interfaces on composite USB headsets/speakers, EXCEPT Sony DS4/DualSense (whose if=3 is the Gamepad!) */
+    if (BtUsbAudio_IsKnownAudioDevice(vid, pid) &&
+        !(vid == 0x054Cu && (pid == 0x05C4u || pid == 0x09CCu || pid == 0x0CE6u || pid == 0x0DF2u))) {
         return FALSE;
     }
     if (vid == 0x045Eu || vid == 0x3537u || devClass == 0xEFu) {

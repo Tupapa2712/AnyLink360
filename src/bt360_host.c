@@ -8,6 +8,7 @@
 #include "bt360_usb_hid.h"
 #include "bt360_usb_audio.h"
 #include "bt360_bt_fw.h"
+#include "bt360_guide_ui.h"
 #include "hci_transport_xb360.h"
 #include "btstack_port_xb360.h"
 #include "krnl_usbd.h"
@@ -731,9 +732,21 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
     BtXInput_Notify(L"BT360: Scanning for controllers & BT audio...");
 }
 
+static DWORD g_audioAutoConnPausedUntil = 0;
+
+static VOID pause_audio_autoreconnect(DWORD ms) {
+    DWORD until = GetTickCount() + ms;
+    if ((int32_t)(until - g_audioAutoConnPausedUntil) > 0) {
+        g_audioAutoConnPausedUntil = until;
+    }
+}
+
 static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType, const char* name, BT360_PAD_TYPE padType) {
     BT_ACTIVE_PAD* pad;
     uint8_t        st;
+
+    /* Pause background A2DP auto-reconnect for 25s so CSR8510 single radio gives 100% bandwidth to controller paging! */
+    pause_audio_autoreconnect(25000u);
 
     if (!g_btstackWorking || find_pad_by_addr(addr) != NULL) {
         return;
@@ -756,6 +769,8 @@ static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType
     }
 
     if (addrType == BT360_ADDR_CLASSIC) {
+        /* Pause background A2DP auto-reconnect so HCI radio & sdp_client stay 100% free for DS4 / Classic HID! */
+        g_audioAutoConnPausedUntil = GetTickCount() + 25000u;
         pad->isBle    = FALSE;
         pad->addrType = BD_ADDR_TYPE_ACL;
         BtLog_Printf("BT360: Conectando Classic HID a %02X:%02X:%02X:%02X:%02X:%02X (%s)...",
@@ -791,9 +806,11 @@ static VOID send_classic_pad_init(BT_ACTIVE_PAD* pad) {
         BtLog_Printf("BT360: DualSense -> solicitando Feature Report 0x05 (modo reporte 0x31)...");
         hid_host_send_get_report(pad->hidCid, HID_REPORT_TYPE_FEATURE, 0x05u);
     } else if (pad->padType == BT_PAD_DS4) {
-        pad->initReportSent = TRUE;
-        BtLog_Printf("BT360: DualShock 4 -> solicitando Feature Report 0x02 (modo reporte 0x11)...");
-        hid_host_send_get_report(pad->hidCid, HID_REPORT_TYPE_FEATURE, 0x02u);
+        uint8_t st = hid_host_send_get_report(pad->hidCid, HID_REPORT_TYPE_FEATURE, 0x02u);
+        BtLog_Printf("BT360: DualShock 4 -> solicitando Feature Report 0x02 (modo reporte 0x11) st=0x%02X...", (unsigned)st);
+        if (st == ERROR_CODE_SUCCESS) {
+            pad->initReportSent = TRUE;
+        }
     } else if (pad->padType == BT_PAD_SWITCH_PRO) {
         uint8_t modeArg = 0x30u;
         uint16_t len = BtHid_BuildSwitchProSubcmd(g_outReportBuf, sizeof(g_outReportBuf),
@@ -805,9 +822,16 @@ static VOID send_classic_pad_init(BT_ACTIVE_PAD* pad) {
         }
     } else if (pad->padType == BT_PAD_DS3) {
         static const uint8_t ds3Enable[4] = { 0x42u, 0x03u, 0x00u, 0x00u };
+        uint8_t st = hid_host_send_set_report(pad->hidCid, HID_REPORT_TYPE_FEATURE, 0xF4u, ds3Enable, 4u);
+        BtLog_Printf("BT360: DualShock 3 -> enviando Feature Report 0xF4 (42 03 00 00) st=0x%02X...", (unsigned)st);
+        if (st == ERROR_CODE_SUCCESS) {
+            pad->initReportSent = TRUE;
+        }
+    } else if (pad->padType == BT_PAD_WIIU_PRO) {
+        static const uint8_t wiiuMode[2] = { 0x00u, 0x35u }; /* Report 0x12: continuous extension mode 0x35 */
         pad->initReportSent = TRUE;
-        BtLog_Printf("BT360: DualShock 3 -> enviando Feature Report 0xF4 (42 03 00 00)...");
-        hid_host_send_set_report(pad->hidCid, HID_REPORT_TYPE_FEATURE, 0xF4u, ds3Enable, 4u);
+        BtLog_Printf("BT360: Wii U Pro -> activando modo reporte 0x35...");
+        hid_host_send_report(pad->hidCid, 0x12u, wiiuMode, 2u);
     }
 }
 
@@ -828,6 +852,8 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
         case HID_SUBEVENT_INCOMING_CONNECTION: {
             bd_addr_t addr;
             BT_ACTIVE_PAD* pad;
+            /* Pause background A2DP auto-reconnect while an incoming controller (DS4/DS3) completes L2CAP+SDP! */
+            g_audioAutoConnPausedUntil = GetTickCount() + 20000u;
             cid = hid_subevent_incoming_connection_get_hid_cid(packet);
             hid_subevent_incoming_connection_get_address(packet, addr);
             BtLog_Printf("HID: Conexion entrante de %02X:%02X:%02X:%02X:%02X:%02X (cid=%u)",
@@ -890,14 +916,18 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             }
 
             if (pad != NULL) {
+                hci_con_handle_t conHandle = hid_subevent_connection_opened_get_con_handle(packet);
+                if (conHandle != HCI_CON_HANDLE_INVALID) {
+                    pad->conHandle = conHandle;
+                }
                 g_resumeScanOnFail = FALSE;
                 pad->xinputSlot = BtXInput_AttachSlot(&pad->userIndex);
                 if (pad->xinputSlot >= 0) {
                     BtXInput_SetSlotMeta(pad->xinputSlot, pad->bdAddr, FALSE, (uint8_t)pad->padType,
                                          pad->name[0] ? pad->name : BtHid_PadTypeName(pad->padType));
                 }
-                BtLog_Printf("HID: Conectado cid=%u tipo=%s -> XInput Jugador %u",
-                             (unsigned)cid, BtHid_PadTypeName(pad->padType),
+                BtLog_Printf("HID: Conectado cid=%u handle=0x%04X tipo=%s -> XInput Jugador %u",
+                             (unsigned)cid, (unsigned)pad->conHandle, BtHid_PadTypeName(pad->padType),
                              (unsigned)(pad->userIndex + 1u));
                 if (pad->name[0] == '\0') {
                     gap_remote_name_request(pad->bdAddr, 0, 0);
@@ -941,6 +971,19 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                              BtHid_PadTypeName(pad->padType));
                 pad->descriptorReady = TRUE;
                 send_classic_pad_init(pad);
+                /* DualShock 4 ONLY (never touch DS3!): send Output Report 0x11 (with CRC-32 0xA2)
+                 * immediately once SDP is complete so DS4 switches lightbar to Xbox green and keeps
+                 * the link alive. NEVER call gap_request_security_level(LEVEL_2) post-L2CAP: DS4
+                 * rejects it with status 0x0D (Pairing Not Allowed) and stalls CSR8510 EP0! */
+                if (pad->padType == BT_PAD_DS4 && !pad->ds3LedSent) {
+                    uint16_t len = BtHid_BuildDs4Rumble(g_outReportBuf, sizeof(g_outReportBuf), 0u, 0u);
+                    pad->ds3LedSent = TRUE;
+                    if (len > 1u) {
+                        BtLog_Printf("BT360: DualShock 4 -> enviando Output Report 0x11 (LED verde Xbox + CRC-32 0xA2)...");
+                        hid_host_send_report(pad->hidCid, g_outReportBuf[0],
+                                             &g_outReportBuf[1], (uint8_t)(len - 1u));
+                    }
+                }
             }
             break;
         }
@@ -990,9 +1033,10 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             cid = hid_subevent_connection_closed_get_hid_cid(packet);
             pad = find_pad_by_cid(cid, FALSE);
             if (pad != NULL) {
-                BtLog_Printf("HID: Mando desconectado cid=%u (%s)",
+                BtLog_Printf("HID: Mando desconectado cid=%u (%s) -> manteniendo modo conectable para reconexion PS",
                              (unsigned)cid, BtHid_PadTypeName(pad->padType));
                 free_active_pad(pad);
+                gap_connectable_control(1);
                 BtXInput_Notify(L"BT360: Bluetooth controller disconnected");
             }
             break;
@@ -1487,12 +1531,46 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             bd_addr_t addr;
             hci_event_connection_complete_get_bd_addr(packet, addr);
             if (status == ERROR_CODE_SUCCESS) {
+                hci_con_handle_t h = hci_event_connection_complete_get_connection_handle(packet);
+                BT_ACTIVE_PAD* pad = find_pad_by_addr(addr);
                 const BT_PAIRED_ENTRY* pe = paired_db_find(addr);
+                if (pad != NULL) {
+                    pad->conHandle = h;
+                }
                 if (pe != NULL && pe->deviceClass == BT360_DEV_CLASS_AUDIO) {
                     memcpy(g_lastIncomingAudioAddr, addr, 6u);
                     g_lastIncomingAudioValid = TRUE;
                 }
             }
+            break;
+        }
+
+        case HCI_EVENT_SIMPLE_PAIRING_COMPLETE: {
+            uint8_t st = packet[2];
+            bd_addr_t addr;
+            reverse_bd_addr(&packet[3], addr);
+            BtLog_Printf("BT360: SSP Simple Pairing Complete %02X:%02X:%02X:%02X:%02X:%02X status=0x%02X",
+                         addr[0], addr[1], addr[2], addr[3], addr[4], addr[5], (unsigned)st);
+            if (st == 0x0Du || st == 0x05u) {
+                /* Status 0x0D (Pairing Not Allowed) happens when a DS4 tries PS-button reconnect without a saved Link Key */
+                BtXInput_Notify(L"BT360: Hold SHARE+PS on DualShock 4 to pair once");
+            }
+            break;
+        }
+
+        case HCI_EVENT_LINK_KEY_NOTIFICATION: {
+            bd_addr_t addr;
+            reverse_bd_addr(&packet[2], addr);
+            BtLog_Printf("BT360: Link Key guardada en bt360_keys.bin para %02X:%02X:%02X:%02X:%02X:%02X (listo para reconexion automatica)!",
+                         addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
+            break;
+        }
+
+        case HCI_EVENT_LINK_KEY_REQUEST: {
+            bd_addr_t addr;
+            reverse_bd_addr(&packet[2], addr);
+            BtLog_Printf("BT360: Link Key solicitada por %02X:%02X:%02X:%02X:%02X:%02X (respondiendo desde bt360_keys.bin)...",
+                         addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
             break;
         }
 
@@ -1537,7 +1615,8 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                                          pad->isBle ? BT360_ADDR_LE_PUBLIC : BT360_ADDR_CLASSIC,
                                          BT360_DEV_CLASS_GAMEPAD, (uint8_t)pad->padType, pad->name);
                     }
-                    /* ONLY send Classic HID init (DS3 0xF4 / DS4 0x02 / Switch 0x03) AFTER SDP/Descriptor is ready! */
+                    /* ONLY send Classic HID init (DS3 0xF4 / DS4 0x02 / Switch 0x03) AFTER SDP/Descriptor is ready!
+                     * BTstack hid_host rejects hid_host_send_set_report before HID_HOST_CONNECTION_ESTABLISHED. */
                     if (!pad->isBle && pad->hidCid != 0 && pad->descriptorReady && !pad->initReportSent) {
                         send_classic_pad_init(pad);
                     }
@@ -1838,19 +1917,32 @@ VOID BtHost_Init(VOID) {
     g_discoveredCount = 0;
     g_ipcLock = 0;
     paired_db_load();
+    BtGuideUi_Init();
 }
 
 VOID BtHost_TickPassive(VOID) {
     BOOL  dongleReady = BtUsb_IsDongleReady();
     ULONG gen         = BtUsb_GetAttachGeneration();
 
-    /* Handle dongle hot-plug attach / detach */
+    /* Deferred 5s selective power-cycle retry if cold-boot BT dongle did not reach HCI_STATE_WORKING */
+    BtUsb_TryDeferredBootRetry(g_btstackWorking);
+
+    /* Handle dongle hot-plug attach / detach (with 300 ms settle delay so CSR8510 drains stale boot traffic) */
     if (dongleReady && (!g_btstackPoweredOn || gen != g_lastAttachGen)) {
-        USHORT dVid = 0, dPid = 0;
-        g_lastAttachGen = gen;
-        BtUsb_GetDongleInfo(&dVid, &dPid, NULL, NULL, NULL, NULL);
-        BtFw_CheckAndLogPassive(dVid, dPid);
-        start_btstack_once();
+        static DWORD g_dongleReadySince = 0;
+        static ULONG g_dongleReadyGen   = 0xFFFFFFFFu;
+        DWORD now = GetTickCount();
+        if (g_dongleReadyGen != gen) {
+            g_dongleReadyGen   = gen;
+            g_dongleReadySince = now ? now : 1u;
+        }
+        if ((now - g_dongleReadySince) >= 300u) {
+            USHORT dVid = 0, dPid = 0;
+            g_lastAttachGen = gen;
+            BtUsb_GetDongleInfo(&dVid, &dPid, NULL, NULL, NULL, NULL);
+            BtFw_CheckAndLogPassive(dVid, dPid);
+            start_btstack_once();
+        }
     } else if (!dongleReady && g_btstackPoweredOn) {
         ULONG i;
         BtLog_Printf("BT360: Dongle retirado -> apagando BTstack y liberando mandos virtuales.");
@@ -1902,25 +1994,37 @@ VOID BtHost_TickPassive(VOID) {
             char  ascii[64];
             size_t k;
             BtAudio_GetStatus(&ast);
-            if (hk == 1) {
-                DWORD nv = (ast.volume <= 90u) ? ((DWORD)ast.volume + 10u) : 100u;
-                BtAudio_SetVolume(nv);
-                g_a2dpVolume = nv;
-                RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volume %lu%%", (unsigned long)nv);
-            } else if (hk == -1) {
-                DWORD nv = (ast.volume >= 10u) ? ((DWORD)ast.volume - 10u) : 0u;
-                BtAudio_SetVolume(nv);
-                g_a2dpVolume = nv;
-                RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volume %lu%%", (unsigned long)nv);
+            if (hk == 4) {
+                BtGuideUi_Open();
+            } else if (hk == 3) {
+                BOOL mm = BtUsbAudio_GetMicMuted() ? FALSE : TRUE;
+                BtUsbAudio_SetMicMute(mm);
+                RtlSnprintf(ascii, sizeof(ascii) - 1u, mm ? "BT360 Mic: Muted" : "BT360 Mic: Active");
+                ascii[sizeof(ascii) - 1u] = '\0';
+                for (k = 0; k < 63u && ascii[k]; k++) msg[k] = (WCHAR)(unsigned char)ascii[k];
+                msg[k] = L'\0';
+                BtXInput_Notify(msg);
             } else {
-                BOOL nm = ast.muted ? FALSE : TRUE;
-                BtAudio_SetMute(nm);
-                RtlSnprintf(ascii, sizeof(ascii) - 1u, nm ? "BT360 Audio: Muted" : "BT360 Audio: Sound active");
+                if (hk == 1) {
+                    DWORD nv = (ast.volume <= 90u) ? ((DWORD)ast.volume + 10u) : 100u;
+                    BtAudio_SetVolume(nv);
+                    g_a2dpVolume = nv;
+                    RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volume %lu%%", (unsigned long)nv);
+                } else if (hk == -1) {
+                    DWORD nv = (ast.volume >= 10u) ? ((DWORD)ast.volume - 10u) : 0u;
+                    BtAudio_SetVolume(nv);
+                    g_a2dpVolume = nv;
+                    RtlSnprintf(ascii, sizeof(ascii) - 1u, "BT360 Audio: Volume %lu%%", (unsigned long)nv);
+                } else {
+                    BOOL nm = ast.muted ? FALSE : TRUE;
+                    BtAudio_SetMute(nm);
+                    RtlSnprintf(ascii, sizeof(ascii) - 1u, nm ? "BT360 Audio: Muted" : "BT360 Audio: Sound active");
+                }
+                ascii[sizeof(ascii) - 1u] = '\0';
+                for (k = 0; k < 63u && ascii[k]; k++) msg[k] = (WCHAR)(unsigned char)ascii[k];
+                msg[k] = L'\0';
+                BtXInput_Notify(msg);
             }
-            ascii[sizeof(ascii) - 1u] = '\0';
-            for (k = 0; k < 63u && ascii[k]; k++) msg[k] = (WCHAR)(unsigned char)ascii[k];
-            msg[k] = L'\0';
-            BtXInput_Notify(msg);
         }
     }
 
@@ -1942,7 +2046,7 @@ VOID BtHost_TickPassive(VOID) {
     /* Execute queued IPC commands, HCI watchdog, TestRumble auto-stop, BT rumble, A2DP SBC audio, and wired USB HID */
     if (g_btstackWorking && !g_pageTimeoutSet && hci_can_send_command_packet_now()) {
         g_pageTimeoutSet = TRUE;
-        hci_send_cmd(&hci_write_page_timeout, 0x1000u); /* 2.56 s Classic Page Timeout */
+        hci_send_cmd(&hci_write_page_timeout, 0x2000u); /* 5.12 s Classic Page Timeout (reliable for iPega & DS4!) */
     }
     if (g_btstackWorking && bt360_hci_watchdog_tick(GetTickCount())) {
         BtLog_Printf("HCI WATCHDOG: num_cmd_packets recuperado automaticamente!");
@@ -1952,6 +2056,7 @@ VOID BtHost_TickPassive(VOID) {
     pump_rumble_feedback();
     BtAudio_TickPassive();
     BtUsbHid_TickPassive();
+    BtGuideUi_TickPassive();
 
     /* Auto-save newly connected A2DP audio device + background auto-reconnect for saved audio devices */
     if (g_btstackWorking) {
@@ -1966,13 +2071,18 @@ VOID BtHost_TickPassive(VOID) {
         }
         g_prevAudioState = curAudioState;
 
-        if (!g_scanning && !g_audioManualDisconnect && curAudioState == BT360_AUDIO_STATE_IDLE) {
+        /* Never let background BT audio auto-reconnect starve HCI/SDP or interfere with USB Audio / DS4! */
+        if (!g_scanning && !g_audioManualDisconnect && !BtUsbAudio_ShouldStream() &&
+            curAudioState == BT360_AUDIO_STATE_IDLE &&
+            (int32_t)(nowTick - g_audioAutoConnPausedUntil) >= 0) {
+            static DWORD s_audioAutoFails = 0u;
             if (g_nextAudioAutoConnTick == 0u) {
-                g_nextAudioAutoConnTick = nowTick + 4000u; /* First check 4s after boot */
+                g_nextAudioAutoConnTick = nowTick + 5000u; /* First check 5s after boot */
             } else if ((int32_t)(nowTick - g_nextAudioAutoConnTick) >= 0) {
                 ULONG attempt;
-                /* Fast 12s cycle with 2.56s Page Timeout -> auto-connects ANY paired speaker/headset within seconds! */
-                g_nextAudioAutoConnTick = nowTick + 12000u;
+                /* Back off to 60s after 3 misses so the BT radio & sdp_client stay free for DS4/PS3 reconnects! */
+                s_audioAutoFails++;
+                g_nextAudioAutoConnTick = nowTick + ((s_audioAutoFails <= 3u) ? 25000u : 60000u);
                 for (attempt = 0; attempt < BT_PAIRED_MAX; attempt++) {
                     ULONG idx = (g_audioAutoConnIdx + attempt) % BT_PAIRED_MAX;
                     const BT_PAIRED_ENTRY* pe = &g_pairedFile.entries[idx];
@@ -1988,7 +2098,7 @@ VOID BtHost_TickPassive(VOID) {
             }
         } else if (curAudioState == BT360_AUDIO_STATE_STREAMING) {
             g_lastIncomingAudioValid = FALSE;
-            g_nextAudioAutoConnTick  = nowTick + 6000u; /* If headset turns off and back on, reconnect quickly! */
+            g_nextAudioAutoConnTick  = nowTick + 8000u; /* If headset turns off and back on, reconnect quickly! */
         }
     }
 }

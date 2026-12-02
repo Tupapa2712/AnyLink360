@@ -841,7 +841,9 @@ BOOL BtAudio_Connect(const uint8_t bdAddr[6], const char* optionalName) {
         a2dp_source_disconnect(g_a2dpCid);
         g_a2dpCid    = 0;
         g_audioState = BT360_AUDIO_STATE_IDLE;
-        mec_stop_if_active();
+        if (!BtUsbAudio_ShouldStream()) {
+            mec_stop_if_active();
+        }
     }
 
     memcpy(g_remoteAddr, bdAddr, 6u);
@@ -877,7 +879,9 @@ BOOL BtAudio_Disconnect(VOID) {
     g_audioState     = BT360_AUDIO_STATE_IDLE;
     g_canSendPending = FALSE;
     g_testToneActive = FALSE;
-    mec_stop_if_active();
+    if (!BtUsbAudio_ShouldStream()) {
+        mec_stop_if_active();
+    }
     return TRUE;
 }
 
@@ -888,11 +892,13 @@ DWORD BtAudio_GetVolume(VOID) {
 BOOL BtAudio_SetVolume(DWORD volume0to100) {
     if (volume0to100 > 100u) volume0to100 = 100u;
     g_volume = volume0to100;
+    BtUsbAudio_SyncMasterVolume(g_volume, g_muted);
     return TRUE;
 }
 
 BOOL BtAudio_SetMute(BOOL mute) {
     g_muted = mute ? TRUE : FALSE;
+    BtUsbAudio_SyncMasterVolume(g_volume, g_muted);
     return TRUE;
 }
 

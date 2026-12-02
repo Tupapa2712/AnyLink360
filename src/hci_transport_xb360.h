@@ -11,6 +11,7 @@ extern "C" {
 
 /* Register Xbox 360 USBD Bluetooth driver (EP0 + INT IN + BULK IN + BULK OUT + DS3 USB pairing) */
 VOID BtUsb_RegisterDriver(VOID);
+VOID BtUsb_TryDeferredBootRetry(BOOL btStackWorking);
 
 /* Return BTstack hci_transport_t singleton backed by static queues + non-blocking CPU 2 KDPC */
 const hci_transport_t* BtUsb_GetTransport(VOID);

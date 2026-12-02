@@ -1,38 +1,40 @@
 <p align="center">
-  <img src="assets/bt360_banner.jpg" alt="BT360 — Bluetooth for Xbox 360" width="820" />
+  <img src="assets/bt360_banner.jpg" alt="BT360 — Bluetooth & USB Audio for Xbox 360" width="820" />
 </p>
 
 # BT360
 
 **BT360** is a free, open-source plugin and companion app for **Xbox 360** (**ABadAvatar**, **RGH**, and **JTAG**).
 
-Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**, **wired/wireless USB controllers** (up to **4 players at the same time**), and **Bluetooth headphones or speakers** — all managed from a simple Xbox 360 app.
+Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**, **wired/wireless USB controllers** (up to **4 players at the same time**), **Bluetooth headphones or speakers**, and **USB headphones, headsets, or speakers** — all managed from a simple Xbox 360 app and right inside the Xbox Guide!
 
 ---
 
 > [!NOTE]
-> **BT360 is currently in Beta.** Everything is actively being improved based on community testing. If you find any bug or want to report a controller or Bluetooth adapter, please open an [Issue](https://github.com/Tupapa2712/bt360/issues)!
+> **BT360 is currently in Beta.** Everything is actively being improved based on community testing. If you find any bug or want to report a controller, headset, or Bluetooth adapter, please open an [Issue](https://github.com/Tupapa2712/bt360/issues)!
 
-## What's New in v1.1.0
+## What's New in v1.2.0
 
-- **Fixed PS3 Controller Cable Freeze:** Plugging in or unplugging a PlayStation 3 (DualShock 3) controller with a USB cable no longer freezes the Xbox 360.
-- **Console Wi-Fi Stays Working:** Your Xbox 360's Wi-Fi continues working normally alongside your Bluetooth adapter.
-- **PlayStation 4 & More Bluetooth Controllers:** Now detects **PS4 (DualShock 4)** controllers and more generic Bluetooth controllers (such as **Ipega**).
-- **Better Bluetooth Adapter Support:** Improved compatibility with more USB Bluetooth adapters (Bluetooth 3.0 to 5.x/6.0).
+- **Universal USB Audio Support (USB-A & USB-C):** Plug in standard USB headphones, headsets, speakers, or DACs (USB-A or USB-C) to hear your Xbox 360 games and menus immediately — cleanly separated from Bluetooth Audio in its own tab in the app.
+- **Xbox Guide "Audio Devices" Menu (Guide Button → Media):** Open the Xbox Guide, go to **Media → Audio Devices**, and switch output (`Auto / Bluetooth / USB Audio`) or adjust output volume/mute and USB microphone volume/mute with visual bars without leaving your game (or press **`LB + RB + Y`** anytime!).
+- **Automatic Bluetooth Adapter Detection on Startup:** Your USB Bluetooth adapter is detected automatically when turning on the console while keeping Xbox 360 Wi-Fi working.
+- **Big Plugin Status Banner in BT360 Manager:** Shows a clear green **`BT360 PLUGIN ACTIVE (v1.2.0)`** banner or explains exactly what to fix if `bt360.xex` is not loaded or conflicts with `UsbdSecPatch` / `hiddriver360`.
+- **New Guided Windows Installer (`BT360_Installer.exe`):** Install or update step-by-step over **Network/FTP** or **USB drive** (in English, Spanish, Portuguese, and French), with automatic DashLaunch & Aurora detection, `launch.ini.bak` backup, conflict cleanup, and SHA-256 verification.
 
 ---
 
 ## What It Does
 
 - **Up to 4 Controllers at Once:** Play with up to 4 controllers simultaneously, mixing Bluetooth controllers, USB / 2.4 GHz dongle controllers, and original Xbox 360 controllers.
-- **Bluetooth Headphones & Speakers:** Listen to your Xbox 360 games and menus wirelessly on Bluetooth headphones or speakers, with automatic reconnection when you turn on the console.
-- **Easy Volume Controls:** Adjust volume or mute from the BT360 app, or anytime while playing using controller shortcuts:
+- **Bluetooth & USB Headphones / Speakers:** Listen to your Xbox 360 games and menus on Bluetooth headphones/speakers (with auto-reconnect) or on any standard USB-A / USB-C headset, DAC, or speaker.
+- **Easy Volume & Mic Controls Anywhere:** Adjust volume, switch between Auto / Bluetooth / USB Audio, or mute your audio and USB mic from the **Xbox Guide → Media → Audio Devices**, from the BT360 app, or anytime while playing using controller shortcuts:
   - `LB + RB + D-Pad Up` — Volume Up
   - `LB + RB + D-Pad Down` — Volume Down
-  - `LB + RB + D-Pad Left` — Mute / Unmute
+  - `LB + RB + D-Pad Left` — Mute / Unmute Audio
+  - `LB + RB + Y` — Open Quick Audio & Mic Mixer
 - **4 Languages & 4 Color Themes Built In:** The BT360 app defaults to **English** and **Y2K** colors. Press **`Y`** on the Home screen to switch language (**English / Español / Português / Français**) and **`X`** to switch color theme (**Y2K / Green / Blue / Red**) — both save automatically.
-- **All-in-One Plugin:** BT360 already includes everything from `UsbdSecPatch` and `hiddriver360` built in — so you can use **Bluetooth controllers, wired USB controllers, and USB dongles/receivers** with just `bt360.xex`.
-- **Button Remapping & Vibration Support:** Customize buttons per controller and enjoy rumble/vibration support on all compatible controllers (controllers without built-in vibration motors simply won't vibrate). You can also test vibration directly from the app.
+- **All-in-One Plugin:** BT360 already includes everything from `UsbdSecPatch` and `hiddriver360` built in — so you can use **Bluetooth controllers, wired USB controllers, USB dongles/receivers, and USB/Bluetooth audio** with just `bt360.xex`.
+- **Button Remapping & Vibration Support:** Customize buttons per controller (including clearing buttons to `None`) and enjoy rumble/vibration support on all compatible controllers.
 
 ---
 
@@ -41,9 +43,9 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
 > [!IMPORTANT]
 > **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`.
 
-Download the two files from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
-- **`bt360.xex`** — the **BT360 plugin** (runs in the background)
-- **`bt360_manager.xex`** — the **BT360 app** (for pairing devices, volume, and button remapping)
+Download from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
+- **Easy way (Windows PC):** Run **`BT360_Installer.exe`** — it guides you step by step over **Network/FTP** or **USB drive**, auto-detects DashLaunch (`launch.ini`) and Aurora, backs up `launch.ini.bak`, checks for `UsbdSecPatch` / `hiddriver360` conflicts, and verifies SHA-256 checksums automatically!
+- **Manual way:** Copy **`bt360.xex`** (plugin) and **`bt360_manager.xex`** (app) using the steps below.
 
 ### 1. Install the BT360 Plugin
 1. Copy `bt360.xex` to the root of your Xbox 360 hard drive (`Hdd1:\bt360.xex`).
@@ -62,53 +64,52 @@ Download the two files from the [Releases](https://github.com/Tupapa2712/bt360/r
    ```
 2. Open it from **Aurora** or **XeXMenu**.
 
-### 3. Pair Your Controllers & Audio
-1. Plug your USB Bluetooth adapter into any Xbox 360 USB port.
-2. Open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
-3. Pick your device from the list and press **`A`** to connect.
-   - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically!
+### 3. Connect Your Controllers & Audio
+- **Bluetooth:** Plug in your USB Bluetooth adapter, open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
+  - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically!
+- **USB Audio:** Just plug your USB-A or USB-C headset, speaker, or DAC into any Xbox 360 USB port — audio starts automatically!
 
 ---
 
 ## Compatibility & Community Testing
 
-### Console Tested
-- **Xbox 360 Slim (Corona) with RGH**
-  > BT360 is designed for **RGH**, **JTAG**, and **ABadAvatar** consoles, but it has **only** been tested on the creator's own **Xbox 360 Slim (Corona) with RGH**.
+### Console Compatibility
+- Designed for **any Xbox 360 model** (**Phat, Slim Trinity/Corona, E**) running **RGH**, **JTAG**, or **ABadAvatar** on kernel `2.0.17559.0`.
+- Tested directly by the creator on an **Xbox 360 Slim (Corona) with RGH**.
 
-### USB Bluetooth Adapters — Compatibility List
-BT360 works with standard plug-and-play USB Bluetooth adapters that don't require PC driver/firmware downloads.
+### USB Bluetooth Adapters & USB Audio Devices
+BT360 works with standard plug-and-play USB Bluetooth adapters and standard USB Audio (UAC 1.0) headsets/speakers/DACs.
 
-| USB Bluetooth Adapter | Bluetooth Version | Status | Notes |
+| Device | Type | Status | Notes |
 | :--- | :--- | :--- | :--- |
-| **CSR8510 A10** | Bluetooth 4.0 | **Working** | Tested and verified (controllers + audio) |
-| **UGREEN Bluetooth 6.0** | Bluetooth 6.0 | **Not Working** | Reported by community — investigating |
+| **CSR8510 A10** | Bluetooth 4.0 Adapter | **Working** | Tested and verified (controllers + audio) |
+| **Haylou S40** (USB-A / USB-C) | USB Audio Headset | **Working** | Tested and verified (plug & play USB audio) |
+| **UGREEN Bluetooth 6.0** | Bluetooth 6.0 Adapter | **Not Working** | Reported by community — investigating |
 
 *Tip: If you use **ABadAvatar** and your Bluetooth adapter was already plugged in before turning on the console, unplug it and plug it back in once after BT360 starts. This keeps your Xbox 360 Wi-Fi working at the same time.*
 
-Tested a different Bluetooth adapter? Open an [Issue](https://github.com/Tupapa2712/bt360/issues) with the adapter name and model (and attach `Hdd1:\bt360.log` if you can) so we can add it to this table!
-
-### Controllers — Help Us Test More!
+### Controllers — Honest Compatibility List
 BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
 
 | Controller | Connection | Status |
 | :--- | :--- | :--- |
-| **Original PS3 (DualShock 3)** | Bluetooth & USB Cable | **Tested & Working** *(plug/unplug freeze fixed!)* |
-| **PlayStation 4 (DualShock 4)** | Bluetooth & USB Cable | **Detected & Working** *(beta)* |
-| **Generic Bluetooth Controllers (e.g. Ipega)** | Bluetooth | **Detected & Working** *(beta)* |
-| **GameSir Controllers** | USB Cable & 2.4 GHz Dongle | **Tested & Working** |
-| **Xbox One / Xbox Series X\|S** | Bluetooth / USB | *Not tested yet — please try and report!* |
-| **PlayStation 5 (DualSense)** | Bluetooth / USB | *Not tested yet — please try and report!* |
-| **Nintendo Switch Pro / Joy-Con** | Bluetooth / USB | *Not tested yet — please try and report!* |
-| **Other Bluetooth / USB Controllers** | Bluetooth / USB | *Not tested yet — please try and report!* |
+| **Original PS3 (DualShock 3)** | Bluetooth & USB Cable | **Fully Supported & Tested** |
+| **GameSir Controllers** | USB Cable & 2.4 GHz Dongle | **Fully Supported & Tested** |
+| **Generic Bluetooth Controllers (e.g. Ipega)** | Bluetooth | **Compatible** *(note: some models cannot remap all buttons cleanly due to how they send button signals)* |
+| **PlayStation 4 (DualShock 4)** | Bluetooth / USB Cable | **Bluetooth NOT supported in v1.2.0** *(USB cable untested)* |
+| **Xbox One S / Xbox Series X\|S** | Bluetooth (BLE) | *Built in — untested, please try and report!* *(Wired USB not supported)* |
+| **PlayStation 5 (DualSense)** | Bluetooth & USB Cable | *Built in — untested, please try and report!* |
+| **Nintendo Switch Pro** | Bluetooth & USB Cable | *Built in — untested, please try and report!* |
+| **Nintendo Wii Remote / Wii U Pro** | Bluetooth | *Built in — untested, please try and report!* |
+| **GameCube / PS2 Controllers** | Generic USB HID Adapter | *Generic HID USB adapters only — untested* |
 
-If you try BT360 with **Xbox One**, **Xbox Series X|S**, **PS5**, **PS4**, **Nintendo Switch**, or any other controller or Bluetooth dongle, please share how it went in [Issues](https://github.com/Tupapa2712/bt360/issues)!
+If you try BT360 with any untested controller, USB headset, or Bluetooth dongle, please share how it went in [Issues](https://github.com/Tupapa2712/bt360/issues)!
 
 ---
 
 ## Transparency & Checksums
 
-- **Full Source Code Included:** All source code for both `bt360.xex` and `bt360_manager.xex` is published openly here for complete transparency.
+- **Full Source Code Included:** All source code for `bt360.xex`, `bt360_manager.xex`, and `BT360_Installer.exe` is published openly here for complete transparency.
 - **SHA-256 Checksums:** Every release includes a `SHA256SUMS.txt` file (and hashes in the release notes) so you can verify your downloads.
 
 ---
@@ -117,6 +118,7 @@ If you try BT360 with **Xbox One**, **Xbox Series X|S**, **PS5**, **PS4**, **Nin
 
 Special thanks to the open-source projects and community work that made BT360 possible:
 
+- **[TimeoutTim — usb-audio-x360](https://github.com/TimeoutTim/usb-audio-x360)** — Architectural reference and inspiration for Xbox 360 USB audio and native Xbox Guide Media-tab audio controls
 - **[BlueKitchen BTstack](https://github.com/bluekitchen/btstack)** — Bluetooth stack
 - **Bluedroid SBC** — Bluetooth audio codec
 - **[InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch)** — Xbox 360 USB patch research

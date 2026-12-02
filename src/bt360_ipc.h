@@ -52,6 +52,7 @@
 #define BT360_REMAP_FLAG_INVERT_LY   0x04u
 #define BT360_REMAP_FLAG_INVERT_RX   0x08u
 #define BT360_REMAP_FLAG_INVERT_RY   0x10u
+#define BT360_REMAP_FLAG_NO_RUMBLE   0x20u
 
 /* Quick presets */
 #define BT360_PRESET_STANDARD        0u

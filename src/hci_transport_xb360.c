@@ -98,6 +98,10 @@ typedef struct _BT_USB_CTX {
     /* Local dongle BD_ADDR (for DS3 USB pairing) */
     BOOL           localBdValid;
     uint8_t        localBdAddr[6];
+
+    /* Safe CPU 2 cancellation flags for stuck EP0/BulkOut TRBs (NEVER overwrite live TRBs!) */
+    volatile BOOL  needCancelCtrl;
+    volatile BOOL  needCancelBulkOut;
 } BT_USB_CTX;
 
 /* Minimal USB DualShock 3 pairing context (only active while DS3 is plugged into USB) */
@@ -122,7 +126,13 @@ static BT_USB_CTX        g_usb;
 static BT_DS3_USB_CTX    g_ds3;
 static USB_DRIVER_OBJECT g_btDriver;
 static KDPC_K            g_txDpc;
-static volatile BOOL     g_lastMatchIsBt = FALSE;
+#define USB_MATCH_NONE 0u
+#define USB_MATCH_BT   1u
+#define USB_MATCH_UAC  2u
+#define USB_MATCH_HID  3u
+
+static volatile BYTE     g_lastMatchKind = USB_MATCH_NONE;
+static volatile BYTE     g_lastMatchIf   = 0;
 static volatile USHORT   g_lastMatchVid  = 0;
 static volatile USHORT   g_lastMatchPid  = 0;
 
@@ -300,6 +310,18 @@ static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, P
     (void)SysArg1;
     (void)SysArg2;
     if (g_usb.attached && !g_usb.removing && g_usb.ready) {
+        if (g_usb.needCancelCtrl) {
+            g_usb.needCancelCtrl = FALSE;
+            if (g_usb.ctrlBusy) {
+                UsbdCancelAsyncTransfer(&g_usb.ctrlTrb.trb);
+            }
+        }
+        if (g_usb.needCancelBulkOut) {
+            g_usb.needCancelBulkOut = FALSE;
+            if (g_usb.bulkOutBusy) {
+                UsbdCancelAsyncTransfer(&g_usb.bulkOutTrb);
+            }
+        }
         if (g_usb.intEpOpen && !g_usb.intPending) {
             submit_interrupt_in();
         }
@@ -625,23 +647,40 @@ static BOOL BtMatchDevice(
     vid = bt_bswap16(DeviceDesc->idVendor);
     pid = bt_bswap16(DeviceDesc->idProduct);
 
+    /* Remember ANY composite device that exposes USB Audio Class (0x01) so its volume/mute HID is NEVER claimed as a gamepad! */
+    if (InterfaceDesc != NULL && InterfaceDesc->bInterfaceClass == 0x01u) {
+        BtUsbAudio_RememberAudioVidPid(vid, pid);
+    }
+
     /* Match USB Audio Class 1.0 (UAC1) headphones & speakers (Class 0x01, SubClass 0x02 AudioStreaming) */
     if (InterfaceDesc != NULL &&
         BtUsbAudio_MatchDevice(vid, pid, InterfaceDesc->bInterfaceClass,
                                InterfaceDesc->bInterfaceSubClass, InterfaceDesc->bInterfaceProtocol)) {
-        g_lastMatchIsBt = FALSE;
+        g_lastMatchKind = USB_MATCH_UAC;
+        g_lastMatchIf   = InterfaceDesc->bInterfaceNumber;
         g_lastMatchVid  = vid;
         g_lastMatchPid  = pid;
+        BtLog_Printf("USB MATCH: UAC 1.0 AudioStreaming VID=%04X PID=%04X Dev=%02X/%02X/%02X If=%u (%02X/%02X/%02X)",
+                     (unsigned)vid, (unsigned)pid,
+                     (unsigned)DeviceDesc->bDeviceClass, (unsigned)DeviceDesc->bDeviceSubClass, (unsigned)DeviceDesc->bDeviceProtocol,
+                     (unsigned)InterfaceDesc->bInterfaceNumber,
+                     (unsigned)InterfaceDesc->bInterfaceClass, (unsigned)InterfaceDesc->bInterfaceSubClass, (unsigned)InterfaceDesc->bInterfaceProtocol);
         return TRUE;
     }
 
-    /* Match wired USB HID controllers (DS3, DS4, DualSense, Switch Pro, Android/Generic HID) */
-    if (InterfaceDesc != NULL && InterfaceDesc->bInterfaceNumber == 0 &&
+    /* Match wired USB HID controllers (DS3, DS4, DualSense, Switch Pro, Android/Generic HID).
+     * Sony DS4/DualSense expose Audio UAC on if=0..2 AND Gamepad HID on if=3 simultaneously!
+     * All other Audio devices (USB headsets like 3654:4A55) have their HID interfaces strictly blocked! */
+    if (InterfaceDesc != NULL &&
+        (((InterfaceDesc->bInterfaceNumber == 0) && !BtUsbAudio_IsKnownAudioDevice(vid, pid)) ||
+         (vid == 0x054Cu && (pid == 0x05C4u || pid == 0x09CCu || pid == 0x0CE6u || pid == 0x0DF2u) &&
+          InterfaceDesc->bInterfaceClass == 0x03u)) &&
         BtUsbHid_MatchDevice(vid, pid, DeviceDesc->bDeviceClass,
                              InterfaceDesc->bInterfaceClass,
                              InterfaceDesc->bInterfaceSubClass,
                              InterfaceDesc->bInterfaceProtocol)) {
-        g_lastMatchIsBt = FALSE;
+        g_lastMatchKind = USB_MATCH_HID;
+        g_lastMatchIf   = InterfaceDesc->bInterfaceNumber;
         g_lastMatchVid  = vid;
         g_lastMatchPid  = pid;
         return TRUE;
@@ -676,7 +715,8 @@ static BOOL BtMatchDevice(
         return FALSE;
     }
 
-    g_lastMatchIsBt = TRUE;
+    g_lastMatchKind = USB_MATCH_BT;
+    g_lastMatchIf   = InterfaceDesc ? InterfaceDesc->bInterfaceNumber : 0u;
     g_lastMatchVid  = vid;
     g_lastMatchPid  = pid;
     BtLog_Printf("USB MATCH: Dongle BT VID=%04X PID=%04X Dev=%02X/%02X/%02X If=%02X/%02X/%02X",
@@ -716,18 +756,27 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
         (devDesc != NULL && devDesc->bDeviceClass == USB_CLASS_WIRELESS &&
          devDesc->bDeviceSubClass == USB_SUBCLASS_RF_CONTROLLER &&
          devDesc->bDeviceProtocol == USB_PROTOCOL_BLUETOOTH) ||
-        (g_lastMatchIsBt && g_lastMatchVid == vid && g_lastMatchPid == pid &&
+        (g_lastMatchKind == USB_MATCH_BT && g_lastMatchVid == vid && g_lastMatchPid == pid &&
          epIntIn != NULL && epBulkIn != NULL && epBulkOut != NULL)) {
         isBtDongle = TRUE;
     }
 
-    /* Route USB Audio (UAC 1.0) or wired USB HID controllers */
+    /* Route USB Audio (UAC 1.0) or wired USB HID controllers (STRICT separation: UAC NEVER falls through to HID!) */
     if (!isBtDongle) {
-        if (UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_ISOCHRONOUS, USB_DIRECTION_OUT) != NULL &&
-            BtUsbAudio_AddDevice(DeviceHandle, vid, pid, 1u)) {
+        if (g_lastMatchKind == USB_MATCH_UAC && g_lastMatchVid == vid && g_lastMatchPid == pid) {
+            /* Let BtUsbAudio_AddDevice read the full Configuration Descriptor via EP0
+             * (AudioControl Feature Units + AudioStreaming Alt-Settings 1..N + CS_ENDPOINT)! */
+            if (BtUsbAudio_AddDevice(DeviceHandle, vid, pid, g_lastMatchIf)) {
+                return;
+            }
+            UsbdAddDeviceComplete(DeviceHandle, (NTSTATUS)0xC0000001L);
             return;
         }
-        if (BtUsbHid_AddDevice(DeviceHandle, vid, pid, 0)) {
+
+        if (g_lastMatchKind == USB_MATCH_HID &&
+            (!BtUsbAudio_IsKnownAudioDevice(vid, pid) ||
+             (vid == 0x054Cu && (pid == 0x05C4u || pid == 0x09CCu || pid == 0x0CE6u || pid == 0x0DF2u))) &&
+            BtUsbHid_AddDevice(DeviceHandle, vid, pid, g_lastMatchIf)) {
             return;
         }
         UsbdAddDeviceComplete(DeviceHandle, (NTSTATUS)0xC0000001L);
@@ -987,6 +1036,27 @@ static __inline ULONG bt_bswap32(ULONG v) {
            ((v & 0xFF000000u) >> 24);
 }
 
+static BOOL  g_deferredRetryDone = FALSE;
+static DWORD g_registerTick      = 0;
+static int   g_savedBtOhciCtrl   = -1;
+static ULONG g_savedBtOhciPort   = 0;
+
+static VOID reset_ohci_port_safe(int ctrlIdx, ULONG portIdx) {
+    static const DWORD ohciBases[2] = { 0x7FEA3000u, 0x7FEA5000u };
+    volatile ULONG* portRegs;
+    LARGE_INTEGER_K delay;
+
+    if (ctrlIdx < 0 || ctrlIdx > 1 || portIdx >= 5u) return;
+    portRegs = (volatile ULONG*)(uintptr_t)(ohciBases[ctrlIdx] + 0x54u);
+
+    /* Pulse ONLY SetPortReset (bit 4 = 0x10 LE) — NEVER ClearPortPower (0x200),
+     * because cutting OHCI port power on Xbox 360 Slim drops the port permanently until physical replug! */
+    portRegs[portIdx] = bt_bswap32(0x00000010u);
+    __eieio();
+    delay.QuadPart = -600000LL; /* 60 ms */
+    KeDelayExecutionThread(0, FALSE, &delay);
+}
+
 static VOID reenumerate_disabled_ohci_ports_safe(VOID) {
     static const DWORD ohciBases[2] = { 0x7FEA3000u, 0x7FEA5000u };
     static const ULONG portCounts[2] = { 4u, 5u };
@@ -1011,6 +1081,10 @@ static VOID reenumerate_disabled_ohci_ports_safe(VOID) {
                  * Pulse SetPortReset (bit 4 = 0x10 LE) — NEVER touches active Wi-Fi/HDD/Kinect (PES=1)! */
                 BtLog_Printf("USBD: Re-enumerando puerto deshabilitado OHCI%d P%lu (st=0x%08lX) sin tocar Wi-Fi...",
                              c, (unsigned long)(p + 1u), (unsigned long)stLe);
+                if (g_savedBtOhciCtrl < 0 && c == 0) {
+                    g_savedBtOhciCtrl = c;
+                    g_savedBtOhciPort = p;
+                }
                 portRegs[p] = bt_bswap32(0x00000010u);
                 __eieio();
                 resetCount++;
@@ -1026,6 +1100,27 @@ static VOID reenumerate_disabled_ohci_ports_safe(VOID) {
                      (unsigned long)resetCount);
     } else {
         BtLog_Printf("USBD: Ningun puerto OHCI deshabilitado pendiente (Wi-Fi intacto).");
+    }
+}
+
+VOID BtUsb_TryDeferredBootRetry(BOOL btStackWorking) {
+    DWORD now;
+    if (g_deferredRetryDone || btStackWorking) {
+        return;
+    }
+    now = GetTickCount();
+    if (g_registerTick == 0u || (now - g_registerTick) < 5000u) {
+        return;
+    }
+    g_deferredRetryDone = TRUE;
+    if (!g_usb.attached) {
+        BtLog_Printf("USBD: Reintento diferido (5s) -> buscando puertos OHCI externos deshabilitados sin tocar Wi-Fi...");
+        reenumerate_disabled_ohci_ports_safe();
+    } else if (g_savedBtOhciCtrl == 0) {
+        /* Dongle attached during cold boot but HCI Reset hung -> one clean SetPortReset on OHCI0 port! */
+        BtLog_Printf("USBD: Dongle BT no respondio a HCI Reset en 5s -> SetPortReset en OHCI0 P%lu (Wi-Fi intacto)...",
+                     (unsigned long)(g_savedBtOhciPort + 1u));
+        reset_ohci_port_safe(0, g_savedBtOhciPort);
     }
 }
 
@@ -1057,6 +1152,8 @@ VOID BtUsb_RegisterDriver(VOID) {
     BtLog_Printf("USBD: Driver registrado OK!");
 
     /* Phase 2: Selectively wake any pre-plugged disabled OHCI port (CCS=1, PES=0) without touching Wi-Fi */
+    g_registerTick      = GetTickCount();
+    g_deferredRetryDone = FALSE;
     reenumerate_disabled_ohci_ports_safe();
 }
 
@@ -1161,7 +1258,7 @@ VOID BtUsb_PollPassive(VOID) {
         g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
     }
 
-    /* 3. Passive watchdog: recover genuinely stuck ctrlBusy / bulkOutBusy (ONLY if 0 completions for 1500 ms!) */
+    /* 3. Passive watchdog: safely cancel genuinely stuck ctrlBusy / bulkOutBusy on CPU 2 (NEVER reuse live TRB!) */
     if (g_usb.attached && !g_usb.removing && g_usb.ready) {
         static DWORD ctrlBusySince = 0;
         static ULONG lastCtrlSeq   = 0;
@@ -1174,11 +1271,10 @@ VOID BtUsb_PollPassive(VOID) {
             if (ctrlBusySince == 0u || curSeq != lastCtrlSeq) {
                 ctrlBusySince = now ? now : 1u;
                 lastCtrlSeq   = curSeq;
-            } else if ((now - ctrlBusySince) >= 1500u) {
-                ctrlBusySince  = 0u;
-                g_usb.ctrlBusy = FALSE;
-                BtLog_Printf("USB WATCHDOG: EP0 ctrlBusy recuperado tras cambio de titulo!");
-                g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
+            } else if ((now - ctrlBusySince) >= 2000u) {
+                ctrlBusySince        = now ? now : 1u;
+                g_usb.needCancelCtrl = TRUE;
+                BtLog_Printf("USB WATCHDOG: Cancelando EP0 ctrlTrb atascado de forma segura en CPU 2...");
                 KeInsertQueueDpc(&g_txDpc, NULL, NULL);
             }
         } else {
@@ -1190,11 +1286,10 @@ VOID BtUsb_PollPassive(VOID) {
             if (bulkBusySince == 0u || curSeq != lastBulkSeq) {
                 bulkBusySince = now ? now : 1u;
                 lastBulkSeq   = curSeq;
-            } else if ((now - bulkBusySince) >= 1500u) {
-                bulkBusySince     = 0u;
-                g_usb.bulkOutBusy = FALSE;
-                BtLog_Printf("USB WATCHDOG: BulkOut recuperado tras cambio de titulo!");
-                g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
+            } else if ((now - bulkBusySince) >= 2000u) {
+                bulkBusySince           = now ? now : 1u;
+                g_usb.needCancelBulkOut = TRUE;
+                BtLog_Printf("USB WATCHDOG: Cancelando BulkOut TRB atascado de forma segura en CPU 2...");
                 KeInsertQueueDpc(&g_txDpc, NULL, NULL);
             }
         } else {

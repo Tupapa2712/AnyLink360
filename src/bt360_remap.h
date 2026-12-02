@@ -35,6 +35,7 @@ BOOL BtRemap_ApplyPreset(const uint8_t deviceId[6], uint8_t isUsb, DWORD presetI
 /* Interactive capture bypass mode (when TRUE, BtRemap_Apply outputs raw unmodified state) */
 VOID BtRemap_SetBypass(BOOL enable);
 BOOL BtRemap_GetBypass(VOID);
+BOOL BtRemap_IsRumbleDisabled(const uint8_t deviceId[6]);
 
 /* O(1) remap execution before XInputdReadState (ZERO CRT, safe at any IRQL!) */
 VOID BtRemap_Apply(

@@ -146,9 +146,15 @@ BOOL Ui_Init(VOID) {
 
     memset(&d3dpp, 0, sizeof(d3dpp));
     if (g_widescreen) {
+        /* 720p / 1080i / 1080p / 16:9 VGA (ANA/HANA scales 1280x720 cleanly to 1080p with zero eDRAM tiling!) */
         d3dpp.BackBufferWidth  = 1280u;
         d3dpp.BackBufferHeight = 720u;
+    } else if (vm.dwDisplayWidth >= 1024u && vm.dwDisplayHeight >= 768u) {
+        /* 4:3 HD / VGA (1024x768, 1280x1024) */
+        d3dpp.BackBufferWidth  = 1024u;
+        d3dpp.BackBufferHeight = 768u;
     } else {
+        /* 4:3 SD (480i / 480p / 576i) */
         d3dpp.BackBufferWidth  = 640u;
         d3dpp.BackBufferHeight = 480u;
     }
