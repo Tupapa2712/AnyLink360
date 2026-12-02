@@ -102,6 +102,14 @@ typedef enum _BT360_STR_ID {
     S_TOAST_AUDIO_DISC,
     S_TOAST_CAPTURED,
     S_TOAST_CAP_CANCEL,
+    S_AUDIO_OUT_MODE,
+    S_OUT_AUTO,
+    S_OUT_BT,
+    S_OUT_USB,
+    S_OUT_OFF,
+    S_USB_AUDIO_TAG,
+    S_USB_AUDIO_NONE,
+    S_TOAST_OUT_MODE,
     S_COUNT
 } BT360_STR_ID;
 
@@ -111,8 +119,8 @@ static const char* const g_langNames[LANG_COUNT] = { "English", "Espa\xC3\xB1ol"
 static const char* const g_str[LANG_COUNT][S_COUNT] = {
     /* 0: ENGLISH (Default) */
     {
-        "Controllers", "Bluetooth", "Remap", "BT Audio",
-        "Ports 1-4", "Scan & Pair", "Buttons & Sticks", "A2DP & Volume",
+        "Controllers", "Bluetooth", "Remap", "Audio",
+        "Ports 1-4", "Scan & Pair", "Buttons & Sticks", "BT & USB Audio",
         "BLADES XBLA", "PLUGIN INACTIVE", "BT OK", "NO BT", "Pads: %u/4", "Audio idle", "Switch Blade",
         "Bluetooth Adapter", "CONNECTED", "DISCONNECTED", "Paired: %u  -  Auto-reconnect ON",
         "Wireless A2DP Audio", "Volume: %u%%  -  %s", "Muted", "Sound active",
@@ -136,12 +144,14 @@ static const char* const g_str[LANG_COUNT][S_COUNT] = {
         "Connecting Bluetooth audio...", "Connecting controller...", "Device forgotten.",
         "Profile saved to /Hdd1/bt360_maps.bin", "Preset applied and saved.", "Profile reset to default.",
         "Playing 440 Hz tone (2 seconds)...", "Bluetooth audio disconnected.",
-        "Button captured. Press START to save.", "Capture cancelled (timeout)."
+        "Button captured. Press START to save.", "Capture cancelled (timeout).",
+        "Audio Output Mode", "AUTO", "BLUETOOTH", "USB AUDIO", "OFF",
+        "USB Audio", "Not connected", "Audio output: %s"
     },
     /* 1: SPANISH */
     {
-        "Mandos", "Bluetooth", "Mapear", "Audio BT",
-        "Puertos 1-4", "Buscar / Red", "Botones y Ejes", "A2DP y Vol",
+        "Mandos", "Bluetooth", "Mapear", "Audio",
+        "Puertos 1-4", "Buscar / Red", "Botones y Ejes", "Audio BT y USB",
         "BLADES XBLA", "PLUGIN INACTIVO", "BT OK", "SIN BT", "Mandos: %u/4", "Audio inactivo", "Cambiar Blade",
         "Adaptador Bluetooth", "CONECTADO", "DESCONECTADO", "Emparejados: %u  -  Auto-reconexi\xC3\xB3n ON",
         "Audio Inal\xC3\xA1mbrico A2DP", "Volumen: %u%%  -  %s", "Silenciado", "Sonido activo",
@@ -165,12 +175,14 @@ static const char* const g_str[LANG_COUNT][S_COUNT] = {
         "Conectando audio Bluetooth...", "Conectando mando...", "Dispositivo olvidado.",
         "Perfil guardado en /Hdd1/bt360_maps.bin", "Preset aplicado y guardado.", "Perfil restablecido a est\xC3\xA1ndar.",
         "Reproduciendo tono 440 Hz (2 s)...", "Audio Bluetooth desconectado.",
-        "Bot\xC3\xB3n capturado. Pulsa START para guardar.", "Captura cancelada (tiempo agotado)."
+        "Bot\xC3\xB3n capturado. Pulsa START para guardar.", "Captura cancelada (tiempo agotado).",
+        "Salida de Audio (BT / USB)", "AUTO", "BLUETOOTH", "AUDIO USB", "APAGADO",
+        "Audio USB", "No conectado", "Salida de audio: %s"
     },
     /* 2: PORTUGUESE */
     {
-        "Controles", "Bluetooth", "Mapear", "Audio BT",
-        "Portas 1-4", "Buscar / Parear", "Botoes e Eixos", "A2DP e Vol",
+        "Controles", "Bluetooth", "Mapear", "Audio",
+        "Portas 1-4", "Buscar / Parear", "Botoes e Eixos", "Audio BT e USB",
         "BLADES XBLA", "PLUGIN INATIVO", "BT OK", "SEM BT", "Controles: %u/4", "Audio inativo", "Trocar Blade",
         "Adaptador Bluetooth", "CONECTADO", "DESCONECTADO", "Pareados: %u  -  Auto-reconexao ON",
         "Audio Sem Fio A2DP", "Volume: %u%%  -  %s", "Mudo", "Som ativo",
@@ -194,12 +206,14 @@ static const char* const g_str[LANG_COUNT][S_COUNT] = {
         "Conectando audio Bluetooth...", "Conectando controle...", "Dispositivo esquecido.",
         "Perfil salvo em /Hdd1/bt360_maps.bin", "Preset aplicado e salvo.", "Perfil restaurado ao padrao.",
         "Tocando tom 440 Hz (2 segundos)...", "Audio Bluetooth desconectado.",
-        "Botao capturado. Aperte START para salvar.", "Captura cancelada (tempo esgotado)."
+        "Botao capturado. Aperte START para salvar.", "Captura cancelada (tempo esgotado).",
+        "Modo de Saida (BT / USB)", "AUTO", "BLUETOOTH", "AUDIO USB", "DESLIGADO",
+        "Audio USB", "Desconectado", "Saida de audio: %s"
     },
     /* 3: FRENCH */
     {
-        "Manettes", "Bluetooth", "Mapper", "Audio BT",
-        "Ports 1-4", "Scanner", "Boutons & Sticks", "A2DP & Vol",
+        "Manettes", "Bluetooth", "Mapper", "Audio",
+        "Ports 1-4", "Scanner", "Boutons & Sticks", "Audio BT & USB",
         "BLADES XBLA", "PLUGIN INACTIF", "BT OK", "SANS BT", "Manettes: %u/4", "Audio inactif", "Changer Blade",
         "Adaptateur Bluetooth", "CONNECTE", "DECONNECTE", "Appaires: %u  -  Auto-reconnexion ON",
         "Audio Sans Fil A2DP", "Volume: %u%%  -  %s", "Muet", "Son actif",
@@ -223,7 +237,9 @@ static const char* const g_str[LANG_COUNT][S_COUNT] = {
         "Connexion audio Bluetooth...", "Connexion de la manette...", "Appareil oublie.",
         "Profil enregistre dans /Hdd1/bt360_maps.bin", "Preset applique et enregistre.", "Profil reinitialise.",
         "Lecture ton 440 Hz (2 secondes)...", "Audio Bluetooth deconnecte.",
-        "Bouton capture. Appuyez sur START pour sauver.", "Capture annulee (delai depasse)."
+        "Bouton capture. Appuyez sur START pour sauver.", "Capture annulee (delai depasse).",
+        "Sortie Audio (BT / USB)", "AUTO", "BLUETOOTH", "AUDIO USB", "DESACTIVE",
+        "Audio USB", "Non connecte", "Sortie audio: %s"
     }
 };
 

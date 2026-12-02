@@ -1,5 +1,7 @@
 #include "hci_transport_xb360.h"
 #include "bt360_usb_hid.h"
+#include "bt360_usb_audio.h"
+#include "bt360_bt_fw.h"
 #include "bt360_detour.h"
 #include "bt360_log.h"
 #include "krnl_usbd.h"
@@ -623,6 +625,16 @@ static BOOL BtMatchDevice(
     vid = bt_bswap16(DeviceDesc->idVendor);
     pid = bt_bswap16(DeviceDesc->idProduct);
 
+    /* Match USB Audio Class 1.0 (UAC1) headphones & speakers (Class 0x01, SubClass 0x02 AudioStreaming) */
+    if (InterfaceDesc != NULL &&
+        BtUsbAudio_MatchDevice(vid, pid, InterfaceDesc->bInterfaceClass,
+                               InterfaceDesc->bInterfaceSubClass, InterfaceDesc->bInterfaceProtocol)) {
+        g_lastMatchIsBt = FALSE;
+        g_lastMatchVid  = vid;
+        g_lastMatchPid  = pid;
+        return TRUE;
+    }
+
     /* Match wired USB HID controllers (DS3, DS4, DualSense, Switch Pro, Android/Generic HID) */
     if (InterfaceDesc != NULL && InterfaceDesc->bInterfaceNumber == 0 &&
         BtUsbHid_MatchDevice(vid, pid, DeviceDesc->bDeviceClass,
@@ -635,7 +647,7 @@ static BOOL BtMatchDevice(
         return TRUE;
     }
 
-    isCsr = (vid == BT_CSR_VID && pid == BT_CSR_PID);
+    isCsr = (vid == BT_CSR_VID && pid == BT_CSR_PID) || BtFw_IsKnownVendorDongle(vid, pid);
     isBtDevClass = (DeviceDesc->bDeviceClass == USB_CLASS_WIRELESS &&
                     DeviceDesc->bDeviceSubClass == USB_SUBCLASS_RF_CONTROLLER &&
                     DeviceDesc->bDeviceProtocol == USB_PROTOCOL_BLUETOOTH);
@@ -698,8 +710,9 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
     epBulkIn  = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_BULK,      USB_DIRECTION_IN);
     epBulkOut = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_BULK,      USB_DIRECTION_OUT);
 
-    /* Recognize BT dongles matched by CSR VID/PID, DeviceClass E0/01/01, OR Interface 0 E0/01/01 (BT 5.x/6.0)! */
+    /* Recognize BT dongles matched by known VID/PID, DeviceClass E0/01/01, OR Interface 0 E0/01/01 (BT 3.0-6.0)! */
     if ((vid == BT_CSR_VID && pid == BT_CSR_PID) ||
+        BtFw_IsKnownVendorDongle(vid, pid) ||
         (devDesc != NULL && devDesc->bDeviceClass == USB_CLASS_WIRELESS &&
          devDesc->bDeviceSubClass == USB_SUBCLASS_RF_CONTROLLER &&
          devDesc->bDeviceProtocol == USB_PROTOCOL_BLUETOOTH) ||
@@ -708,8 +721,12 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
         isBtDongle = TRUE;
     }
 
-    /* Route wired USB HID controllers (DS3/DS4/DualSense/Switch Pro/Generic) to bt360_usb_hid */
+    /* Route USB Audio (UAC 1.0) or wired USB HID controllers */
     if (!isBtDongle) {
+        if (UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_ISOCHRONOUS, USB_DIRECTION_OUT) != NULL &&
+            BtUsbAudio_AddDevice(DeviceHandle, vid, pid, 1u)) {
+            return;
+        }
         if (BtUsbHid_AddDevice(DeviceHandle, vid, pid, 0)) {
             return;
         }
@@ -787,6 +804,9 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
 }
 
 static VOID BtRemoveDevice(PVOID DeviceHandle) {
+    if (BtUsbAudio_RemoveDevice(DeviceHandle)) {
+        return;
+    }
     if (BtUsbHid_RemoveDevice(DeviceHandle)) {
         return;
     }
@@ -950,6 +970,65 @@ static VOID apply_usbd_sec_patch_safe(VOID) {
     BtLog_Printf("USBD: UsbdSecPatch aplicado (sin reiniciar bus USB -> Wi-Fi intacto).");
 }
 
+/*
+ * Phase 2: Selective OHCI root-hub port reset (ONLY disabled ports with CCS=1 && PES=0).
+ *
+ * Verified on xboxkrnl 2.0.17559.0:
+ * - UsbdEnableDisableRootHubPort (ord 825 @ 0x800D8B60) is a stub returning STATUS_ACCESS_DENIED (0xC0000022).
+ * - Calling UsbdPowerDown()+UsbdDriverEntry() wipes XAM/XNet's Wi-Fi USB driver from UsbdDriverObjectList.
+ * - g_UsbControllers[0..1] map OHCI0 @ 0x7FEA3000 (4 external ports) and OHCI1 @ 0x7FEA5000 (5 ports incl. Slim Wi-Fi).
+ * - Any port already active (PES == 1: internal/USB Wi-Fi, USB HDD, Kinect, native RF) is NEVER touched!
+ * - Only ports with CCS == 1 && PES == 0 (device plugged in at boot but disabled before UsbdSecPatch) get PortReset.
+ */
+static __inline ULONG bt_bswap32(ULONG v) {
+    return ((v & 0x000000FFu) << 24) |
+           ((v & 0x0000FF00u) << 8)  |
+           ((v & 0x00FF0000u) >> 8)  |
+           ((v & 0xFF000000u) >> 24);
+}
+
+static VOID reenumerate_disabled_ohci_ports_safe(VOID) {
+    static const DWORD ohciBases[2] = { 0x7FEA3000u, 0x7FEA5000u };
+    static const ULONG portCounts[2] = { 4u, 5u };
+    int c;
+    ULONG p;
+    ULONG resetCount = 0;
+    WORD build = (XboxKrnlVersion != NULL) ? XboxKrnlVersion->Build : 0;
+
+    if (build != 17559u) {
+        return;
+    }
+
+    for (c = 0; c < 2; c++) {
+        volatile ULONG* portRegs = (volatile ULONG*)(uintptr_t)(ohciBases[c] + 0x54u);
+        for (p = 0; p < portCounts[c]; p++) {
+            ULONG stLe = bt_bswap32(portRegs[p]);
+            BOOL  ccs  = ((stLe & 0x00000001u) != 0u) ? TRUE : FALSE; /* CurrentConnectStatus */
+            BOOL  pes  = ((stLe & 0x00000002u) != 0u) ? TRUE : FALSE; /* PortEnableStatus     */
+
+            if (ccs && !pes) {
+                /* Device physically plugged in but port disabled (rejected before UsbdSecPatch)!
+                 * Pulse SetPortReset (bit 4 = 0x10 LE) — NEVER touches active Wi-Fi/HDD/Kinect (PES=1)! */
+                BtLog_Printf("USBD: Re-enumerando puerto deshabilitado OHCI%d P%lu (st=0x%08lX) sin tocar Wi-Fi...",
+                             c, (unsigned long)(p + 1u), (unsigned long)stLe);
+                portRegs[p] = bt_bswap32(0x00000010u);
+                __eieio();
+                resetCount++;
+            }
+        }
+    }
+
+    if (resetCount > 0u) {
+        LARGE_INTEGER_K wait60ms;
+        wait60ms.QuadPart = -600000LL; /* 60 ms */
+        KeDelayExecutionThread(0, FALSE, &wait60ms);
+        BtLog_Printf("USBD: Re-enumeracion selectiva completada (%lu puerto(s) reactivado(s), Wi-Fi intacto).",
+                     (unsigned long)resetCount);
+    } else {
+        BtLog_Printf("USBD: Ningun puerto OHCI deshabilitado pendiente (Wi-Fi intacto).");
+    }
+}
+
 /* --- Public API --- */
 VOID BtUsb_RegisterDriver(VOID) {
     memset(&g_usb, 0, sizeof(g_usb));
@@ -957,6 +1036,7 @@ VOID BtUsb_RegisterDriver(VOID) {
     memset(&g_btDriver, 0, sizeof(g_btDriver));
 
     BtUsbHid_Init();
+    BtUsbAudio_Init();
 
     /* Initialize static non-blocking KDPC targeted to CPU 2 (TargetNumber = 2 + 1 = 3) */
     KeInitializeDpc(&g_txDpc, UsbTxDpcRoutine, NULL);
@@ -975,6 +1055,9 @@ VOID BtUsb_RegisterDriver(VOID) {
     BtLog_Printf("USBD: Registrando driver BT360 (Bluetooth HCI + Mandos USB HID)...");
     UsbdRegisterDriverObject(&g_btDriver);
     BtLog_Printf("USBD: Driver registrado OK!");
+
+    /* Phase 2: Selectively wake any pre-plugged disabled OHCI port (CCS=1, PES=0) without touching Wi-Fi */
+    reenumerate_disabled_ohci_ports_safe();
 }
 
 const hci_transport_t* BtUsb_GetTransport(VOID) {
@@ -1021,6 +1104,9 @@ VOID BtUsb_PollPassive(VOID) {
     BOOL        hasPkt;
     LONG        sentCount;
     int         budget = 16;
+
+    /* 0. Poll USB Audio (UAC 1.0) passive-level state machine (works even without BT dongle!) */
+    BtUsbAudio_TickPassive();
 
     if (!g_transportOpen || g_btstackPacketHandler == NULL) {
         return;

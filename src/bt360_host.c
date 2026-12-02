@@ -6,6 +6,8 @@
 #include "bt360_audio.h"
 #include "bt360_hid_parse.h"
 #include "bt360_usb_hid.h"
+#include "bt360_usb_audio.h"
+#include "bt360_bt_fw.h"
 #include "hci_transport_xb360.h"
 #include "btstack_port_xb360.h"
 #include "krnl_usbd.h"
@@ -449,6 +451,15 @@ static BOOL is_gamepad_name(const char* name) {
     if (str_contains_ci_local(name, "Joy-Con"))     return TRUE;
     if (str_contains_ci_local(name, "PLAYSTATION")) return TRUE;
     if (str_contains_ci_local(name, "Pro Control")) return TRUE;
+    if (str_contains_ci_local(name, "PG-"))         return TRUE;
+    if (str_contains_ci_local(name, "Ipega"))       return TRUE;
+    if (str_contains_ci_local(name, "Joystick"))    return TRUE;
+    if (str_contains_ci_local(name, "Controller"))  return TRUE;
+    if (str_contains_ci_local(name, "Mocute"))      return TRUE;
+    if (str_contains_ci_local(name, "Terios"))      return TRUE;
+    if (str_contains_ci_local(name, "Flydigi"))     return TRUE;
+    if (str_contains_ci_local(name, "Gulikit"))     return TRUE;
+    if (str_contains_ci_local(name, "EasySMX"))     return TRUE;
     return FALSE;
 }
 
@@ -1442,16 +1453,29 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                 BOOL brEdrSupported = (!hasFlags || ((adFlags & 0x04u) == 0u)) ? TRUE : FALSE;
                 BOOL looksLikeAudio = (hasAudioUuid || isAudioApp || is_audio_name(name)) ? TRUE : FALSE;
                 const char* finalName = (name[0] != '\0') ? name : mfgAudioLabel;
-                /* Show dual-mode speakers/headphones AND any named BLE device during manual scan! */
+                /* Show dual-mode audio AND any named BLE device during manual scan!
+                 * Named non-audio BLE devices (e.g. Ipega 9067 / generic BLE pads) show up as [BLE] pads! */
                 if (looksLikeAudio || (name[0] != '\0' && (brEdrSupported || addrType == BD_ADDR_TYPE_LE_PUBLIC || !g_autoConnectOnScan))) {
-                    uint8_t ipcType = (addrType == BD_ADDR_TYPE_LE_PUBLIC || brEdrSupported)
-                                        ? BT360_ADDR_CLASSIC
-                                        : BT360_ADDR_LE_RANDOM;
-                    BOOL isNew = upsert_discovered(addr, ipcType, rssi, finalName, BT_PAD_UNKNOWN, BT360_DEV_CLASS_AUDIO);
-                    if (isNew) {
-                        BtLog_Printf("SCAN BLE [AUDIO]: %02X:%02X:%02X:%02X:%02X:%02X type=%u flags=0x%02X RSSI=%d '%s'",
-                                     addr[0], addr[1], addr[2], addr[3], addr[4], addr[5],
-                                     (unsigned)addrType, (unsigned)adFlags, (int)rssi, finalName ? finalName : "");
+                    char taggedName[BT360_IPC_NAME_LEN];
+                    uint8_t devCls = looksLikeAudio ? BT360_DEV_CLASS_AUDIO : BT360_DEV_CLASS_GAMEPAD;
+                    uint8_t ipcType = looksLikeAudio
+                                        ? ((addrType == BD_ADDR_TYPE_LE_PUBLIC || brEdrSupported) ? BT360_ADDR_CLASSIC : BT360_ADDR_LE_RANDOM)
+                                        : ((addrType == BD_ADDR_TYPE_LE_RANDOM) ? BT360_ADDR_LE_RANDOM : BT360_ADDR_LE_PUBLIC);
+                    if (!looksLikeAudio && !brEdrSupported && finalName != NULL && finalName[0] != '\0') {
+                        RtlSnprintf(taggedName, sizeof(taggedName) - 1u, "[BLE] %s", finalName);
+                        taggedName[sizeof(taggedName) - 1u] = '\0';
+                        finalName = taggedName;
+                    }
+                    {
+                        BOOL isNew = upsert_discovered(addr, ipcType, rssi, finalName,
+                                                       looksLikeAudio ? BT_PAD_UNKNOWN : BtHid_DetectPadType(finalName, 0, 0, TRUE),
+                                                       devCls);
+                        if (isNew) {
+                            BtLog_Printf("SCAN BLE [%s]: %02X:%02X:%02X:%02X:%02X:%02X type=%u flags=0x%02X RSSI=%d '%s'",
+                                         looksLikeAudio ? "AUDIO" : "MANDO-BLE",
+                                         addr[0], addr[1], addr[2], addr[3], addr[4], addr[5],
+                                         (unsigned)addrType, (unsigned)adFlags, (int)rssi, finalName ? finalName : "");
+                        }
                     }
                 }
             }
@@ -1822,7 +1846,10 @@ VOID BtHost_TickPassive(VOID) {
 
     /* Handle dongle hot-plug attach / detach */
     if (dongleReady && (!g_btstackPoweredOn || gen != g_lastAttachGen)) {
+        USHORT dVid = 0, dPid = 0;
         g_lastAttachGen = gen;
+        BtUsb_GetDongleInfo(&dVid, &dPid, NULL, NULL, NULL, NULL);
+        BtFw_CheckAndLogPassive(dVid, dPid);
         start_btstack_once();
     } else if (!dongleReady && g_btstackPoweredOn) {
         ULONG i;
@@ -2209,4 +2236,14 @@ BOOL Bt360Ipc_SetAudioCapture(BOOL enable) {
 
 BOOL Bt360Ipc_PlayTestTone(VOID) {
     return BtAudio_PlayTestTone();
+}
+
+BOOL Bt360Ipc_GetUsbAudioStatus(BT360_IPC_USB_AUDIO_STATUS* outStatus) {
+    if (outStatus == NULL) return FALSE;
+    BtUsbAudio_GetStatus(outStatus);
+    return TRUE;
+}
+
+BOOL Bt360Ipc_SetAudioOutputMode(DWORD mode) {
+    return BtUsbAudio_SetOutputMode(mode);
 }

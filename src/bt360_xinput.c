@@ -92,16 +92,6 @@ static int find_slot_by_user(DWORD userIndex) {
     return -1;
 }
 
-static int find_slot_by_context(DWORD ctx) {
-    if (ctx >= BT_VIRTUAL_CTX_BASE && ctx < BT_VIRTUAL_CTX_BASE + BT360_MAX_VIRTUAL_PADS) {
-        int slot = (int)(ctx - BT_VIRTUAL_CTX_BASE);
-        if (g_pads[slot].active) {
-            return slot;
-        }
-    }
-    return -1;
-}
-
 /* Verify XamUserBindDeviceCallback signature: 7C 8B 23 78 | 7C A4 2B 78 | 54 CA 06 3F */
 static BOOL check_bind_sig(DWORD addr) {
     const uint32_t* p = (const uint32_t*)(uintptr_t)addr;
@@ -136,31 +126,48 @@ static FN_XAM_USER_BIND_DEVICE locate_xam_bind_callback(VOID) {
 /* --- Hooks (NEVER touch CRT; native Xbox 360 controllers pass straight through!) --- */
 static NTSTATUS Hook_XInputdReadState(DWORD dwDeviceContext, PDWORD pdwPacketNumber, PXINPUT_GAMEPAD pInputData, PBOOL pfUnk) {
     FN_XINPUTD_READ_STATE orig = (FN_XINPUTD_READ_STATE)(uintptr_t)g_detourReadState.trampoline;
-    int slot = find_slot_by_context(dwDeviceContext);
 
-    if (slot >= 0) {
+    /*
+     * CRITICAL SAFETY BARRIER:
+     * NEVER pass ANY synthetic BT360 deviceContext [0x10000008..0x1000000B] to xboxkrnl!XInputdReadState!
+     * If a slot was just detached (active == FALSE) while XAM/Aurora still polls its cached context,
+     * falling through to orig(0x10000008) causes an immediate kernel DSI crash / hard console freeze!
+     */
+    if (dwDeviceContext >= BT_VIRTUAL_CTX_BASE &&
+        dwDeviceContext <  BT_VIRTUAL_CTX_BASE + BT360_MAX_VIRTUAL_PADS) {
+        int            slot = (int)(dwDeviceContext - BT_VIRTUAL_CTX_BASE);
         KIRQL          oldIrql;
+        BOOL           isActive;
         XINPUT_GAMEPAD localState;
-        DWORD          pktNum;
+        DWORD          pktNum = 0;
         BOOL           fireGuide = FALSE;
-        uint8_t        userIdx;
+        uint8_t        userIdx = 0;
+
+        memset(&localState, 0, sizeof(localState));
 
         if (pInputData == NULL) {
             return (NTSTATUS)0xC000000DL; /* STATUS_INVALID_PARAMETER */
         }
 
-        oldIrql = KfAcquireSpinLock(&g_padLock);
-        localState = g_pads[slot].state;
-        pktNum     = ++g_pads[slot].packetNumber;
-        userIdx    = g_pads[slot].userIndex;
-        if (g_pads[slot].guidePressed && !BtRemap_GetBypass()) {
-            DWORD now = GetTickCount();
-            if (now - g_pads[slot].lastGuideTick >= 1000u) {
-                g_pads[slot].lastGuideTick = now;
-                fireGuide = TRUE;
+        oldIrql  = KfAcquireSpinLock(&g_padLock);
+        isActive = g_pads[slot].active;
+        if (isActive) {
+            localState = g_pads[slot].state;
+            pktNum     = ++g_pads[slot].packetNumber;
+            userIdx    = g_pads[slot].userIndex;
+            if (g_pads[slot].guidePressed && !BtRemap_GetBypass()) {
+                DWORD now = GetTickCount();
+                if (now - g_pads[slot].lastGuideTick >= 1000u) {
+                    g_pads[slot].lastGuideTick = now;
+                    fireGuide = TRUE;
+                }
             }
         }
         KfReleaseSpinLock(&g_padLock, oldIrql);
+
+        if (!isActive) {
+            return (NTSTATUS)0xC000009DL; /* STATUS_DEVICE_NOT_CONNECTED */
+        }
 
         *pInputData = localState;
         if (pdwPacketNumber != NULL) {
@@ -331,9 +338,24 @@ int BtXInput_AttachSlot(uint8_t* outUserIndex) {
     uint8_t assignedUser = 0xFFu;
     DWORD   ctx;
     KIRQL   oldIrql;
+    BOOL    physOccupied[4] = { FALSE, FALSE, FALSE, FALSE };
 
     if (!g_xinputReady || g_fnUserBindDevice == NULL) {
         return -1;
+    }
+
+    /* Probe which user ports (0..3) ALREADY have a real physical Xbox 360 controller so P1 is NEVER stolen! */
+    if (g_fnXamInputGetState != NULL) {
+        DWORD u;
+        for (u = 0; u < 4u; u++) {
+            if (find_slot_by_user(u) < 0) {
+                XINPUT_STATE st;
+                memset(&st, 0, sizeof(st));
+                if (g_fnXamInputGetState(u, 0u, &st) == ERROR_SUCCESS) {
+                    physOccupied[u] = TRUE;
+                }
+            }
+        }
     }
 
     for (i = 0; i < (int)BT360_MAX_VIRTUAL_PADS; i++) {
@@ -356,10 +378,16 @@ int BtXInput_AttachSlot(uint8_t* outUserIndex) {
 
     g_fnUserBindDevice(BT_VIRTUAL_UID_BASE + (DWORD)slot, ctx, 0, FALSE, &assignedUser);
 
-    if (assignedUser >= 4u) {
-        BtLog_Printf("XINPUT WARN: XamUserBindDeviceCallback no asigno puerto libre (idx=%u)",
+    if (assignedUser >= 4u || physOccupied[assignedUser]) {
+        uint8_t dummyUser = 0xFFu;
+        BtLog_Printf("XINPUT WARN: Puerto %u no disponible o reservado por mando fisico (P1 protegido)!",
                      (unsigned)assignedUser);
+        if (assignedUser < 4u) {
+            g_fnUserBindDevice(BT_VIRTUAL_UID_BASE + (DWORD)slot, ctx, 0, TRUE, &dummyUser);
+        }
+        oldIrql = KfAcquireSpinLock(&g_padLock);
         g_pads[slot].active = FALSE;
+        KfReleaseSpinLock(&g_padLock, oldIrql);
         return -1;
     }
 

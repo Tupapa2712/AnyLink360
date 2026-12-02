@@ -452,7 +452,7 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
                 scaled = (int32_t)(((int64_t)(value - logMin) * 65535LL) / (int64_t)(logMax - logMin)) - 32768;
             }
             if (scaled > 32767)  scaled = 32767;
-            if (scaled < -32768) scaled = -32768;
+            if (scaled < -32767) scaled = -32767; /* Prevent -(-32768) 16-bit overflow on inverted Y axes */
 
             switch (usage) {
                 case 0x30u: gp->sThumbLX = (SHORT)scaled; break;
@@ -468,6 +468,19 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
                     break;
                 default: break;
             }
+        } else if (usagePage == 0x02u) { /* Simulation Controls (8BitDo / modern D-Input triggers) */
+            int32_t logMin = parser.usage_iterator.global_logical_minimum;
+            int32_t logMax = parser.usage_iterator.global_logical_maximum;
+            int32_t trig   = 0;
+            if (logMax > logMin) {
+                if (value < logMin) value = logMin;
+                if (value > logMax) value = logMax;
+                trig = (int32_t)(((int64_t)(value - logMin) * 255LL) / (int64_t)(logMax - logMin));
+            }
+            if (trig < 0) trig = 0;
+            if (trig > 255) trig = 255;
+            if (usage == 0xC5u) gp->bLeftTrigger  = (BYTE)trig; /* Brake -> LT */
+            if (usage == 0xC4u) gp->bRightTrigger = (BYTE)trig; /* Accelerator -> RT */
         } else if (usagePage == 0x09u && value != 0) { /* Buttons (standard Android/8BitDo D-Input order) */
             switch (usage) {
                 case 1u:  gp->wButtons |= XINPUT_GAMEPAD_A; break;

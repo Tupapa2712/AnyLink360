@@ -10,6 +10,18 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
 
 ---
 
+> [!NOTE]
+> **BT360 is currently in Beta.** Everything is actively being improved based on community testing. If you find any bug or want to report a controller or Bluetooth adapter, please open an [Issue](https://github.com/Tupapa2712/bt360/issues)!
+
+## What's New in v1.1.0
+
+- **Fixed PS3 Controller Cable Freeze:** Plugging in or unplugging a PlayStation 3 (DualShock 3) controller with a USB cable no longer freezes the Xbox 360.
+- **Console Wi-Fi Stays Working:** Your Xbox 360's Wi-Fi continues working normally alongside your Bluetooth adapter.
+- **PlayStation 4 & More Bluetooth Controllers:** Now detects **PS4 (DualShock 4)** controllers and more generic Bluetooth controllers (such as **Ipega**).
+- **Better Bluetooth Adapter Support:** Improved compatibility with more USB Bluetooth adapters (Bluetooth 3.0 to 5.x/6.0).
+
+---
+
 ## What It Does
 
 - **Up to 4 Controllers at Once:** Play with up to 4 controllers simultaneously, mixing Bluetooth controllers, USB / 2.4 GHz dongle controllers, and original Xbox 360 controllers.
@@ -81,10 +93,12 @@ BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 G
 
 | Controller | Connection | Status |
 | :--- | :--- | :--- |
-| **Original PS3 (DualShock 3)** | Bluetooth & USB Cable | **Tested & Working** *(generic clones not tested yet)* |
+| **Original PS3 (DualShock 3)** | Bluetooth & USB Cable | **Tested & Working** *(plug/unplug freeze fixed!)* |
+| **PlayStation 4 (DualShock 4)** | Bluetooth & USB Cable | **Detected & Working** *(beta)* |
+| **Generic Bluetooth Controllers (e.g. Ipega)** | Bluetooth | **Detected & Working** *(beta)* |
 | **GameSir Controllers** | USB Cable & 2.4 GHz Dongle | **Tested & Working** |
 | **Xbox One / Xbox Series X\|S** | Bluetooth / USB | *Not tested yet — please try and report!* |
-| **PlayStation 5 (DualSense) / PS4 (DualShock 4)** | Bluetooth / USB | *Not tested yet — please try and report!* |
+| **PlayStation 5 (DualSense)** | Bluetooth / USB | *Not tested yet — please try and report!* |
 | **Nintendo Switch Pro / Joy-Con** | Bluetooth / USB | *Not tested yet — please try and report!* |
 | **Other Bluetooth / USB Controllers** | Bluetooth / USB | *Not tested yet — please try and report!* |
 

@@ -24,3 +24,5 @@ EXPORTS
     Bt360Ipc_SetMute              @22
     Bt360Ipc_SetAudioCapture      @23
     Bt360Ipc_PlayTestTone         @24
+    Bt360Ipc_GetUsbAudioStatus    @25
+    Bt360Ipc_SetAudioOutputMode   @26

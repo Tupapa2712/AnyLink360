@@ -1,4 +1,5 @@
 #include "bt360_audio.h"
+#include "bt360_usb_audio.h"
 #include "bt360_host.h"
 #include "bt360_log.h"
 #include "bt360_xinput.h"
@@ -164,56 +165,78 @@ static VOID MecAudioCallback(PVOID pContext) {
 
     g_mecCallbacks++;
 
-    /* Only enqueue PCM when A2DP is actively streaming and user capture is enabled */
-    if (g_audioState != BT360_AUDIO_STATE_STREAMING || !g_captureEnabled) {
-        return;
-    }
+    /* Only enqueue PCM when A2DP or USB Audio (UAC 1.0) is actively streaming and capture is enabled */
+    {
+        BOOL wantBt  = (g_audioState == BT360_AUDIO_STATE_STREAMING &&
+                        BtUsbAudio_GetOutputMode() != BT360_AUDIO_OUT_USB &&
+                        BtUsbAudio_GetOutputMode() != BT360_AUDIO_OUT_OFF) ? TRUE : FALSE;
+        BOOL wantUsb = BtUsbAudio_ShouldStream();
+        static int16_t s_usbTmp[BT_AUDIO_MEC_SAMPLES * 2u];
+        int32_t volScale = g_muted ? 0 : (int32_t)g_volume;
 
-    wIdx = g_pcmWriteIdx;
-    rIdx = g_pcmReadIdx;
-    freeFrames = BT_AUDIO_PCM_RING_FRAMES - (wIdx - rIdx);
-    if (freeFrames < BT_AUDIO_MEC_SAMPLES) {
-        return; /* Drop oldest quantum cleanly rather than blocking XAudio render thread */
-    }
-
-    /* One-time diagnostic snapshot of first non-silent MEC frame (zero overhead after first capture) */
-    if (g_mecDiagState == 0u) {
-        float peak = 0.0f;
-        for (i = 0; i < 64u; i++) {
-            float v = g_mecFrame[i];
-            if (v < 0.0f) v = -v;
-            if (v > peak) peak = v;
+        if ((!wantBt && !wantUsb) || !g_captureEnabled) {
+            return;
         }
-        if (peak > 0.01f) {
-            for (i = 0; i < 8u; i++) {
-                g_mecDiagSnap[i]      = g_mecFrame[i];
-                g_mecDiagSnap[8u + i] = g_mecFrame[BT_AUDIO_MEC_SAMPLES + i];
+
+        wIdx = g_pcmWriteIdx;
+        rIdx = g_pcmReadIdx;
+        freeFrames = BT_AUDIO_PCM_RING_FRAMES - (wIdx - rIdx);
+        if (wantBt && freeFrames < BT_AUDIO_MEC_SAMPLES) {
+            wantBt = FALSE; /* Drop oldest BT quantum cleanly rather than blocking XAudio render thread */
+        }
+
+        /* One-time diagnostic snapshot of first non-silent MEC frame (zero overhead after first capture) */
+        if (g_mecDiagState == 0u) {
+            float peak = 0.0f;
+            for (i = 0; i < 64u; i++) {
+                float v = g_mecFrame[i];
+                if (v < 0.0f) v = -v;
+                if (v > peak) peak = v;
             }
+            if (peak > 0.01f) {
+                for (i = 0; i < 8u; i++) {
+                    g_mecDiagSnap[i]      = g_mecFrame[i];
+                    g_mecDiagSnap[8u + i] = g_mecFrame[BT_AUDIO_MEC_SAMPLES + i];
+                }
+                __lwsync();
+                g_mecDiagState = 1u;
+            }
+        }
+
+        /* Downmix Xbox 360 6-channel planar (FL, FR, C, LFE, BL, BR) -> interleaved stereo int16_t */
+        for (i = 0; i < BT_AUDIO_MEC_SAMPLES; i++) {
+            float fl  = g_mecFrame[0u * BT_AUDIO_MEC_SAMPLES + i];
+            float fr  = g_mecFrame[1u * BT_AUDIO_MEC_SAMPLES + i];
+            float c   = g_mecFrame[2u * BT_AUDIO_MEC_SAMPLES + i];
+            float lfe = g_mecFrame[3u * BT_AUDIO_MEC_SAMPLES + i];
+            float bl  = g_mecFrame[4u * BT_AUDIO_MEC_SAMPLES + i];
+            float br  = g_mecFrame[5u * BT_AUDIO_MEC_SAMPLES + i];
+
+            float l = (fl + 0.7071f * c + 0.35f * lfe + 0.5f * bl) * 0.80f;
+            float r = (fr + 0.7071f * c + 0.35f * lfe + 0.5f * br) * 0.80f;
+            int16_t sl = float_to_pcm16(l);
+            int16_t sr = float_to_pcm16(r);
+
+            if (wantBt) {
+                uint32_t slot = (wIdx + i) & BT_AUDIO_PCM_RING_MASK;
+                g_pcmRing[slot * 2u]      = sl;
+                g_pcmRing[slot * 2u + 1u] = sr;
+            }
+            if (wantUsb) {
+                s_usbTmp[i * 2u]      = (int16_t)(((int32_t)sl * volScale) / 100);
+                s_usbTmp[i * 2u + 1u] = (int16_t)(((int32_t)sr * volScale) / 100);
+            }
+        }
+
+        if (wantBt) {
+            /* Xenon PPC weakly-ordered memory barrier: ensure all PCM writes land before advancing write index */
             __lwsync();
-            g_mecDiagState = 1u;
+            g_pcmWriteIdx = wIdx + BT_AUDIO_MEC_SAMPLES;
+        }
+        if (wantUsb) {
+            BtUsbAudio_PushPcm48k(s_usbTmp, BT_AUDIO_MEC_SAMPLES);
         }
     }
-
-    /* Downmix Xbox 360 6-channel planar (FL, FR, C, LFE, BL, BR) -> interleaved stereo int16_t */
-    for (i = 0; i < BT_AUDIO_MEC_SAMPLES; i++) {
-        float fl  = g_mecFrame[0u * BT_AUDIO_MEC_SAMPLES + i];
-        float fr  = g_mecFrame[1u * BT_AUDIO_MEC_SAMPLES + i];
-        float c   = g_mecFrame[2u * BT_AUDIO_MEC_SAMPLES + i];
-        float lfe = g_mecFrame[3u * BT_AUDIO_MEC_SAMPLES + i];
-        float bl  = g_mecFrame[4u * BT_AUDIO_MEC_SAMPLES + i];
-        float br  = g_mecFrame[5u * BT_AUDIO_MEC_SAMPLES + i];
-
-        float l = (fl + 0.7071f * c + 0.35f * lfe + 0.5f * bl) * 0.80f;
-        float r = (fr + 0.7071f * c + 0.35f * lfe + 0.5f * br) * 0.80f;
-
-        uint32_t slot = (wIdx + i) & BT_AUDIO_PCM_RING_MASK;
-        g_pcmRing[slot * 2u]      = float_to_pcm16(l);
-        g_pcmRing[slot * 2u + 1u] = float_to_pcm16(r);
-    }
-
-    /* Xenon PPC weakly-ordered memory barrier: ensure all PCM writes land before advancing write index */
-    __lwsync();
-    g_pcmWriteIdx = wIdx + BT_AUDIO_MEC_SAMPLES;
 }
 
 static VOID mec_start_if_needed(VOID) {
@@ -667,6 +690,27 @@ VOID BtAudio_TickPassive(VOID) {
     }
 
     if (g_audioState != BT360_AUDIO_STATE_STREAMING || g_a2dpCid == 0u) {
+        /* Keep Kernel MEC capture alive automatically when USB Audio (UAC 1.0) is attached & active! */
+        if (BtUsbAudio_ShouldStream() && g_captureEnabled) {
+            if (!g_mecActive && g_mecResumeAtTick == 0u) {
+                mec_start_if_needed();
+                g_lastMecCheckTick = now;
+                g_lastMecCount     = g_mecCallbacks;
+            } else if (g_mecActive && (now - g_lastMecCheckTick) >= 800u) {
+                uint32_t curCnt = g_mecCallbacks;
+                g_lastMecCheckTick = now;
+                if (curCnt == g_lastMecCount) {
+                    BtLog_Printf("AUDIO MEC (USB): Cambio de titulo detectado -> re-registrando MEC en 1.8s...");
+                    g_mecActive       = FALSE;
+                    g_mecHandle       = NULL;
+                    g_mecResumeAtTick = now + 1800u;
+                } else {
+                    g_lastMecCount = curCnt;
+                }
+            }
+        } else if (g_mecActive) {
+            mec_stop_if_active();
+        }
         return;
     }
 

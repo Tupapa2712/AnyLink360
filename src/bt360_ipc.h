@@ -64,6 +64,12 @@
 #define BT360_AUDIO_STATE_CONNECTED  2u
 #define BT360_AUDIO_STATE_STREAMING  3u
 
+/* Audio output routing mode (Bluetooth A2DP + USB Audio UAC 1.0 coexistence) */
+#define BT360_AUDIO_OUT_AUTO         0u
+#define BT360_AUDIO_OUT_BT           1u
+#define BT360_AUDIO_OUT_USB          2u
+#define BT360_AUDIO_OUT_OFF          3u
+
 #pragma pack(push, 1)
 typedef struct _BT360_IPC_STATUS {
     uint32_t abiVersion;       /* BT360_IPC_ABI_VERSION */
@@ -131,6 +137,19 @@ typedef struct _BT360_IPC_AUDIO_STATUS {
     uint32_t mecCallbacks;     /* Kernel MEC frames captured */
     char     deviceName[BT360_IPC_NAME_LEN];
 } BT360_IPC_AUDIO_STATUS;
+
+typedef struct _BT360_IPC_USB_AUDIO_STATUS {
+    uint8_t  attached;         /* 1 if UAC 1.0 USB headset/speaker attached */
+    uint8_t  streaming;        /* 1 if actively streaming 48 kHz stereo PCM */
+    uint8_t  outputMode;       /* BT360_AUDIO_OUT_* (0=Auto, 1=BT, 2=USB, 3=Off) */
+    uint8_t  reserved;
+    uint16_t vid;
+    uint16_t pid;
+    uint16_t sampleRate;       /* 48000 */
+    uint16_t reserved2;
+    uint32_t packetsSent;      /* 1 ms Isoch OUT packets sent */
+    char     deviceName[BT360_IPC_NAME_LEN];
+} BT360_IPC_USB_AUDIO_STATUS;
 #pragma pack(pop)
 
 /* Exported ordinal numbers (match src/bt360.def) */
@@ -158,6 +177,8 @@ typedef struct _BT360_IPC_AUDIO_STATUS {
 #define BT360_ORD_SET_MUTE            22u
 #define BT360_ORD_SET_AUDIO_CAPTURE   23u
 #define BT360_ORD_PLAY_TEST_TONE      24u
+#define BT360_ORD_GET_USB_AUDIO_STATUS 25u
+#define BT360_ORD_SET_AUDIO_OUT_MODE  26u
 
 #ifdef __cplusplus
 extern "C" {
@@ -189,6 +210,8 @@ BOOL  Bt360Ipc_DisconnectAudio(VOID);
 BOOL  Bt360Ipc_SetMute(BOOL mute);
 BOOL  Bt360Ipc_SetAudioCapture(BOOL enable);
 BOOL  Bt360Ipc_PlayTestTone(VOID);
+BOOL  Bt360Ipc_GetUsbAudioStatus(BT360_IPC_USB_AUDIO_STATUS* outStatus);
+BOOL  Bt360Ipc_SetAudioOutputMode(DWORD mode);
 
 #ifdef __cplusplus
 }

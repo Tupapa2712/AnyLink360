@@ -77,6 +77,7 @@ typedef struct _USB_HID_SLOT {
     USB_TRB           ep0CloseTrb;
     BYTE              closeStage; /* 0=out, 1=in, 2=ep0 */
     volatile BOOL     closeInProgress;
+    volatile LONG     inFlight;   /* Strict OHCI in-flight TRB counter: close ONLY when inFlight == 0! */
 
     /* PASSIVE <-> CPU2 state (protected by g_uhLock) */
     volatile BOOL     needAttach;
@@ -95,6 +96,7 @@ typedef struct _USB_HID_SLOT {
     BOOL              outUseCtrlSetReport; /* DS3 USB uses Control SET_REPORT(OUTPUT, 0x01) */
     uint16_t          outLen;
     uint8_t           outBuf[USB_HID_REPORT_MAX];
+    DWORD             lastIntRetryTick; /* Soft recovery timer for 2.4 GHz receivers waking from charging dock */
 
     /* XInput binding (PASSIVE_LEVEL only) */
     int               xinputSlot;
@@ -124,6 +126,7 @@ static VOID OnIntInComplete(PUSB_TRB Trb, NTSTATUS Status);
 static VOID OnIntOutComplete(PUSB_TRB Trb, NTSTATUS Status);
 static VOID OnCloseComplete(PUSB_TRB Trb, NTSTATUS Status);
 static VOID advance_close_chain(int idx);
+static VOID try_begin_close_if_idle(int idx);
 
 static int find_slot_by_device(PVOID dev) {
     int i;
@@ -188,6 +191,7 @@ static VOID submit_ctrl(int idx, BYTE reqType, BYTE req, USHORT val, USHORT inde
     s->ctrlTrb.setupPacket.wLength       = uh_bswap16(len);
 
     s->ctrlBusy = TRUE;
+    s->inFlight++;
     UsbdQueueAsyncTransfer(s->device, &s->ctrlTrb.trb);
 }
 
@@ -206,6 +210,7 @@ static VOID submit_int_in(int idx) {
     s->intInTrb.length        = len;
 
     s->intInPending = TRUE;
+    s->inFlight++;
     UsbdQueueAsyncTransfer(s->device, &s->intInTrb);
 }
 
@@ -255,6 +260,7 @@ static VOID pump_out_on_cpu2(int idx) {
         s->intOutTrb.buffer        = g_dmaOutBuf[idx];
         s->intOutTrb.length        = len;
         s->intOutBusy = TRUE;
+        s->inFlight++;
         UsbdQueueAsyncTransfer(s->device, &s->intOutTrb);
     }
 }
@@ -264,6 +270,11 @@ static VOID UhOutDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SystemArgu
     (void)Dpc; (void)DeferredContext; (void)SystemArgument1; (void)SystemArgument2;
     for (i = 0; i < (int)USB_HID_MAX_SLOTS; i++) {
         if (g_slots[i].inUse && g_slots[i].ready && !g_slots[i].removing) {
+            if (g_slots[i].intInOpen && !g_slots[i].intInPending) {
+                /* Re-arm Interrupt IN after 2.4 GHz receiver sleep/dock wake-up */
+                g_slots[i].intInErrCount = 0;
+                submit_int_in(i);
+            }
             pump_out_on_cpu2(i);
         }
     }
@@ -295,8 +306,11 @@ static VOID open_endpoints_and_start(int idx) {
 
     ep = UsbdGetEndpointDescriptor(s->device, 0, USB_ENDPOINT_TYPE_INTERRUPT, USB_DIRECTION_IN);
     if (ep != NULL) {
+        USHORT rawMaxPkt = (USHORT)(uh_bswap16(ep->wMaxPacketSize) & 0x07FFu);
+        if (rawMaxPkt == 0u) rawMaxPkt = 8u;
+        if (rawMaxPkt > USB_HID_REPORT_MAX) rawMaxPkt = USB_HID_REPORT_MAX;
         s->intInAddr     = ep->bEndpointAddress;
-        s->intInMaxPkt   = (USHORT)(uh_bswap16(ep->wMaxPacketSize) & 0x07FFu);
+        s->intInMaxPkt   = rawMaxPkt;
         s->intInInterval = ep->bInterval;
         interval = (s->intInInterval < 4u) ? 4u : (ULONG)s->intInInterval;
         st = UsbdOpenEndpoint(s->device, USB_ENDPOINT_TYPE_INTERRUPT,
@@ -306,16 +320,19 @@ static VOID open_endpoints_and_start(int idx) {
         }
     }
 
-    ep = UsbdGetEndpointDescriptor(s->device, 0, USB_ENDPOINT_TYPE_INTERRUPT, USB_DIRECTION_OUT);
-    if (ep != NULL) {
-        s->intOutAddr     = ep->bEndpointAddress;
-        s->intOutMaxPkt   = (USHORT)(uh_bswap16(ep->wMaxPacketSize) & 0x07FFu);
-        s->intOutInterval = ep->bInterval;
-        interval = (s->intOutInterval < 4u) ? 4u : (ULONG)s->intOutInterval;
-        st = UsbdOpenEndpoint(s->device, USB_ENDPOINT_TYPE_INTERRUPT,
-                              s->intOutAddr, s->intOutMaxPkt, interval, &s->intOutTrb.endpoint);
-        if (NT_SUCCESS(st)) {
-            s->intOutOpen = TRUE;
+    /* Phase 1: Do NOT open Interrupt OUT (0x02) for DualShock 3 (uses EP0 SET_REPORT only -> less OHCI surface!) */
+    if (s->padType != BT_PAD_DS3) {
+        ep = UsbdGetEndpointDescriptor(s->device, 0, USB_ENDPOINT_TYPE_INTERRUPT, USB_DIRECTION_OUT);
+        if (ep != NULL) {
+            s->intOutAddr     = ep->bEndpointAddress;
+            s->intOutMaxPkt   = (USHORT)(uh_bswap16(ep->wMaxPacketSize) & 0x07FFu);
+            s->intOutInterval = ep->bInterval;
+            interval = (s->intOutInterval < 4u) ? 4u : (ULONG)s->intOutInterval;
+            st = UsbdOpenEndpoint(s->device, USB_ENDPOINT_TYPE_INTERRUPT,
+                                  s->intOutAddr, s->intOutMaxPkt, interval, &s->intOutTrb.endpoint);
+            if (NT_SUCCESS(st)) {
+                s->intOutOpen = TRUE;
+            }
         }
     }
 
@@ -346,6 +363,7 @@ static VOID open_endpoints_and_start(int idx) {
         s->intOutTrb.buffer        = g_dmaOutBuf[idx];
         s->intOutTrb.length        = 2;
         s->intOutBusy = TRUE;
+        s->inFlight++;
         UsbdQueueAsyncTransfer(s->device, &s->intOutTrb);
     }
 }
@@ -356,7 +374,12 @@ static VOID OnCtrlComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (idx < 0) return;
     s = &g_slots[idx];
     s->ctrlBusy = FALSE;
-    if (s->removing || !s->inUse) {
+    if (s->inFlight > 0) s->inFlight--;
+    if (s->removing) {
+        try_begin_close_if_idle(idx);
+        return;
+    }
+    if (!s->inUse) {
         return;
     }
 
@@ -515,7 +538,12 @@ static VOID OnIntInComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (idx < 0) return;
     s = &g_slots[idx];
     s->intInPending = FALSE;
-    if (s->removing || !s->inUse) {
+    if (s->inFlight > 0) s->inFlight--;
+    if (s->removing) {
+        try_begin_close_if_idle(idx);
+        return;
+    }
+    if (!s->inUse) {
         return;
     }
 
@@ -548,7 +576,12 @@ static VOID OnIntOutComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (idx < 0) return;
     s = &g_slots[idx];
     s->intOutBusy = FALSE;
-    if (s->removing || !s->inUse) {
+    if (s->inFlight > 0) s->inFlight--;
+    if (s->removing) {
+        try_begin_close_if_idle(idx);
+        return;
+    }
+    if (!s->inUse) {
         return;
     }
 
@@ -631,10 +664,24 @@ static VOID advance_close_chain(int idx) {
         s->closeInProgress = FALSE;
         s->removing        = FALSE;
         s->inUse           = FALSE;
+        s->inFlight        = 0;
         if (dev != NULL) {
             UsbdRemoveDeviceComplete(dev);
         }
     }
+}
+
+static VOID try_begin_close_if_idle(int idx) {
+    USB_HID_SLOT* s = &g_slots[idx];
+    if (!s->removing || s->closeInProgress) {
+        return;
+    }
+    /* Strict OHCI invariant: NEVER call UsbdQueueCloseEndpoint while ANY TRB is still in flight! */
+    if (s->inFlight > 0 || s->intInPending || s->intOutBusy || s->ctrlBusy) {
+        return;
+    }
+    s->closeInProgress = TRUE;
+    advance_close_chain(idx);
 }
 
 static VOID OnCloseComplete(PUSB_TRB Trb, NTSTATUS Status) {
@@ -679,12 +726,19 @@ BOOL BtUsbHid_ConsumeDs4PairedKey(uint8_t outBdAddr[6], uint8_t outLinkKey[16]) 
 
 BOOL BtUsbHid_MatchDevice(USHORT vid, USHORT pid, BYTE devClass, BYTE ifClass, BYTE ifSub, BYTE ifProto) {
     /*
-     * NEVER steal native/composite XInput controllers or 2.4 GHz receivers (e.g. GameSir 3537:2106,
-     * Microsoft 045E, composite IAD devClass 0xEF): Xbox 360's built-in WgcAddDevice (already
-     * unlocked by our UsbdSecPatch) handles them natively! Calling SET_CONFIGURATION(1) on a
-     * composite XInput+HID receiver from a second driver collides with WgcAddDevice and freezes USBD.
+     * NEVER steal native/composite XInput controllers or 2.4 GHz receivers:
+     * - Any XInput interface (Class 0xFF, SubClass 0x5D, Protocol 0x01/0x02/0x03) -> WgcAddDevice native!
+     * - Microsoft (045E), GameSir XInput (3537), composite IAD (devClass 0xEF).
+     * - 8BitDo (2DC8) in XInput PIDs (e.g. 3106, 6012) -> let WgcAddDevice handle XInput natively;
+     *   only claim 8BitDo when Interface 0 is pure HID (03/00/00) in D-Input mode!
      */
+    if (ifClass == 0xFFu && ifSub == 0x5Du) {
+        return FALSE;
+    }
     if (vid == 0x045Eu || vid == 0x3537u || devClass == 0xEFu) {
+        return FALSE;
+    }
+    if (vid == 0x2DC8u && ifClass != 0x03u) {
         return FALSE;
     }
 
@@ -766,13 +820,18 @@ BOOL BtUsbHid_RemoveDevice(PVOID device) {
     s->closeStage      = 0;
     s->closeInProgress = FALSE;
 
+    /* Phase 1: Strictly cancel in-flight TRBs and wait for inFlight == 0 before closing OHCI endpoints! */
     if (s->intInPending) {
         UsbdCancelAsyncTransfer(&s->intInTrb);
     }
+    if (s->intOutBusy) {
+        UsbdCancelAsyncTransfer(&s->intOutTrb);
+    }
+    if (s->ctrlBusy) {
+        UsbdCancelAsyncTransfer(&s->ctrlTrb.trb);
+    }
 
-    /* Start endpoint close chain immediately (identical to hci_transport_xb360.c, zero deadlock!) */
-    s->closeInProgress = TRUE;
-    advance_close_chain(idx);
+    try_begin_close_if_idle(idx);
     return TRUE;
 }
 
@@ -845,6 +904,16 @@ VOID BtUsbHid_TickPassive(VOID) {
 
         if (!s->ready || s->removing || s->xinputSlot < 0) {
             continue;
+        }
+
+        /* 0. If a 2.4 GHz receiver (e.g. 8BitDo Ultimate 2 dock) went idle/errored and stopped IN polling,
+         * softly re-arm Interrupt IN every 500 ms so lifting it off the dock resumes immediately! */
+        if (s->intInOpen && !s->intInPending && g_uhDpcInit) {
+            DWORD now = GetTickCount();
+            if (now - s->lastIntRetryTick >= 500u) {
+                s->lastIntRetryTick = now;
+                KeInsertQueueDpc(&g_uhOutDpc, NULL, NULL);
+            }
         }
 
         /* 1. Parse latest incoming USB HID report */

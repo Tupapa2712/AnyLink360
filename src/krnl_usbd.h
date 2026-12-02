@@ -314,6 +314,7 @@ NTSTATUS UsbdOpenEndpoint(
 );
 
 VOID     UsbdQueueAsyncTransfer(PVOID DeviceHandle, PVOID Trb);
+VOID     UsbdQueueIsochTransfer(PVOID DeviceHandle, PVOID IsochTrb, DWORD StartFrame);
 VOID     UsbdCancelAsyncTransfer(PVOID Trb);
 VOID     UsbdQueueCloseDefaultEndpoint(PVOID DeviceHandle, PVOID Trb);
 VOID     UsbdQueueCloseEndpoint(PVOID DeviceHandle, PVOID Trb);
