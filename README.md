@@ -98,3 +98,11 @@ Special thanks to the open-source projects and community work that made BT360 po
 ## Disclaimer
 
 **Use at your own risk.** The creator is **not responsible** for bricked consoles, data loss, or any damage to your console or accessories. BT360 was tested only on the creator's own Xbox 360 Slim.
+
+---
+
+## Support the Project
+
+If BT360 is useful to you and you'd like to support future updates, you can buy me a coffee on Ko-fi:
+
+[![Support on Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/tupapa2712)
