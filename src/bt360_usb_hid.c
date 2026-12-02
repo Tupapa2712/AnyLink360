@@ -68,11 +68,13 @@ typedef struct _USB_HID_SLOT {
     BOOL              ds3LedPending;
     BOOL              firstReportLogged;
 
-    /* TRBs */
+    /* TRBs (dedicated close TRB per endpoint — NEVER reuse an active TRB inside its own callback!) */
     USB_CONTROL_TRB   ctrlTrb;
     USB_TRB           intInTrb;
     USB_TRB           intOutTrb;
-    USB_TRB           closeTrb;
+    USB_TRB           intOutCloseTrb;
+    USB_TRB           intInCloseTrb;
+    USB_TRB           ep0CloseTrb;
     BYTE              closeStage; /* 0=out, 1=in, 2=ep0 */
     volatile BOOL     closeInProgress;
 
@@ -160,7 +162,11 @@ static int find_slot_by_out(PUSB_TRB trb) {
 static int find_slot_by_close(PUSB_TRB trb) {
     int i;
     for (i = 0; i < (int)USB_HID_MAX_SLOTS; i++) {
-        if (&g_slots[i].closeTrb == trb) return i;
+        if (&g_slots[i].intOutCloseTrb == trb ||
+            &g_slots[i].intInCloseTrb  == trb ||
+            &g_slots[i].ep0CloseTrb    == trb) {
+            return i;
+        }
     }
     return -1;
 }
@@ -590,37 +596,37 @@ static VOID advance_close_chain(int idx) {
     USB_HID_SLOT* s = &g_slots[idx];
     if (s->closeStage == 0) {
         s->closeStage = 1;
-        if (s->intOutOpen) {
+        if (s->intOutOpen && s->device != NULL) {
             s->intOutOpen = FALSE;
-            s->closeTrb.endpoint      = s->intOutTrb.endpoint;
-            s->closeTrb.savedEndpoint = s->intOutTrb.endpoint;
-            s->closeTrb.callback      = OnCloseComplete;
-            s->closeTrb.flags         = 1;
-            UsbdQueueCloseEndpoint(s->device, &s->closeTrb);
+            memset(&s->intOutCloseTrb, 0, sizeof(s->intOutCloseTrb));
+            s->intOutCloseTrb.endpoint      = s->intOutTrb.endpoint;
+            s->intOutCloseTrb.savedEndpoint = s->intOutTrb.endpoint;
+            s->intOutCloseTrb.callback      = OnCloseComplete;
+            UsbdQueueCloseEndpoint(s->device, &s->intOutCloseTrb);
             return;
         }
     }
     if (s->closeStage == 1) {
         s->closeStage = 2;
-        if (s->intInOpen) {
+        if (s->intInOpen && s->device != NULL) {
             s->intInOpen = FALSE;
-            s->closeTrb.endpoint      = s->intInTrb.endpoint;
-            s->closeTrb.savedEndpoint = s->intInTrb.endpoint;
-            s->closeTrb.callback      = OnCloseComplete;
-            s->closeTrb.flags         = 1;
-            UsbdQueueCloseEndpoint(s->device, &s->closeTrb);
+            memset(&s->intInCloseTrb, 0, sizeof(s->intInCloseTrb));
+            s->intInCloseTrb.endpoint      = s->intInTrb.endpoint;
+            s->intInCloseTrb.savedEndpoint = s->intInTrb.endpoint;
+            s->intInCloseTrb.callback      = OnCloseComplete;
+            UsbdQueueCloseEndpoint(s->device, &s->intInCloseTrb);
             return;
         }
     }
     if (s->closeStage == 2) {
         s->closeStage = 3;
-        if (s->ep0Open) {
+        if (s->ep0Open && s->device != NULL) {
             s->ep0Open = FALSE;
-            s->closeTrb.endpoint      = s->ctrlTrb.trb.endpoint;
-            s->closeTrb.savedEndpoint = s->ctrlTrb.trb.endpoint;
-            s->closeTrb.callback      = OnCloseComplete;
-            s->closeTrb.flags         = 1;
-            UsbdQueueCloseDefaultEndpoint(s->device, &s->closeTrb);
+            memset(&s->ep0CloseTrb, 0, sizeof(s->ep0CloseTrb));
+            s->ep0CloseTrb.endpoint      = s->ctrlTrb.trb.endpoint;
+            s->ep0CloseTrb.savedEndpoint = s->ctrlTrb.trb.endpoint;
+            s->ep0CloseTrb.callback      = OnCloseComplete;
+            UsbdQueueCloseDefaultEndpoint(s->device, &s->ep0CloseTrb);
             return;
         }
     }
@@ -769,6 +775,7 @@ BOOL BtUsbHid_RemoveDevice(PVOID device) {
                  BtHid_PadTypeName(s->padType), (unsigned)s->vid, (unsigned)s->pid);
     s->removing        = TRUE;
     s->ready           = FALSE;
+    s->outQueued       = FALSE;
     s->needDetach      = TRUE;
     s->closeStage      = 0;
     s->closeInProgress = FALSE;
