@@ -112,7 +112,7 @@ typedef struct _BT_DS3_USB_CTX {
 /* Xenon L2 cache-line aligned (128 B) DMA transfer buffers */
 __declspec(align(128)) static uint8_t g_dmaCmdBuf[280];
 __declspec(align(128)) static uint8_t g_dmaIntBuf[64];
-__declspec(align(128)) static uint8_t g_dmaBulkInBuf[64];
+__declspec(align(128)) static uint8_t g_dmaBulkInBuf[512]; /* 512 B for USB 2.0 High-Speed BT 5.x/6.0 dongles */
 __declspec(align(128)) static uint8_t g_dmaBulkOutBuf[BT_MAX_PKT_BYTES];
 __declspec(align(128)) static uint8_t g_dmaDs3Buf[16];
 
@@ -120,6 +120,9 @@ static BT_USB_CTX        g_usb;
 static BT_DS3_USB_CTX    g_ds3;
 static USB_DRIVER_OBJECT g_btDriver;
 static KDPC_K            g_txDpc;
+static volatile BOOL     g_lastMatchIsBt = FALSE;
+static volatile USHORT   g_lastMatchVid  = 0;
+static volatile USHORT   g_lastMatchPid  = 0;
 
 /* Lock-protected static TX queues (separate CMD & ACL so ACL never blocks HCI commands!) */
 static ULONG       g_txLock = 0;
@@ -626,6 +629,9 @@ static BOOL BtMatchDevice(
                              InterfaceDesc->bInterfaceClass,
                              InterfaceDesc->bInterfaceSubClass,
                              InterfaceDesc->bInterfaceProtocol)) {
+        g_lastMatchIsBt = FALSE;
+        g_lastMatchVid  = vid;
+        g_lastMatchPid  = pid;
         return TRUE;
     }
 
@@ -639,6 +645,16 @@ static BOOL BtMatchDevice(
                    InterfaceDesc->bInterfaceProtocol == USB_PROTOCOL_BLUETOOTH);
 
     if (!isCsr && !isBtDevClass && !isBtIfClass) {
+        if (vid != 0x045Eu && (InterfaceDesc == NULL || InterfaceDesc->bInterfaceNumber == 0)) {
+            BtLog_Printf("USB SKIP: VID=%04X PID=%04X Dev=%02X/%02X/%02X If=%02X/%02X/%02X",
+                         (unsigned)vid, (unsigned)pid,
+                         (unsigned)DeviceDesc->bDeviceClass,
+                         (unsigned)DeviceDesc->bDeviceSubClass,
+                         (unsigned)DeviceDesc->bDeviceProtocol,
+                         InterfaceDesc ? (unsigned)InterfaceDesc->bInterfaceClass : 0xFFu,
+                         InterfaceDesc ? (unsigned)InterfaceDesc->bInterfaceSubClass : 0xFFu,
+                         InterfaceDesc ? (unsigned)InterfaceDesc->bInterfaceProtocol : 0xFFu);
+        }
         return FALSE;
     }
     if (InterfaceDesc != NULL && InterfaceDesc->bInterfaceNumber != 0) {
@@ -648,12 +664,17 @@ static BOOL BtMatchDevice(
         return FALSE;
     }
 
-    BtLog_Printf("USB MATCH: Dongle BT VID=%04X PID=%04X Class=%02X/%02X/%02X If=%d",
+    g_lastMatchIsBt = TRUE;
+    g_lastMatchVid  = vid;
+    g_lastMatchPid  = pid;
+    BtLog_Printf("USB MATCH: Dongle BT VID=%04X PID=%04X Dev=%02X/%02X/%02X If=%02X/%02X/%02X",
                  (unsigned)vid, (unsigned)pid,
                  (unsigned)DeviceDesc->bDeviceClass,
                  (unsigned)DeviceDesc->bDeviceSubClass,
                  (unsigned)DeviceDesc->bDeviceProtocol,
-                 InterfaceDesc ? (int)InterfaceDesc->bInterfaceNumber : -1);
+                 InterfaceDesc ? (unsigned)InterfaceDesc->bInterfaceClass : 0xFFu,
+                 InterfaceDesc ? (unsigned)InterfaceDesc->bInterfaceSubClass : 0xFFu,
+                 InterfaceDesc ? (unsigned)InterfaceDesc->bInterfaceProtocol : 0xFFu);
     return TRUE;
 }
 
@@ -665,6 +686,7 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
     NTSTATUS                 st;
     USHORT                   vid = 0;
     USHORT                   pid = 0;
+    BOOL                     isBtDongle = FALSE;
 
     devDesc = UsbdGetDeviceDescriptor(DeviceHandle);
     if (devDesc != NULL) {
@@ -672,11 +694,22 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
         pid = bt_bswap16(devDesc->idProduct);
     }
 
+    epIntIn   = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_INTERRUPT, USB_DIRECTION_IN);
+    epBulkIn  = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_BULK,      USB_DIRECTION_IN);
+    epBulkOut = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_BULK,      USB_DIRECTION_OUT);
+
+    /* Recognize BT dongles matched by CSR VID/PID, DeviceClass E0/01/01, OR Interface 0 E0/01/01 (BT 5.x/6.0)! */
+    if ((vid == BT_CSR_VID && pid == BT_CSR_PID) ||
+        (devDesc != NULL && devDesc->bDeviceClass == USB_CLASS_WIRELESS &&
+         devDesc->bDeviceSubClass == USB_SUBCLASS_RF_CONTROLLER &&
+         devDesc->bDeviceProtocol == USB_PROTOCOL_BLUETOOTH) ||
+        (g_lastMatchIsBt && g_lastMatchVid == vid && g_lastMatchPid == pid &&
+         epIntIn != NULL && epBulkIn != NULL && epBulkOut != NULL)) {
+        isBtDongle = TRUE;
+    }
+
     /* Route wired USB HID controllers (DS3/DS4/DualSense/Switch Pro/Generic) to bt360_usb_hid */
-    if (!(vid == BT_CSR_VID && pid == BT_CSR_PID) &&
-        !(devDesc != NULL && devDesc->bDeviceClass == USB_CLASS_WIRELESS &&
-          devDesc->bDeviceSubClass == USB_SUBCLASS_RF_CONTROLLER &&
-          devDesc->bDeviceProtocol == USB_PROTOCOL_BLUETOOTH)) {
+    if (!isBtDongle) {
         if (BtUsbHid_AddDevice(DeviceHandle, vid, pid, 0)) {
             return;
         }
@@ -699,10 +732,6 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
     g_usb.attached = TRUE;
     g_usb.device   = DeviceHandle;
     g_usb.speed    = UsbdGetDeviceSpeed(DeviceHandle);
-
-    epIntIn   = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_INTERRUPT, USB_DIRECTION_IN);
-    epBulkIn  = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_BULK,      USB_DIRECTION_IN);
-    epBulkOut = UsbdGetEndpointDescriptor(DeviceHandle, 0, USB_ENDPOINT_TYPE_BULK,      USB_DIRECTION_OUT);
 
     if (devDesc != NULL) {
         g_usb.vid       = vid;
@@ -890,26 +919,16 @@ static const hci_transport_t g_xb360Transport = {
     NULL  /* set_sco_config */
 };
 
-/* Re-enumerate Xbox 360 USB bus at boot (from hiddriver360) so plugged-in BT dongle & USB pads work without replug! */
-typedef int  (*FN_USBD_VOID)(void);
-typedef void (*FN_MM_FREE_PHYS)(DWORD type, DWORD address);
-
-static VOID reenumerate_usb_bus_safe(VOID) {
-    HANDLE          hKrnl = NULL;
-    FN_MM_FREE_PHYS pMmFreePhys = NULL;
-    FN_USBD_VOID    pPowerDown  = NULL;
-    FN_USBD_VOID    pDriverEntry = NULL;
-    DWORD*          pUsbPhysPage = NULL;
-    BOOL            isDevkit;
-    WORD            build = (XboxKrnlVersion != NULL) ? XboxKrnlVersion->Build : 0;
+/*
+ * Apply UsbdSecPatch security descriptor bypasses ONLY — NEVER call UsbdPowerDown()/UsbdDriverEntry()!
+ * Resetting USBD via UsbdDriverEntry() wipes already-registered XAM/XNet USB class drivers (such as
+ * the Xbox 360 Slim/E internal Wi-Fi module and Phat USB Wi-Fi adapter), breaking Wi-Fi completely.
+ */
+static VOID apply_usbd_sec_patch_safe(VOID) {
+    BOOL isDevkit;
+    WORD build = (XboxKrnlVersion != NULL) ? XboxKrnlVersion->Build : 0;
 
     if (build != 17559u && build != 17489u) {
-        return;
-    }
-    if (!NT_SUCCESS(XexGetModuleHandle("xboxkrnl.exe", &hKrnl)) || hKrnl == NULL) {
-        return;
-    }
-    if (!NT_SUCCESS(XexGetProcedureAddress(hKrnl, 189u, (PVOID*)&pMmFreePhys)) || pMmFreePhys == NULL) {
         return;
     }
 
@@ -917,38 +936,18 @@ static VOID reenumerate_usb_bus_safe(VOID) {
     if (isDevkit) {
         *(volatile DWORD*)0x80116298u = 0x48000018u;
         *(volatile DWORD*)0x801132A4u = 0x48000018u;
-        *(volatile DWORD*)0x8010E04Cu = 0x60000000u;
-        *(volatile DWORD*)0x8010E05Cu = 0x60000000u;
         BtDetour_FlushRange((void*)0x80116298u, 1u);
         BtDetour_FlushRange((void*)0x801132A4u, 1u);
-        BtDetour_FlushRange((void*)0x8010E04Cu, 1u);
-        BtDetour_FlushRange((void*)0x8010E05Cu, 1u);
-        pPowerDown   = (FN_USBD_VOID)(uintptr_t)0x8010E140u;
-        pDriverEntry = (FN_USBD_VOID)(uintptr_t)0x8010DE48u;
-        pUsbPhysPage = (DWORD*)(uintptr_t)0x8020A9B8u;
     } else if (build == 17559u) {
         *(volatile DWORD*)0x800E05E4u = 0x48000018u;
         *(volatile DWORD*)0x800DD8E0u = 0x48000018u;
-        *(volatile DWORD*)0x800D8F00u = 0x60000000u;
-        *(volatile DWORD*)0x800D8EF0u = 0x60000000u;
         BtDetour_FlushRange((void*)0x800E05E4u, 1u);
         BtDetour_FlushRange((void*)0x800DD8E0u, 1u);
-        BtDetour_FlushRange((void*)0x800D8F00u, 1u);
-        BtDetour_FlushRange((void*)0x800D8EF0u, 1u);
-        pPowerDown   = (FN_USBD_VOID)(uintptr_t)0x800D8FC8u;
-        pDriverEntry = (FN_USBD_VOID)(uintptr_t)0x800D8D08u;
-        pUsbPhysPage = (DWORD*)(uintptr_t)0x801A8098u;
     } else {
         return;
     }
 
-    BtLog_Printf("USBD: Re-enumerando bus USB para detectar dongle/mandos ya conectados...");
-    pPowerDown();
-    if (*pUsbPhysPage != 0) {
-        pMmFreePhys(0u, *pUsbPhysPage);
-    }
-    pDriverEntry();
-    BtLog_Printf("USBD: Re-enumeracion USB completada OK!");
+    BtLog_Printf("USBD: UsbdSecPatch aplicado (sin reiniciar bus USB -> Wi-Fi intacto).");
 }
 
 /* --- Public API --- */
@@ -971,9 +970,8 @@ VOID BtUsb_RegisterDriver(VOID) {
     g_btDriver.MatchDevice     = BtMatchDevice;
     g_btDriver.OptionalNotify  = NULL;
 
-    /* Re-enumerate USB FIRST so UsbdDriverEntry() resets the driver list, then IMMEDIATELY
-     * register our driver before the ~100ms root-hub port debounce completes! */
-    reenumerate_usb_bus_safe();
+    /* Apply UsbdSecPatch without resetting USBD so Xbox 360 Wi-Fi stays 100% functional! */
+    apply_usbd_sec_patch_safe();
     BtLog_Printf("USBD: Registrando driver BT360 (Bluetooth HCI + Mandos USB HID)...");
     UsbdRegisterDriverObject(&g_btDriver);
     BtLog_Printf("USBD: Driver registrado OK!");

@@ -33,6 +33,10 @@ static VOID BtWorkerThread(PVOID Param) {
     }
     BtLog_Printf("Arquitectura: BTstack estatico (Classic HID + BLE HOGP) | Cero CRT en DISPATCH_LEVEL.");
 
+    /* Apply UsbdSecPatch & register USB driver immediately (before bootWait) without resetting USB/Wi-Fi */
+    BtRemap_Init();
+    BtUsb_RegisterDriver();
+
     /* Wait briefly for XAM to finish boot initialization before installing XInput/XAM hooks */
     {
         LARGE_INTEGER_K bootWait;
@@ -40,10 +44,8 @@ static VOID BtWorkerThread(PVOID Param) {
         KeDelayExecutionThread(0, FALSE, &bootWait);
     }
 
-    BtRemap_Init();
     BtXInput_Init();
     BtHost_Init();
-    BtUsb_RegisterDriver();
     BtLog_FlushToDisk();
 
     while (g_workerRunning) {

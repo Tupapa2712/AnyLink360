@@ -61,9 +61,17 @@ Download the two files from the [Releases](https://github.com/Tupapa2712/bt360/r
 - **Xbox 360 Slim with RGH**
   > BT360 is designed for **ABadAvatar**, **RGH**, and **JTAG** consoles, but it has **only** been tested on the creator's own **Xbox 360 Slim RGH**.
 
-### USB Bluetooth Adapters
-- **Tested & Working:** **CSR8510 A10 (Bluetooth 4.0)** USB dongle.
-- **Other Adapters:** Designed to work with standard plug-and-play USB Bluetooth adapters (Bluetooth 2.0 / 4.0 / 5.0 / 5.3) that don't require PC driver downloads.
+### USB Bluetooth Adapters — Compatibility List
+BT360 works with standard plug-and-play USB Bluetooth adapters that don't require PC driver/firmware downloads.
+
+| USB Bluetooth Adapter | Bluetooth Version | Status | Notes |
+| :--- | :--- | :--- | :--- |
+| **CSR8510 A10** | Bluetooth 4.0 | **Working** | Tested and verified (controllers + audio) |
+| **UGREEN Bluetooth 6.0** | Bluetooth 6.0 | **Not Working** | Reported by community — investigating |
+
+*Tip: If you use **ABadAvatar** and your Bluetooth adapter was already plugged in before starting the console, unplug and plug it back in once after BT360 loads. (This keeps Xbox 360 Wi-Fi working at the same time!)*
+
+Tested a different Bluetooth adapter? Open an [Issue](https://github.com/Tupapa2712/bt360/issues) with the adapter name/model (and the `USB MATCH` or `USB SKIP` line from `Hdd1:\bt360.log` if you can) so we can add it to this table!
 
 ### Controllers — Help Us Test More!
 BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
