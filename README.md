@@ -58,8 +58,8 @@ Download the two files from the [Releases](https://github.com/Tupapa2712/bt360/r
 ## Compatibility & Community Testing
 
 ### Console Tested
-- **Xbox 360 Slim with RGH**
-  > BT360 is designed for **ABadAvatar**, **RGH**, and **JTAG** consoles, but it has **only** been tested on the creator's own **Xbox 360 Slim RGH**.
+- **Xbox 360 Slim (Corona) with RGH**
+  > BT360 is designed for **RGH**, **JTAG**, and **ABadAvatar** consoles, but it has **only** been tested on the creator's own **Xbox 360 Slim (Corona) with RGH**.
 
 ### USB Bluetooth Adapters — Compatibility List
 BT360 works with standard plug-and-play USB Bluetooth adapters that don't require PC driver/firmware downloads.

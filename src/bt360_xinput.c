@@ -376,8 +376,9 @@ int BtXInput_AttachSlot(uint8_t* outUserIndex) {
 }
 
 VOID BtXInput_DetachSlot(int slot) {
-    DWORD ctx;
-    KIRQL oldIrql;
+    DWORD   ctx;
+    KIRQL   oldIrql;
+    uint8_t dummyUser = 0xFFu;
 
     if (slot < 0 || slot >= (int)BT360_MAX_VIRTUAL_PADS || !g_pads[slot].active) {
         return;
@@ -385,14 +386,15 @@ VOID BtXInput_DetachSlot(int slot) {
 
     ctx = g_pads[slot].deviceContext;
     if (g_fnUserBindDevice != NULL) {
-        g_fnUserBindDevice(BT_VIRTUAL_UID_BASE + (DWORD)slot, ctx, 0, TRUE, NULL);
+        /* NEVER pass NULL as param 5 (pAssignedUser): XamUserBindDeviceCallback writes to it! */
+        g_fnUserBindDevice(BT_VIRTUAL_UID_BASE + (DWORD)slot, ctx, 0, TRUE, &dummyUser);
     }
 
     oldIrql = KfAcquireSpinLock(&g_padLock);
     memset(&g_pads[slot], 0, sizeof(g_pads[slot]));
     KfReleaseSpinLock(&g_padLock, oldIrql);
 
-    BtLog_Printf("XINPUT: Mando virtual slot=%d desvinculado de XAM.", slot);
+    BtLog_Printf("XINPUT: Mando virtual slot=%d desvinculado de XAM (user=%u).", slot, (unsigned)dummyUser);
 }
 
 VOID BtXInput_SetSlotMeta(int slot, const uint8_t deviceId[6], BOOL isUsb, uint8_t padType, const char* name) {

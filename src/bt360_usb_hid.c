@@ -123,7 +123,7 @@ static VOID OnCtrlComplete(PUSB_TRB Trb, NTSTATUS Status);
 static VOID OnIntInComplete(PUSB_TRB Trb, NTSTATUS Status);
 static VOID OnIntOutComplete(PUSB_TRB Trb, NTSTATUS Status);
 static VOID OnCloseComplete(PUSB_TRB Trb, NTSTATUS Status);
-static VOID maybe_advance_close(int idx);
+static VOID advance_close_chain(int idx);
 
 static int find_slot_by_device(PVOID dev) {
     int i;
@@ -356,11 +356,9 @@ static VOID OnCtrlComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (idx < 0) return;
     s = &g_slots[idx];
     s->ctrlBusy = FALSE;
-    if (s->removing) {
-        maybe_advance_close(idx);
+    if (s->removing || !s->inUse) {
         return;
     }
-    if (!s->inUse) return;
 
     if (s->initStep == UH_STEP_SET_CONFIG) {
         if (!NT_SUCCESS(Status)) {
@@ -517,11 +515,9 @@ static VOID OnIntInComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (idx < 0) return;
     s = &g_slots[idx];
     s->intInPending = FALSE;
-    if (s->removing) {
-        maybe_advance_close(idx);
+    if (s->removing || !s->inUse) {
         return;
     }
-    if (!s->inUse) return;
 
     if (!NT_SUCCESS(Status)) {
         if (Status != STATUS_CANCELLED && (ULONG)Status != 0xC0051011u && s->intInErrCount < 8u) {
@@ -552,11 +548,9 @@ static VOID OnIntOutComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (idx < 0) return;
     s = &g_slots[idx];
     s->intOutBusy = FALSE;
-    if (s->removing) {
-        maybe_advance_close(idx);
+    if (s->removing || !s->inUse) {
         return;
     }
-    if (!s->inUse) return;
 
     /* Advance Switch Pro USB init chain: 0x80 0x02 -> 0x80 0x04 -> subcmd 0x03 0x30 */
     if (s->padType == BT_PAD_SWITCH_PRO && s->switchInitStage < 3u) {
@@ -641,14 +635,6 @@ static VOID advance_close_chain(int idx) {
             UsbdRemoveDeviceComplete(dev);
         }
     }
-}
-
-static VOID maybe_advance_close(int idx) {
-    USB_HID_SLOT* s = &g_slots[idx];
-    if (!s->removing || s->closeInProgress) return;
-    if (s->intInPending || s->intOutBusy || s->ctrlBusy) return;
-    s->closeInProgress = TRUE;
-    advance_close_chain(idx);
 }
 
 static VOID OnCloseComplete(PUSB_TRB Trb, NTSTATUS Status) {
@@ -780,12 +766,13 @@ BOOL BtUsbHid_RemoveDevice(PVOID device) {
     s->closeStage      = 0;
     s->closeInProgress = FALSE;
 
-    if (s->intInPending) UsbdCancelAsyncTransfer(&s->intInTrb);
-    if (s->intOutBusy)   UsbdCancelAsyncTransfer(&s->intOutTrb);
-    if (s->ctrlBusy)     UsbdCancelAsyncTransfer(&s->ctrlTrb.trb);
+    if (s->intInPending) {
+        UsbdCancelAsyncTransfer(&s->intInTrb);
+    }
 
-    /* Only close endpoints once all cancelled async TRBs have completed! */
-    maybe_advance_close(idx);
+    /* Start endpoint close chain immediately (identical to hci_transport_xb360.c, zero deadlock!) */
+    s->closeInProgress = TRUE;
+    advance_close_chain(idx);
     return TRUE;
 }
 
