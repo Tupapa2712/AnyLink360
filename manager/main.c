@@ -67,28 +67,28 @@ typedef struct _BT360_IPC_API {
 
 static BT360_IPC_API g_ipc;
 
-/* Modern Xbox 360 Blades / Xbox Live Arcade Obsidian-Emerald Palette */
-#define COL_BG_TOP      0xFF0E141Cu
-#define COL_BG_BOT      0xFF070A0Fu
-#define COL_CARD        0xFF141D28u
-#define COL_CARD_SOFT   0xFF1B2634u
-#define COL_CARD_SEL    0xFF1A2E22u
-#define COL_BORDER      0xFF2B3B4Eu
-#define COL_BORDER_HI   0xFF9AE62Eu
-#define COL_GREEN       0xFF74C914u
-#define COL_GREEN_HI    0xFF9AE62Eu
-#define COL_GREEN_DARK  0xFF107C10u
-#define COL_CYAN        0xFF38BDF8u
-#define COL_BLUE        0xFF2563EBu
-#define COL_GOLD        0xFFF59E0Bu
-#define COL_RED         0xFFEF4444u
-#define COL_PURPLE      0xFFA78BFAu
+/* Y2K Obsidian Crystal & Neon Saturn Prism Palette */
+#define COL_BG_TOP      0xFF0C0E17u
+#define COL_BG_BOT      0xFF05060Au
+#define COL_CARD        0xFF131624u
+#define COL_CARD_SOFT   0xFF1B1F32u
+#define COL_CARD_SEL    0xFF231838u
+#define COL_BORDER      0xFF2B314Au
+#define COL_BORDER_HI   0xFFF472B6u
+#define COL_GREEN       0xFFD946EFu
+#define COL_GREEN_HI    0xFFF472B6u
+#define COL_GREEN_DARK  0xFF5B21B6u
+#define COL_CYAN        0xFF38E0FFu
+#define COL_BLUE        0xFF6366F1u
+#define COL_GOLD        0xFFFFB347u
+#define COL_RED         0xFFFB7185u
+#define COL_PURPLE      0xFFA855F7u
 #define COL_TEXT        0xFFF8FAFCu
-#define COL_SUBTEXT     0xFF9CA3AFu
-#define COL_DIM         0xFF4B5563u
+#define COL_SUBTEXT     0xFFA5B0C8u
+#define COL_DIM         0xFF586380u
 
-static const DWORD g_playerCols[4] = { COL_GREEN_HI, COL_CYAN, COL_GOLD, COL_PURPLE };
-static const DWORD g_bladeCols[4]  = { COL_GREEN, COL_CYAN, COL_GOLD, COL_GREEN_HI };
+static const DWORD g_playerCols[4] = { COL_CYAN, COL_GREEN_HI, COL_PURPLE, COL_GOLD };
+static const DWORD g_bladeCols[4]  = { COL_GREEN_HI, COL_CYAN, COL_PURPLE, COL_GOLD };
 
 static BT360_LANG g_lang = LANG_EN;
 #define TR(id) (g_str[g_lang][(id)])
@@ -319,11 +319,11 @@ static int detect_pressed_input(const XINPUT_GAMEPAD* cur, const XINPUT_GAMEPAD*
 
 static VOID draw_backdrop(VOID) {
     Ui_FillGradRect(0.0f, 0.0f, UI_VIRTUAL_W, UI_VIRTUAL_H, COL_BG_TOP, COL_BG_BOT);
-    /* Iconic Xbox 360 Blades ambient emerald & silver curved light halos */
-    Ui_DrawIcon(UI_ICON_CIRCLE, -140.0f, -130.0f, 380.0f, 0x1874C914u);
-    Ui_DrawIcon(UI_ICON_CIRCLE, UI_VIRTUAL_W - 240.0f, UI_VIRTUAL_H - 210.0f, 360.0f, 0x1438BDF8u);
-    /* Subtle vertical blade spine seam separating sidebar and content */
-    Ui_FillGradRect(194.0f, 54.0f, 2.0f, UI_VIRTUAL_H - 102.0f, 0x669AE62Eu, 0x112B3B4Eu);
+    /* Y2K Neon Saturn & Crystal Prism ambient halos */
+    Ui_DrawIcon(UI_ICON_CIRCLE, -140.0f, -130.0f, 380.0f, 0x1AD946EFu);
+    Ui_DrawIcon(UI_ICON_CIRCLE, UI_VIRTUAL_W - 240.0f, UI_VIRTUAL_H - 210.0f, 360.0f, 0x1A38E0FFu);
+    /* Subtle vertical prism spine seam separating sidebar and content */
+    Ui_FillGradRect(194.0f, 54.0f, 2.0f, UI_VIRTUAL_H - 102.0f, 0x66F472B6u, 0x2238E0FFu);
 }
 
 static VOID draw_header_and_tabs(VOID) {
@@ -382,10 +382,10 @@ static VOID draw_header_and_tabs(VOID) {
         DWORD bCol = g_bladeCols[i];
 
         if (active) {
-            Ui_DrawCard(bx, by, bw, 76.0f, 14.0f, 0xFF1A2C22u, bCol, TRUE);
-            Ui_DrawRoundRect(bx + 10.0f, by + 16.0f, 42.0f, 42.0f, 12.0f, 0x389AE62Eu);
+            Ui_DrawCard(bx, by, bw, 76.0f, 14.0f, 0xFF211635u, bCol, TRUE);
+            Ui_DrawRoundRect(bx + 10.0f, by + 16.0f, 42.0f, 42.0f, 12.0f, 0x38D946EFu);
         } else {
-            Ui_DrawCard(bx, by, bw, 76.0f, 12.0f, 0xDD121B26u, 0xFF243244u, FALSE);
+            Ui_DrawCard(bx, by, bw, 76.0f, 12.0f, 0xDD111420u, 0xFF262B42u, FALSE);
             Ui_DrawRoundRect(bx + 10.0f, by + 18.0f, 38.0f, 38.0f, 10.0f, 0x2264748Bu);
         }
 
@@ -438,7 +438,7 @@ static VOID draw_footer_hints(const FOOTER_HINT* hints, int count) {
         float tw = Ui_MeasureText(0.80f, g_toastMsg) + 46.0f;
         if (tw < 240.0f) tw = 240.0f;
         if (tw > 700.0f) tw = 700.0f;
-        Ui_DrawCard((UI_VIRTUAL_W - tw) * 0.5f, UI_VIRTUAL_H - 92.0f, tw, 36.0f, 14.0f, 0xF0104E25u, COL_GREEN_HI, TRUE);
+        Ui_DrawCard((UI_VIRTUAL_W - tw) * 0.5f, UI_VIRTUAL_H - 92.0f, tw, 36.0f, 14.0f, 0xF0251442u, COL_CYAN, TRUE);
         Ui_DrawTextCenter(UI_VIRTUAL_W * 0.5f, UI_VIRTUAL_H - 83.0f, 0.80f, COL_TEXT, g_toastMsg);
     }
 }

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/bt360_banner.jpg" alt="BT360 — Bluetooth for Xbox 360" width="820" />
+</p>
+
 # BT360
 
 **BT360** is a free, open-source plugin and companion app for **Xbox 360** (**ABadAvatar**, **RGH**, and **JTAG**).
