@@ -19,12 +19,15 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
   - `LB + RB + D-Pad Down` — Volume Down
   - `LB + RB + D-Pad Left` — Mute / Unmute
 - **4 Languages & 4 Color Themes Built In:** The BT360 app defaults to **English** and **Y2K** colors. Press **`Y`** on the Home screen to switch language (**English / Español / Português / Français**) and **`X`** to switch color theme (**Y2K / Green / Blue / Red**) — both save automatically.
-- **All-in-One Plugin:** You do **not** need extra plugins like `UsbdSecPatch` or `hiddriver360` installed separately — BT360 already includes everything it needs in one plugin and one app.
+- **All-in-One Plugin:** BT360 already includes everything from `UsbdSecPatch` and `hiddriver360` built in — so you can use **Bluetooth controllers, wired USB controllers, and USB dongles/receivers** with just `bt360.xex`.
 - **Button Remapping & Vibration Support:** Customize buttons per controller and enjoy rumble/vibration support on all compatible controllers (controllers without built-in vibration motors simply won't vibrate). You can also test vibration directly from the app.
 
 ---
 
 ## How to Install
+
+> [!IMPORTANT]
+> **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`.
 
 Download the two files from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
 - **`bt360.xex`** — the **BT360 plugin** (runs in the background)
