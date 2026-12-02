@@ -69,9 +69,9 @@ BT360 works with standard plug-and-play USB Bluetooth adapters that don't requir
 | **CSR8510 A10** | Bluetooth 4.0 | **Working** | Tested and verified (controllers + audio) |
 | **UGREEN Bluetooth 6.0** | Bluetooth 6.0 | **Not Working** | Reported by community — investigating |
 
-*Tip: If you use **ABadAvatar** and your Bluetooth adapter was already plugged in before starting the console, unplug and plug it back in once after BT360 loads. (This keeps Xbox 360 Wi-Fi working at the same time!)*
+*Tip: If you use **ABadAvatar** and your Bluetooth adapter was already plugged in before turning on the console, unplug it and plug it back in once after BT360 starts. This keeps your Xbox 360 Wi-Fi working at the same time.*
 
-Tested a different Bluetooth adapter? Open an [Issue](https://github.com/Tupapa2712/bt360/issues) with the adapter name/model (and the `USB MATCH` or `USB SKIP` line from `Hdd1:\bt360.log` if you can) so we can add it to this table!
+Tested a different Bluetooth adapter? Open an [Issue](https://github.com/Tupapa2712/bt360/issues) with the adapter name and model (and attach `Hdd1:\bt360.log` if you can) so we can add it to this table!
 
 ### Controllers — Help Us Test More!
 BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
