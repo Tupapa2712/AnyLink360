@@ -1,0 +1,26 @@
+# Build outputs & binaries
+build/
+manager/build/
+*.obj
+*.pe
+*.xex
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.map
+
+# Local logs, backups & console config snapshots
+bt360.log
+*.log
+*.bak
+*.new
+backups/
+refs/
+
+# IDE / OS
+.vs/
+*.user
+*.suo
+Thumbs.db
+.DS_Store

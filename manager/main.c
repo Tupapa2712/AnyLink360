@@ -1,0 +1,1165 @@
+#include <xtl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "ui_d3d9.h"
+#include "../src/bt360_ipc.h"
+
+/* Kernel dynamic resolver exports (xboxkrnl.lib) */
+typedef long NTSTATUS_M;
+#define NT_OK(s) (((NTSTATUS_M)(s)) >= 0)
+extern NTSTATUS_M XexGetModuleHandle(const char* ModuleName, PHANDLE ModuleHandle);
+extern NTSTATUS_M XexGetProcedureAddress(HANDLE ModuleHandle, ULONG Ordinal, PVOID* Address);
+
+/* Dynamic IPC function pointer table (resolved at runtime from bt360.xex @1..@24) */
+typedef BOOL  (*PFN_GET_STATUS)(BT360_IPC_STATUS*);
+typedef BOOL  (*PFN_START_SCAN)(DWORD);
+typedef BOOL  (*PFN_STOP_SCAN)(VOID);
+typedef BOOL  (*PFN_GET_DEVICES)(BT360_IPC_DEVICE*, DWORD, DWORD*);
+typedef BOOL  (*PFN_CONNECT_DEV)(const BYTE[6], BYTE);
+typedef BOOL  (*PFN_DISCONNECT_DEV)(const BYTE[6]);
+typedef BOOL  (*PFN_FORGET_DEV)(const BYTE[6]);
+typedef DWORD (*PFN_GET_VOLUME)(VOID);
+typedef BOOL  (*PFN_SET_VOLUME)(DWORD);
+typedef BOOL  (*PFN_GET_PORTS)(BT360_IPC_PORT_INFO[4]);
+typedef BOOL  (*PFN_TEST_RUMBLE)(DWORD, BYTE, BYTE, DWORD);
+typedef BOOL  (*PFN_GET_REMAP)(const BYTE[6], BT360_REMAP_PROFILE*);
+typedef BOOL  (*PFN_SET_REMAP)(const BT360_REMAP_PROFILE*);
+typedef BOOL  (*PFN_RESET_REMAP)(const BYTE[6]);
+typedef BOOL  (*PFN_APPLY_PRESET)(const BYTE[6], BYTE, DWORD);
+typedef BOOL  (*PFN_SET_BYPASS)(BOOL);
+typedef BOOL  (*PFN_GET_RAW_STATE)(DWORD, XINPUT_GAMEPAD*, XINPUT_GAMEPAD*);
+typedef BOOL  (*PFN_GET_AUDIO_STATUS)(BT360_IPC_AUDIO_STATUS*);
+typedef BOOL  (*PFN_CONNECT_AUDIO)(const BYTE[6]);
+typedef BOOL  (*PFN_DISCONNECT_AUDIO)(VOID);
+typedef BOOL  (*PFN_SET_MUTE)(BOOL);
+typedef BOOL  (*PFN_SET_CAPTURE)(BOOL);
+typedef BOOL  (*PFN_PLAY_TONE)(VOID);
+
+typedef struct _BT360_IPC_API {
+    BOOL                 loaded;
+    PFN_GET_STATUS       GetStatus;
+    PFN_START_SCAN       StartScan;
+    PFN_STOP_SCAN        StopScan;
+    PFN_GET_DEVICES      GetDiscovered;
+    PFN_GET_DEVICES      GetPaired;
+    PFN_CONNECT_DEV      ConnectDevice;
+    PFN_DISCONNECT_DEV   DisconnectDevice;
+    PFN_FORGET_DEV       ForgetDevice;
+    PFN_GET_VOLUME       GetVolume;
+    PFN_SET_VOLUME       SetVolume;
+    PFN_GET_PORTS        GetActivePorts;
+    PFN_TEST_RUMBLE      TestRumble;
+    PFN_GET_REMAP        GetRemapProfile;
+    PFN_SET_REMAP        SetRemapProfile;
+    PFN_RESET_REMAP      ResetRemapProfile;
+    PFN_APPLY_PRESET     ApplyRemapPreset;
+    PFN_SET_BYPASS       SetRemapBypass;
+    PFN_GET_RAW_STATE    GetRawPortState;
+    PFN_GET_AUDIO_STATUS GetAudioStatus;
+    PFN_CONNECT_AUDIO    ConnectAudio;
+    PFN_DISCONNECT_AUDIO DisconnectAudio;
+    PFN_SET_MUTE         SetMute;
+    PFN_SET_CAPTURE      SetAudioCapture;
+    PFN_PLAY_TONE        PlayTestTone;
+} BT360_IPC_API;
+
+static BT360_IPC_API g_ipc;
+
+/* Modern Xbox 360 Blades / Xbox Live Arcade Obsidian-Emerald Palette */
+#define COL_BG_TOP      0xFF0E141Cu
+#define COL_BG_BOT      0xFF070A0Fu
+#define COL_CARD        0xFF141D28u
+#define COL_CARD_SOFT   0xFF1B2634u
+#define COL_CARD_SEL    0xFF1A2E22u
+#define COL_BORDER      0xFF2B3B4Eu
+#define COL_BORDER_HI   0xFF9AE62Eu
+#define COL_GREEN       0xFF74C914u
+#define COL_GREEN_HI    0xFF9AE62Eu
+#define COL_GREEN_DARK  0xFF107C10u
+#define COL_CYAN        0xFF38BDF8u
+#define COL_BLUE        0xFF2563EBu
+#define COL_GOLD        0xFFF59E0Bu
+#define COL_RED         0xFFEF4444u
+#define COL_PURPLE      0xFFA78BFAu
+#define COL_TEXT        0xFFF8FAFCu
+#define COL_SUBTEXT     0xFF9CA3AFu
+#define COL_DIM         0xFF4B5563u
+
+static const DWORD g_playerCols[4] = { COL_GREEN_HI, COL_CYAN, COL_GOLD, COL_PURPLE };
+static const DWORD g_bladeCols[4]  = { COL_GREEN, COL_CYAN, COL_GOLD, COL_GREEN_HI };
+
+static const char* const g_tabNames[4] = {
+    "Mandos",
+    "Bluetooth",
+    "Mapear",
+    "Audio BT"
+};
+
+static const char* const g_tabSubtitles[4] = {
+    "Puertos 1-4",
+    "Buscar / Red",
+    "Botones y Ejes",
+    "A2DP y Vol"
+};
+
+static const UINT g_tabIcons[4] = {
+    UI_ICON_GAMEPAD,
+    UI_ICON_BLUETOOTH,
+    UI_ICON_SLIDERS,
+    UI_ICON_HEADPHONES
+};
+
+/* 17 logical inputs (0..16, including Guide!) */
+static const char* const g_inputNames[17] = {
+    "D-Pad Arriba", "D-Pad Abajo", "D-Pad Izquierda", "D-Pad Derecha",
+    "START", "BACK", "Stick Izq (LS)", "Stick Der (RS)",
+    "LB", "RB", "Bot\xC3\xB3n A", "Bot\xC3\xB3n B", "Bot\xC3\xB3n X", "Bot\xC3\xB3n Y",
+    "Gatillo LT", "Gatillo RT", "Bot\xC3\xB3n Gu\xC3\xAD""a (Xbox)"
+};
+
+static const WORD g_inputMasks[14] = {
+    XINPUT_GAMEPAD_DPAD_UP,        XINPUT_GAMEPAD_DPAD_DOWN,
+    XINPUT_GAMEPAD_DPAD_LEFT,      XINPUT_GAMEPAD_DPAD_RIGHT,
+    XINPUT_GAMEPAD_START,          XINPUT_GAMEPAD_BACK,
+    XINPUT_GAMEPAD_LEFT_THUMB,     XINPUT_GAMEPAD_RIGHT_THUMB,
+    XINPUT_GAMEPAD_LEFT_SHOULDER,  XINPUT_GAMEPAD_RIGHT_SHOULDER,
+    XINPUT_GAMEPAD_A,              XINPUT_GAMEPAD_B,
+    XINPUT_GAMEPAD_X,              XINPUT_GAMEPAD_Y
+};
+
+static const char* const g_presetNames[3] = {
+    "Est\xC3\xA1ndar (1:1)",
+    "Switch (A\xE2\x86\x94""B, X\xE2\x86\x94""Y)",
+    "Swap (LB\xE2\x86\x94""LT, RB\xE2\x86\x94""RT)"
+};
+
+#define REMAP_TOTAL_ROWS 23 /* 0..16 inputs (incl. Guide) + 17 deadzone + 18..22 stick flags */
+
+/* App state */
+static int                    g_tab          = 0;
+static float                  g_bladeAnim    = 0.0f; /* Smooth blade highlight interpolation */
+static float                  g_slideAnim    = 0.0f; /* Smooth blade content slide-in offset */
+static float                  g_volAnim      = 80.0f;/* Smooth animated volume bar */
+static int                    g_homeSel      = 0;
+static int                    g_btSel        = 0;
+static int                    g_remapPort    = 0;
+static int                    g_remapRow     = 0;
+static int                    g_remapScroll  = 0;
+static int                    g_remapPreset  = 0;
+static BOOL                   g_capturing    = FALSE;
+static DWORD                  g_captureStart = 0;
+static XINPUT_GAMEPAD         g_captureBase;
+static BT360_REMAP_PROFILE    g_editProf;
+static BOOL                   g_editProfLoaded = FALSE;
+static int                    g_audioSel     = 0;
+static DWORD                  g_frameNum     = 0;
+
+static BT360_IPC_STATUS       g_status;
+static BT360_IPC_PORT_INFO    g_ports[4];
+static BT360_IPC_DEVICE       g_btList[BT360_IPC_MAX_DEVICES * 2u];
+static DWORD                  g_btListCount  = 0;
+static BT360_IPC_AUDIO_STATUS g_audioStatus;
+static XINPUT_GAMEPAD         g_liveRaw;
+static XINPUT_GAMEPAD         g_liveMapped;
+static BOOL                   g_liveValid    = FALSE;
+
+static char                   g_toastMsg[128];
+static DWORD                  g_toastUntil   = 0;
+
+static VOID set_toast(const char* msg) {
+    _snprintf_s(g_toastMsg, sizeof(g_toastMsg), _TRUNCATE, "%s", msg ? msg : "");
+    g_toastUntil = GetTickCount() + 2800u;
+}
+
+static const char* target_input_name(uint8_t idx) {
+    if (idx == BT360_IN_NONE) return "Desactivado";
+    if (idx < BT360_REMAP_INPUT_COUNT) return g_inputNames[idx];
+    return "Est\xC3\xA1ndar";
+}
+
+static BOOL resolve_ipc(VOID) {
+    HANDLE hMod = NULL;
+    memset(&g_ipc, 0, sizeof(g_ipc));
+
+    if (!NT_OK(XexGetModuleHandle("bt360.xex", &hMod)) || hMod == NULL) {
+        return FALSE;
+    }
+
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_STATUS,          (PVOID*)&g_ipc.GetStatus);
+    XexGetProcedureAddress(hMod, BT360_ORD_START_SCAN,          (PVOID*)&g_ipc.StartScan);
+    XexGetProcedureAddress(hMod, BT360_ORD_STOP_SCAN,           (PVOID*)&g_ipc.StopScan);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_DISCOVERED,      (PVOID*)&g_ipc.GetDiscovered);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_PAIRED,          (PVOID*)&g_ipc.GetPaired);
+    XexGetProcedureAddress(hMod, BT360_ORD_CONNECT_DEVICE,      (PVOID*)&g_ipc.ConnectDevice);
+    XexGetProcedureAddress(hMod, BT360_ORD_DISCONNECT_DEVICE,   (PVOID*)&g_ipc.DisconnectDevice);
+    XexGetProcedureAddress(hMod, BT360_ORD_FORGET_DEVICE,       (PVOID*)&g_ipc.ForgetDevice);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_VOLUME,          (PVOID*)&g_ipc.GetVolume);
+    XexGetProcedureAddress(hMod, BT360_ORD_SET_VOLUME,          (PVOID*)&g_ipc.SetVolume);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_ACTIVE_PORTS,    (PVOID*)&g_ipc.GetActivePorts);
+    XexGetProcedureAddress(hMod, BT360_ORD_TEST_RUMBLE,         (PVOID*)&g_ipc.TestRumble);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_REMAP_PROFILE,   (PVOID*)&g_ipc.GetRemapProfile);
+    XexGetProcedureAddress(hMod, BT360_ORD_SET_REMAP_PROFILE,   (PVOID*)&g_ipc.SetRemapProfile);
+    XexGetProcedureAddress(hMod, BT360_ORD_RESET_REMAP_PROFILE, (PVOID*)&g_ipc.ResetRemapProfile);
+    XexGetProcedureAddress(hMod, BT360_ORD_APPLY_REMAP_PRESET,  (PVOID*)&g_ipc.ApplyRemapPreset);
+    XexGetProcedureAddress(hMod, BT360_ORD_SET_REMAP_BYPASS,    (PVOID*)&g_ipc.SetRemapBypass);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_RAW_PORT_STATE,  (PVOID*)&g_ipc.GetRawPortState);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_AUDIO_STATUS,    (PVOID*)&g_ipc.GetAudioStatus);
+    XexGetProcedureAddress(hMod, BT360_ORD_CONNECT_AUDIO,       (PVOID*)&g_ipc.ConnectAudio);
+    XexGetProcedureAddress(hMod, BT360_ORD_DISCONNECT_AUDIO,    (PVOID*)&g_ipc.DisconnectAudio);
+    XexGetProcedureAddress(hMod, BT360_ORD_SET_MUTE,            (PVOID*)&g_ipc.SetMute);
+    XexGetProcedureAddress(hMod, BT360_ORD_SET_AUDIO_CAPTURE,   (PVOID*)&g_ipc.SetAudioCapture);
+    XexGetProcedureAddress(hMod, BT360_ORD_PLAY_TEST_TONE,      (PVOID*)&g_ipc.PlayTestTone);
+
+    g_ipc.loaded = (g_ipc.GetStatus != NULL) ? TRUE : FALSE;
+    return g_ipc.loaded;
+}
+
+static VOID reload_edit_profile(VOID) {
+    uint8_t i;
+    memset(&g_editProf, 0, sizeof(g_editProf));
+    for (i = 0; i < BT360_REMAP_INPUT_COUNT; i++) g_editProf.btnMap[i] = i;
+    g_editProfLoaded = FALSE;
+
+    if (g_ipc.loaded && g_ipc.GetRemapProfile != NULL && g_ports[g_remapPort].active) {
+        if (g_ipc.GetRemapProfile(g_ports[g_remapPort].deviceId, &g_editProf)) {
+            g_editProf.isUsb = g_ports[g_remapPort].isUsb;
+            memcpy(g_editProf.deviceId, g_ports[g_remapPort].deviceId, 6u);
+            g_editProfLoaded = TRUE;
+        }
+    }
+}
+
+static VOID poll_ipc_data(VOID) {
+    BT360_IPC_DEVICE disc[BT360_IPC_MAX_DEVICES];
+    BT360_IPC_DEVICE paired[BT360_IPC_MAX_DEVICES];
+    DWORD dCnt = 0, pCnt = 0, i, j;
+
+    if (!g_ipc.loaded) {
+        resolve_ipc();
+        if (!g_ipc.loaded) return;
+    }
+
+    if (g_ipc.GetStatus)      g_ipc.GetStatus(&g_status);
+    if (g_ipc.GetActivePorts) g_ipc.GetActivePorts(g_ports);
+    if (g_ipc.GetAudioStatus) g_ipc.GetAudioStatus(&g_audioStatus);
+
+    g_btListCount = 0;
+    if (g_ipc.GetPaired && g_ipc.GetPaired(paired, BT360_IPC_MAX_DEVICES, &pCnt)) {
+        for (i = 0; i < pCnt && g_btListCount < (BT360_IPC_MAX_DEVICES * 2u); i++) {
+            g_btList[g_btListCount++] = paired[i];
+        }
+    }
+    if (g_ipc.GetDiscovered && g_ipc.GetDiscovered(disc, BT360_IPC_MAX_DEVICES, &dCnt)) {
+        for (i = 0; i < dCnt && g_btListCount < (BT360_IPC_MAX_DEVICES * 2u); i++) {
+            BOOL dup = FALSE;
+            for (j = 0; j < g_btListCount; j++) {
+                if (memcmp(g_btList[j].bdAddr, disc[i].bdAddr, 6u) == 0) {
+                    if (disc[i].rssi != 0) g_btList[j].rssi = disc[i].rssi;
+                    if (disc[i].deviceClass == BT360_DEV_CLASS_AUDIO) {
+                        g_btList[j].deviceClass = BT360_DEV_CLASS_AUDIO;
+                    }
+                    if (g_btList[j].name[0] == '\0' && disc[i].name[0] != '\0') {
+                        memcpy(g_btList[j].name, disc[i].name, BT360_IPC_NAME_LEN);
+                    }
+                    dup = TRUE;
+                    break;
+                }
+            }
+            if (!dup) {
+                g_btList[g_btListCount++] = disc[i];
+            }
+        }
+    }
+
+    if (g_btSel >= (int)g_btListCount && g_btListCount > 0) {
+        g_btSel = (int)g_btListCount - 1;
+    }
+    if (g_btSel < 0) g_btSel = 0;
+
+    if (g_tab == 2 && !g_editProfLoaded && g_ports[g_remapPort].active) {
+        reload_edit_profile();
+    }
+}
+
+static const char* audio_state_str(uint8_t st) {
+    switch (st) {
+        case BT360_AUDIO_STATE_CONNECTING: return "Conectando...";
+        case BT360_AUDIO_STATE_CONNECTED:  return "Conectado";
+        case BT360_AUDIO_STATE_STREAMING:  return "Transmitiendo SBC";
+        default:                           return "Sin conexi\xC3\xB3n";
+    }
+}
+
+/* Detect newly pressed physical input (0..16, including Guide!) */
+static int detect_pressed_input(const XINPUT_GAMEPAD* cur, const XINPUT_GAMEPAD* base) {
+    int i;
+    WORD newlyPressed = (WORD)(cur->wButtons & (~base->wButtons));
+    if ((newlyPressed & BT360_XINPUT_GUIDE_BIT) != 0u) return BT360_IN_GUIDE;
+    for (i = 0; i < 14; i++) {
+        if ((newlyPressed & g_inputMasks[i]) != 0u) return i;
+    }
+    if (cur->bLeftTrigger >= 140u && base->bLeftTrigger < 100u)  return BT360_IN_LT;
+    if (cur->bRightTrigger >= 140u && base->bRightTrigger < 100u) return BT360_IN_RT;
+    return -1;
+}
+
+/* --- Modern Xbox 360 Blades / XBLA Backdrop, Top Bar, Vertical Blades & Footer --- */
+#define BLADE_CONTENT_X  206.0f
+#define BLADE_CONTENT_W  738.0f
+
+static VOID draw_backdrop(VOID) {
+    Ui_FillGradRect(0.0f, 0.0f, UI_VIRTUAL_W, UI_VIRTUAL_H, COL_BG_TOP, COL_BG_BOT);
+    /* Iconic Xbox 360 Blades ambient emerald & silver curved light halos */
+    Ui_DrawIcon(UI_ICON_CIRCLE, -140.0f, -130.0f, 380.0f, 0x1874C914u);
+    Ui_DrawIcon(UI_ICON_CIRCLE, UI_VIRTUAL_W - 240.0f, UI_VIRTUAL_H - 210.0f, 360.0f, 0x1438BDF8u);
+    /* Subtle vertical blade spine seam separating sidebar and content */
+    Ui_FillGradRect(194.0f, 54.0f, 2.0f, UI_VIRTUAL_H - 102.0f, 0x669AE62Eu, 0x112B3B4Eu);
+}
+
+static VOID draw_header_and_tabs(VOID) {
+    int i;
+    DWORD activeBladeCol = g_bladeCols[g_tab & 3];
+
+    /* Top Xbox Live Arcade status bar (Dongle, MAC, Active Devices) */
+    Ui_FillGradRect(0.0f, 0.0f, UI_VIRTUAL_W, 54.0f, 0xF017212Eu, 0xE60D131Cu);
+    Ui_FillRect(0.0f, 53.0f, UI_VIRTUAL_W, 2.0f, COL_GREEN);
+
+    /* Xbox 360 glowing orb emblem + app title */
+    Ui_DrawIcon(UI_ICON_CIRCLE, 14.0f, 8.0f, 38.0f, COL_GREEN_DARK);
+    Ui_DrawIcon(UI_ICON_RING,   14.0f, 8.0f, 38.0f, COL_GREEN_HI);
+    Ui_DrawIcon(UI_ICON_BLUETOOTH, 21.0f, 15.0f, 24.0f, COL_TEXT);
+
+    Ui_DrawText(60.0f, 9.0f, 0.96f, COL_TEXT, "BT360 Manager");
+    Ui_DrawTextF(60.0f, 32.0f, 0.62f, g_ipc.loaded ? COL_GREEN_HI : COL_RED,
+                 "%s  \xE2\x80\xA2  %s",
+                 g_ipc.loaded ? "BLADES XBLA" : "PLUGIN INACTIVO",
+                 Ui_IsWidescreen() ? "16:9 HD" : "4:3 SD");
+
+    /* Top status pills: Dongle + MAC + Connected Pads + Audio */
+    Ui_DrawRoundRect(254.0f, 12.0f, 268.0f, 30.0f, 10.0f, 0xAA0C121Au);
+    Ui_DrawIcon(UI_ICON_CIRCLE, 264.0f, 21.0f, 12.0f, g_status.dongleReady ? COL_GREEN_HI : COL_RED);
+    Ui_DrawTextF(282.0f, 18.0f, 0.68f, COL_TEXT,
+                 "%s  %02X:%02X:%02X:%02X:%02X:%02X",
+                 g_status.dongleReady ? "BT OK" : "SIN BT",
+                 g_status.localBdAddr[0], g_status.localBdAddr[1], g_status.localBdAddr[2],
+                 g_status.localBdAddr[3], g_status.localBdAddr[4], g_status.localBdAddr[5]);
+
+    Ui_DrawRoundRect(532.0f, 12.0f, 162.0f, 30.0f, 10.0f, 0xAA0C121Au);
+    Ui_DrawIcon(UI_ICON_GAMEPAD, 542.0f, 17.0f, 20.0f, COL_GREEN_HI);
+    Ui_DrawTextF(568.0f, 18.0f, 0.68f, COL_TEXT, "Mandos: %u/4", (unsigned)g_status.connectedPads);
+
+    Ui_DrawRoundRect(704.0f, 12.0f, 240.0f, 30.0f, 10.0f, 0xAA0C121Au);
+    Ui_DrawIcon(UI_ICON_HEADPHONES, 714.0f, 17.0f, 20.0f,
+                (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT);
+    Ui_DrawTextF(740.0f, 18.0f, 0.68f,
+                 (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT,
+                 "%.18s",
+                 (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING && g_audioStatus.deviceName[0])
+                     ? g_audioStatus.deviceName : "Audio inactivo");
+
+    /* Left Vertical Xbox 360 Blades Navigation Stack */
+    {
+        float indicatorY = 72.0f + g_bladeAnim * 88.0f;
+        Ui_DrawRoundRect(10.0f, indicatorY + 6.0f, 6.0f, 64.0f, 3.0f, activeBladeCol);
+    }
+
+    for (i = 0; i < 4; i++) {
+        float by = 72.0f + (float)i * 88.0f;
+        BOOL  active = (i == g_tab);
+        float bw = active ? 174.0f : 162.0f;
+        float bx = active ? 18.0f : 14.0f;
+        DWORD bCol = g_bladeCols[i];
+
+        if (active) {
+            Ui_DrawCard(bx, by, bw, 76.0f, 14.0f, 0xFF1A2C22u, bCol, TRUE);
+            Ui_DrawRoundRect(bx + 10.0f, by + 16.0f, 42.0f, 42.0f, 12.0f, 0x389AE62Eu);
+        } else {
+            Ui_DrawCard(bx, by, bw, 76.0f, 12.0f, 0xDD121B26u, 0xFF243244u, FALSE);
+            Ui_DrawRoundRect(bx + 10.0f, by + 18.0f, 38.0f, 38.0f, 10.0f, 0x2264748Bu);
+        }
+
+        Ui_DrawIcon(g_tabIcons[i], bx + (active ? 19.0f : 18.0f), by + (active ? 25.0f : 26.0f),
+                    active ? 24.0f : 22.0f, active ? bCol : COL_SUBTEXT);
+        Ui_DrawText(bx + 58.0f, by + 18.0f, active ? 0.86f : 0.80f,
+                    active ? COL_TEXT : COL_SUBTEXT, g_tabNames[i]);
+        Ui_DrawText(bx + 58.0f, by + 44.0f, 0.62f,
+                    active ? bCol : COL_DIM, g_tabSubtitles[i]);
+    }
+
+    /* Compact LB/RB Blade switcher hint under the sidebar */
+    Ui_DrawRoundRect(16.0f, 434.0f, 166.0f, 44.0f, 10.0f, 0x88121B26u);
+    Ui_DrawTextCenter(99.0f, 442.0f, 0.64f, COL_GREEN_HI, "LB / RB");
+    Ui_DrawTextCenter(99.0f, 459.0f, 0.60f, COL_SUBTEXT, "Cambiar Blade");
+}
+
+typedef struct _FOOTER_HINT {
+    const char* btn;
+    DWORD       col;
+    const char* text;
+} FOOTER_HINT;
+
+static VOID draw_footer_hints(const FOOTER_HINT* hints, int count) {
+    int i;
+    float x = 18.0f;
+    float fy = UI_VIRTUAL_H - 38.0f;
+
+    Ui_FillGradRect(0.0f, UI_VIRTUAL_H - 46.0f, UI_VIRTUAL_W, 46.0f, 0xCC0D1826u, 0xEE08101Au);
+    Ui_FillRect(0.0f, UI_VIRTUAL_H - 46.0f, UI_VIRTUAL_W, 1.0f, 0x4438BDF8u);
+
+    for (i = 0; i < count; i++) {
+        if (strlen(hints[i].btn) == 1u) {
+            Ui_DrawXboxBtn(x, fy, 22.0f, hints[i].btn, hints[i].col);
+            x += 28.0f;
+        } else {
+            float bw = Ui_MeasureText(0.66f, hints[i].btn) + 14.0f;
+            Ui_DrawRoundRect(x, fy + 1.0f, bw, 20.0f, 7.0f, hints[i].col);
+            Ui_DrawTextCenter(x + bw * 0.5f, fy + 3.0f, 0.66f, COL_TEXT, hints[i].btn);
+            x += bw + 6.0f;
+        }
+        Ui_DrawText(x, fy + 2.0f, 0.72f, COL_SUBTEXT, hints[i].text);
+        x += Ui_MeasureText(0.72f, hints[i].text) + 18.0f;
+    }
+
+    Ui_DrawText(UI_VIRTUAL_W - 190.0f, fy + 2.0f, 0.68f, COL_DIM, "LB/RB Pesta\xC3\xB1""a  \xE2\x80\xA2  BK+ST Salir");
+
+    /* Floating soft pill toast notification */
+    if (g_toastMsg[0] != '\0' && (int32_t)(g_toastUntil - GetTickCount()) > 0) {
+        float tw = Ui_MeasureText(0.80f, g_toastMsg) + 46.0f;
+        if (tw < 240.0f) tw = 240.0f;
+        if (tw > 700.0f) tw = 700.0f;
+        Ui_DrawCard((UI_VIRTUAL_W - tw) * 0.5f, UI_VIRTUAL_H - 92.0f, tw, 36.0f, 14.0f, 0xF0104E25u, COL_GREEN_HI, TRUE);
+        Ui_DrawTextCenter(UI_VIRTUAL_W * 0.5f, UI_VIRTUAL_H - 83.0f, 0.80f, COL_TEXT, g_toastMsg);
+    }
+}
+
+static VOID draw_rssi_bars(float x, float y, int8_t rssi) {
+    int bars = 1;
+    int b;
+    if (rssi == 0) bars = 3;
+    else if (rssi >= -55) bars = 4;
+    else if (rssi >= -70) bars = 3;
+    else if (rssi >= -82) bars = 2;
+    else bars = 1;
+
+    for (b = 0; b < 4; b++) {
+        float bh = 6.0f + (float)b * 4.0f;
+        DWORD c = (b < bars) ? COL_GREEN_HI : 0x4464748Bu;
+        Ui_DrawRoundRect(x + (float)b * 7.0f, y + (18.0f - bh), 4.5f, bh, 2.0f, c);
+    }
+}
+
+/* --- Blade 0: Inicio / Mandos --- */
+static VOID draw_tab_home(VOID) {
+    int i;
+    float cx = BLADE_CONTENT_X + g_slideAnim;
+    float halfW = (BLADE_CONTENT_W - 14.0f) * 0.5f;
+    static const FOOTER_HINT hints[] = {
+        { "A", COL_GREEN, "Probar vibraci\xC3\xB3n" },
+        { "LB/RB", 0xFF2B3B4Eu, "Cambiar Blade" }
+    };
+
+    /* Left summary card: Bluetooth Dongle */
+    Ui_DrawCard(cx, 72.0f, halfW, 98.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
+    Ui_DrawRoundRect(cx + 14.0f, 88.0f, 46.0f, 46.0f, 12.0f, g_status.dongleReady ? 0x3374C914u : 0x33EF4444u);
+    Ui_DrawIcon(UI_ICON_BLUETOOTH, cx + 22.0f, 96.0f, 30.0f, g_status.dongleReady ? COL_CYAN : COL_RED);
+
+    Ui_DrawText(cx + 72.0f, 84.0f, 0.84f, COL_TEXT, "Adaptador Bluetooth");
+    Ui_DrawRoundRect(cx + 72.0f, 110.0f, 102.0f, 20.0f, 8.0f, g_status.dongleReady ? 0x4474C914u : 0x44EF4444u);
+    Ui_DrawTextCenter(cx + 123.0f, 111.0f, 0.64f, g_status.dongleReady ? COL_GREEN_HI : COL_RED,
+                      g_status.dongleReady ? "CONECTADO" : "DESCONECTADO");
+    Ui_DrawTextF(cx + 184.0f, 111.0f, 0.64f, COL_SUBTEXT, "%04X:%04X",
+                 (unsigned)g_status.dongleVid, (unsigned)g_status.donglePid);
+    Ui_DrawTextF(cx + 72.0f, 138.0f, 0.68f, COL_SUBTEXT, "Emparejados: %u  \xE2\x80\xA2  Auto-reconexi\xC3\xB3n ON",
+                 (unsigned)g_status.pairedCount);
+
+    /* Right summary card: Bluetooth Audio */
+    Ui_DrawCard(cx + halfW + 14.0f, 72.0f, halfW, 98.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
+    Ui_DrawRoundRect(cx + halfW + 28.0f, 88.0f, 46.0f, 46.0f, 12.0f,
+                     (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? 0x33F59E0Bu : 0x2264748Bu);
+    Ui_DrawIcon(UI_ICON_HEADPHONES, cx + halfW + 36.0f, 96.0f, 30.0f,
+                (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT);
+
+    Ui_DrawText(cx + halfW + 86.0f, 84.0f, 0.84f, COL_TEXT, "Audio Inal\xC3\xA1mbrico A2DP");
+    Ui_DrawTextF(cx + halfW + 86.0f, 110.0f, 0.72f,
+                 (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT,
+                 "%.22s",
+                 g_audioStatus.deviceName[0] ? g_audioStatus.deviceName : audio_state_str(g_audioStatus.state));
+    Ui_DrawTextF(cx + halfW + 86.0f, 138.0f, 0.68f, COL_SUBTEXT, "Volumen: %u%%  \xE2\x80\xA2  %s",
+                 (unsigned)g_audioStatus.volume,
+                 g_audioStatus.muted ? "Silenciado" : "Sonido activo");
+
+    /* Section title */
+    Ui_DrawText(cx + 4.0f, 184.0f, 0.84f, COL_GREEN_HI, "Puertos de Mandos Activos (XInput 1 - 4)");
+
+    /* 4 rounded player port cards in a clean 2x2 grid */
+    for (i = 0; i < 4; i++) {
+        int col = i & 1;
+        int row = i >> 1;
+        float px = cx + (float)col * (halfW + 14.0f);
+        float py = 216.0f + (float)row * 132.0f;
+        BOOL sel = (i == g_homeSel);
+        BOOL act = (g_ports[i].active != 0u);
+
+        Ui_DrawCard(px, py, halfW, 118.0f, 14.0f,
+                    sel ? COL_CARD_SEL : COL_CARD,
+                    sel ? g_playerCols[i] : COL_BORDER,
+                    sel);
+
+        /* Player Ring-of-Light accent strip */
+        Ui_DrawRoundRect(px + 10.0f, py + 16.0f, 5.0f, 86.0f, 3.0f, act ? g_playerCols[i] : COL_DIM);
+
+        /* Icon circle */
+        Ui_DrawRoundRect(px + 24.0f, py + 32.0f, 48.0f, 48.0f, 14.0f, act ? 0x2A74C914u : 0x1864748Bu);
+        Ui_DrawIcon(act && g_ports[i].isUsb ? UI_ICON_USB : UI_ICON_GAMEPAD,
+                    px + 32.0f, py + 40.0f, 32.0f,
+                    act ? g_playerCols[i] : COL_DIM);
+
+        Ui_DrawTextF(px + 84.0f, py + 18.0f, 0.86f, act ? COL_TEXT : COL_SUBTEXT, "Jugador %d", i + 1);
+
+        if (act) {
+            Ui_DrawRoundRect(px + 182.0f, py + 18.0f, 76.0f, 20.0f, 8.0f, g_ports[i].isUsb ? 0x4438BDF8u : 0x4474C914u);
+            Ui_DrawTextCenter(px + 220.0f, py + 19.0f, 0.62f, g_ports[i].isUsb ? COL_CYAN : COL_GREEN_HI,
+                              g_ports[i].isUsb ? "USB" : "BT");
+
+            if (g_ports[i].hasCustomRemap) {
+                Ui_DrawRoundRect(px + 264.0f, py + 18.0f, 64.0f, 20.0f, 8.0f, 0x44F59E0Bu);
+                Ui_DrawTextCenter(px + 296.0f, py + 19.0f, 0.60f, COL_GOLD, "REMAP");
+            }
+
+            Ui_DrawTextF(px + 84.0f, py + 48.0f, 0.76f, COL_TEXT, "%.22s",
+                         g_ports[i].name[0] ? g_ports[i].name : "Mando Compatible");
+            Ui_DrawTextF(px + 84.0f, py + 76.0f, 0.64f, COL_SUBTEXT, "ID: %02X:%02X:%02X:%02X:%02X:%02X",
+                         g_ports[i].deviceId[0], g_ports[i].deviceId[1], g_ports[i].deviceId[2],
+                         g_ports[i].deviceId[3], g_ports[i].deviceId[4], g_ports[i].deviceId[5]);
+        } else {
+            Ui_DrawText(px + 84.0f, py + 52.0f, 0.74f, COL_DIM, "Puerto disponible");
+            Ui_DrawText(px + 84.0f, py + 76.0f, 0.62f, COL_DIM, "(o mando Xbox 360 nativo)");
+        }
+
+        if (sel) {
+            Ui_DrawIcon(UI_ICON_RUMBLE, px + halfW - 38.0f, py + 44.0f, 24.0f, g_playerCols[i]);
+        }
+    }
+
+    draw_footer_hints(hints, 2);
+}
+
+/* --- Blade 1: Bluetooth (Mandos y Audio) --- */
+static VOID draw_tab_bluetooth(VOID) {
+    int i;
+    int maxVis = 6;
+    int startIdx = 0;
+    float cx = BLADE_CONTENT_X + g_slideAnim;
+    float cw = BLADE_CONTENT_W;
+    static const FOOTER_HINT hints[] = {
+        { "X", COL_BLUE,  "Escanear" },
+        { "A", COL_GREEN, "Conectar" },
+        { "START", 0xFFD97706u, "Forzar Audio" },
+        { "Y", COL_GOLD,  "Desconectar" },
+        { "B", COL_RED,   "Olvidar" }
+    };
+
+    /* Scan banner card */
+    Ui_DrawCard(cx, 72.0f, cw, 52.0f, 14.0f,
+                g_status.scanning ? 0xFF152E1Eu : COL_CARD,
+                g_status.scanning ? COL_GREEN_HI : COL_BORDER,
+                g_status.scanning ? TRUE : FALSE);
+
+    if (g_status.scanning) {
+        float pulse = (float)((g_frameNum % 40u) < 20u ? (g_frameNum % 20u) : (20u - (g_frameNum % 20u))) / 20.0f;
+        DWORD pCol = ((DWORD)(0x60u + (DWORD)(pulse * 160.0f)) << 24) | (COL_GREEN_HI & 0x00FFFFFFu);
+        Ui_DrawIcon(UI_ICON_RING, cx + 12.0f, 82.0f, 32.0f, pCol);
+        Ui_DrawIcon(UI_ICON_SEARCH, cx + 18.0f, 88.0f, 20.0f, COL_GREEN_HI);
+        Ui_DrawTextF(cx + 54.0f, 87.0f, 0.80f, COL_GREEN_HI,
+                     "Buscando mandos y audio BT (GIAC + LIAC + BLE)...  %u s",
+                     (unsigned)g_status.scanRemainingSec);
+    } else {
+        Ui_DrawIcon(UI_ICON_SEARCH, cx + 16.0f, 86.0f, 24.0f, COL_CYAN);
+        Ui_DrawText(cx + 50.0f, 87.0f, 0.78f, COL_TEXT,
+                    "Pon tu mando o audio en modo emparejamiento y pulsa X");
+    }
+
+    if (g_btListCount == 0u) {
+        Ui_DrawCard(cx, 136.0f, cw, 342.0f, 16.0f, COL_CARD, COL_BORDER, FALSE);
+        Ui_DrawIcon(UI_ICON_BLUETOOTH, cx + cw * 0.5f - 32.0f, 224.0f, 64.0f, 0x5574C914u);
+        Ui_DrawTextCenter(cx + cw * 0.5f, 304.0f, 0.86f, COL_SUBTEXT, "No hay dispositivos detectados todav\xC3\xAD""a");
+        Ui_DrawTextCenter(cx + cw * 0.5f, 334.0f, 0.72f, COL_DIM, "Pulsa X para iniciar un escaneo completo (mandos y audio)");
+    } else {
+        if (g_btSel >= maxVis) startIdx = g_btSel - maxVis + 1;
+        for (i = 0; i < maxVis && (startIdx + i) < (int)g_btListCount; i++) {
+            int idx = startIdx + i;
+            const BT360_IPC_DEVICE* d = &g_btList[idx];
+            float ry = 136.0f + (float)i * 57.0f;
+            BOOL sel = (idx == g_btSel);
+            BOOL isAudio = (d->deviceClass == BT360_DEV_CLASS_AUDIO);
+            DWORD accent = isAudio ? COL_GOLD : COL_CYAN;
+
+            Ui_DrawCard(cx, ry, cw, 49.0f, 12.0f,
+                        sel ? COL_CARD_SEL : COL_CARD,
+                        sel ? accent : COL_BORDER,
+                        sel);
+
+            Ui_DrawRoundRect(cx + 12.0f, ry + 9.0f, 32.0f, 32.0f, 10.0f, isAudio ? 0x33F59E0Bu : 0x3338BDF8u);
+            Ui_DrawIcon(isAudio ? UI_ICON_HEADPHONES : UI_ICON_GAMEPAD, cx + 17.0f, ry + 14.0f, 22.0f, accent);
+
+            Ui_DrawRoundRect(cx + 52.0f, ry + 14.0f, 64.0f, 21.0f, 8.0f, isAudio ? 0x33F59E0Bu : 0x3338BDF8u);
+            Ui_DrawTextCenter(cx + 84.0f, ry + 15.0f, 0.62f, accent, isAudio ? "AUDIO" : "MANDO");
+
+            Ui_DrawTextF(cx + 126.0f, ry + 14.0f, 0.78f, COL_TEXT, "%.22s",
+                         d->name[0] ? d->name : "Resolviendo nombre...");
+            Ui_DrawTextF(cx + 392.0f, ry + 16.0f, 0.66f, COL_SUBTEXT, "%02X:%02X:%02X:%02X:%02X:%02X",
+                         d->bdAddr[0], d->bdAddr[1], d->bdAddr[2],
+                         d->bdAddr[3], d->bdAddr[4], d->bdAddr[5]);
+
+            draw_rssi_bars(cx + 556.0f, ry + 15.0f, d->rssi);
+
+            if (d->isConnected) {
+                Ui_DrawRoundRect(cx + 596.0f, ry + 13.0f, 128.0f, 23.0f, 9.0f, 0x4474C914u);
+                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_GREEN_HI, "CONECTADO");
+            } else if (d->isPaired) {
+                Ui_DrawRoundRect(cx + 596.0f, ry + 13.0f, 128.0f, 23.0f, 9.0f, 0x33F59E0Bu);
+                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_GOLD, "EMPAREJADO");
+            } else {
+                Ui_DrawTextCenter(cx + 660.0f, ry + 15.0f, 0.64f, COL_DIM, isAudio ? "Audio A2DP" : "Disponible");
+            }
+        }
+    }
+
+    draw_footer_hints(hints, 5);
+}
+
+/* --- Tab 2: Mapear Controles (with Guide button + live visual Xbox controller tester!) --- */
+static VOID draw_stick_visual(float cx, float cy, float radius, SHORT sx, SHORT sy, BOOL pressed, const char* label) {
+    float nx = (float)sx / 32768.0f;
+    float ny = -(float)sy / 32768.0f;
+    float dx = cx + nx * (radius - 9.0f);
+    float dy = cy + ny * (radius - 9.0f);
+
+    Ui_DrawIcon(UI_ICON_CIRCLE, cx - radius, cy - radius, radius * 2.0f, 0xFF0A121Eu);
+    Ui_DrawIcon(UI_ICON_RING,   cx - radius, cy - radius, radius * 2.0f, pressed ? COL_GREEN_HI : COL_BORDER);
+    Ui_DrawIcon(UI_ICON_CIRCLE, dx - 8.0f,   dy - 8.0f,   16.0f,         pressed ? COL_GOLD : COL_GREEN_HI);
+    Ui_DrawTextCenter(cx, cy + radius + 5.0f, 0.66f, COL_SUBTEXT, label);
+}
+
+static VOID draw_tab_remap(VOID) {
+    int i;
+    int visRows = 10;
+    const float cx     = BLADE_CONTENT_X + g_slideAnim;
+    const float leftX  = cx;
+    const float leftW  = 410.0f;
+    const float rightX = cx + leftW + 12.0f;
+    const float rightW = BLADE_CONTENT_W - leftW - 12.0f;
+    static const FOOTER_HINT hints[] = {
+        { "A", COL_GREEN, "Capturar" },
+        { "L/R", 0xFF2B3B4Eu, "Cambiar" },
+        { "X", COL_BLUE,  "Preset" },
+        { "START", COL_GREEN_DARK, "Guardar" },
+        { "Y", COL_GOLD,  "Reset" }
+    };
+
+    /* Port selector pills */
+    Ui_DrawCard(cx, 72.0f, BLADE_CONTENT_W, 42.0f, 12.0f, COL_CARD, COL_BORDER, FALSE);
+    Ui_DrawText(cx + 12.0f, 83.0f, 0.72f, COL_SUBTEXT, "Puerto [LT/RT]:");
+    for (i = 0; i < 4; i++) {
+        float px = cx + 138.0f + (float)i * 58.0f;
+        BOOL sel = (i == g_remapPort);
+        Ui_DrawRoundRect(px, 80.0f, 50.0f, 24.0f, 9.0f,
+                         sel ? g_playerCols[i] : (g_ports[i].active ? 0x4438BDF8u : 0x2264748Bu));
+        Ui_DrawTextCenter(px + 25.0f, 83.0f, 0.68f, sel ? 0xFF07111Au : COL_TEXT,
+                          i == 0 ? "J1" : (i == 1 ? "J2" : (i == 2 ? "J3" : "J4")));
+    }
+    Ui_DrawTextF(cx + 382.0f, 83.0f, 0.72f, g_ports[g_remapPort].active ? COL_GREEN_HI : COL_DIM,
+                 "%.26s",
+                 g_ports[g_remapPort].active
+                     ? (g_ports[g_remapPort].name[0] ? g_ports[g_remapPort].name : "Mando conectado")
+                     : "Sin mando en puerto");
+
+    /* Left panel: 17 buttons (incl. Guide) + Deadzone + Swap/Invert sticks */
+    Ui_DrawCard(leftX, 124.0f, leftW, 354.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
+    for (i = 0; i < visRows; i++) {
+        int row = g_remapScroll + i;
+        float ry = 134.0f + (float)i * 33.0f;
+        BOOL sel = (row == g_remapRow);
+        if (row >= REMAP_TOTAL_ROWS) break;
+
+        if (sel) {
+            Ui_DrawRoundRect(leftX + 10.0f, ry, leftW - 20.0f, 29.0f, 9.0f, COL_CARD_SEL);
+            Ui_DrawRoundRect(leftX + 10.0f, ry + 5.0f, 4.0f, 19.0f, 2.0f, COL_GREEN_HI);
+        }
+
+        if (row < (int)BT360_REMAP_INPUT_COUNT) {
+            uint8_t dst = g_editProf.btnMap[row];
+            BOOL isGuideRow = (row == (int)BT360_IN_GUIDE);
+            BOOL modified = (dst != (uint8_t)row);
+            Ui_DrawTextF(leftX + 20.0f, ry + 6.0f, 0.70f,
+                         isGuideRow ? COL_GREEN_HI : (sel ? COL_TEXT : COL_SUBTEXT),
+                         "%s", g_inputNames[row]);
+            Ui_DrawText(leftX + 190.0f, ry + 6.0f, 0.70f, COL_DIM, "\xE2\x86\x94");
+            Ui_DrawRoundRect(leftX + 212.0f, ry + 3.0f, 184.0f, 23.0f, 8.0f,
+                             (dst == BT360_IN_NONE) ? 0x33EF4444u : (modified ? 0x33F59E0Bu : 0x2238BDF8u));
+            Ui_DrawTextCenter(leftX + 304.0f, ry + 6.0f, 0.68f,
+                              (dst == BT360_IN_NONE) ? COL_RED : (modified ? COL_GOLD : COL_TEXT),
+                              target_input_name(dst));
+        } else if (row == 17) {
+            Ui_DrawText(leftX + 20.0f, ry + 6.0f, 0.70f, sel ? COL_GOLD : COL_TEXT, "Zona muerta (Deadzone)");
+            Ui_DrawTextF(leftX + 266.0f, ry + 6.0f, 0.72f, COL_GOLD, "<  %u%%  >", (unsigned)g_editProf.deadzonePct);
+        } else {
+            static const char* const flagLabels[5] = {
+                "Intercambiar Sticks (Izq \xE2\x86\x94 Der)",
+                "Invertir Stick Izq X",
+                "Invertir Stick Izq Y",
+                "Invertir Stick Der X",
+                "Invertir Stick Der Y"
+            };
+            uint8_t bit = (uint8_t)(1u << (row - 18));
+            BOOL on = ((g_editProf.flags & bit) != 0u);
+            Ui_DrawText(leftX + 20.0f, ry + 6.0f, 0.70f, sel ? COL_TEXT : COL_SUBTEXT, flagLabels[row - 18]);
+            Ui_DrawRoundRect(leftX + 324.0f, ry + 4.0f, 68.0f, 21.0f, 10.0f, on ? COL_GREEN : 0x44475569u);
+            Ui_DrawTextCenter(leftX + 358.0f, ry + 5.0f, 0.66f, COL_TEXT, on ? "SI" : "NO");
+        }
+    }
+
+    /* Right panel: Visual Xbox 360 Controller Tester + Quick Presets (fits 316 px cleanly!) */
+    Ui_DrawCard(rightX, 124.0f, rightW, 354.0f, 14.0f, COL_CARD, COL_BORDER, FALSE);
+    Ui_DrawText(rightX + 14.0f, 136.0f, 0.78f, COL_GREEN_HI, "Probador Visual en Vivo");
+
+    /* Triggers LT / RT */
+    Ui_DrawText(rightX + 14.0f, 168.0f, 0.66f, COL_SUBTEXT, "LT");
+    Ui_DrawRoundRect(rightX + 36.0f, 170.0f, 104.0f, 13.0f, 6.0f, 0xFF0A1018u);
+    if (g_liveMapped.bLeftTrigger > 4u) {
+        Ui_DrawRoundRect(rightX + 36.0f, 170.0f, (104.0f * (float)g_liveMapped.bLeftTrigger) / 255.0f, 13.0f, 6.0f, COL_CYAN);
+    }
+
+    Ui_DrawText(rightX + 168.0f, 168.0f, 0.66f, COL_SUBTEXT, "RT");
+    Ui_DrawRoundRect(rightX + 190.0f, 170.0f, 104.0f, 13.0f, 6.0f, 0xFF0A1018u);
+    if (g_liveMapped.bRightTrigger > 4u) {
+        Ui_DrawRoundRect(rightX + 190.0f, 170.0f, (104.0f * (float)g_liveMapped.bRightTrigger) / 255.0f, 13.0f, 6.0f, COL_CYAN);
+    }
+
+    /* LB / RB pills */
+    Ui_DrawRoundRect(rightX + 26.0f, 192.0f, 76.0f, 20.0f, 8.0f,
+                     (g_liveMapped.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) ? COL_GREEN_HI : 0xFF1F2D3Du);
+    Ui_DrawTextCenter(rightX + 64.0f, 194.0f, 0.66f, COL_TEXT, "LB");
+    Ui_DrawRoundRect(rightX + 214.0f, 192.0f, 76.0f, 20.0f, 8.0f,
+                     (g_liveMapped.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? COL_GREEN_HI : 0xFF1F2D3Du);
+    Ui_DrawTextCenter(rightX + 252.0f, 194.0f, 0.66f, COL_TEXT, "RB");
+
+    /* Center row: BACK, Xbox GUIDE Orb, START */
+    {
+        BOOL gDown = ((g_liveMapped.wButtons & BT360_XINPUT_GUIDE_BIT) != 0u);
+        Ui_DrawRoundRect(rightX + 94.0f, 228.0f, 34.0f, 18.0f, 8.0f,
+                         (g_liveMapped.wButtons & XINPUT_GAMEPAD_BACK) ? COL_CYAN : 0xFF1F2D3Du);
+        Ui_DrawTextCenter(rightX + 111.0f, 229.0f, 0.56f, COL_TEXT, "BK");
+
+        Ui_DrawIcon(UI_ICON_CIRCLE, rightX + 139.0f, 218.0f, 36.0f, gDown ? COL_GREEN_HI : 0xFF1A3A28u);
+        Ui_DrawIcon(UI_ICON_RING,   rightX + 139.0f, 218.0f, 36.0f, gDown ? COL_TEXT : COL_GREEN);
+        Ui_DrawTextCenter(rightX + 157.0f, 227.0f, 0.70f, gDown ? 0xFF07111Au : COL_GREEN_HI, "X");
+
+        Ui_DrawRoundRect(rightX + 186.0f, 228.0f, 34.0f, 18.0f, 8.0f,
+                         (g_liveMapped.wButtons & XINPUT_GAMEPAD_START) ? COL_CYAN : 0xFF1F2D3Du);
+        Ui_DrawTextCenter(rightX + 203.0f, 229.0f, 0.56f, COL_TEXT, "ST");
+    }
+
+    /* Left & Right Analog Sticks */
+    draw_stick_visual(rightX + 56.0f,  294.0f, 34.0f, g_liveMapped.sThumbLX, g_liveMapped.sThumbLY,
+                      (g_liveMapped.wButtons & XINPUT_GAMEPAD_LEFT_THUMB) != 0u, "LS");
+    draw_stick_visual(rightX + 158.0f, 312.0f, 34.0f, g_liveMapped.sThumbRX, g_liveMapped.sThumbRY,
+                      (g_liveMapped.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) != 0u, "RS");
+
+    /* Face Buttons A/B/X/Y in true Xbox diamond */
+    Ui_DrawXboxBtn(rightX + 252.0f, 246.0f, 24.0f, "Y",
+                   (g_liveMapped.wButtons & XINPUT_GAMEPAD_Y) ? COL_GOLD : 0x55F59E0Bu);
+    Ui_DrawXboxBtn(rightX + 226.0f, 270.0f, 24.0f, "X",
+                   (g_liveMapped.wButtons & XINPUT_GAMEPAD_X) ? COL_BLUE : 0x552563EBu);
+    Ui_DrawXboxBtn(rightX + 278.0f, 270.0f, 24.0f, "B",
+                   (g_liveMapped.wButtons & XINPUT_GAMEPAD_B) ? COL_RED : 0x55EF4444u);
+    Ui_DrawXboxBtn(rightX + 252.0f, 294.0f, 24.0f, "A",
+                   (g_liveMapped.wButtons & XINPUT_GAMEPAD_A) ? COL_GREEN : 0x5574C914u);
+
+    /* D-Pad mini cross */
+    {
+        float dx = rightX + 244.0f, dy = 348.0f;
+        Ui_DrawRoundRect(dx + 12.0f, dy,         13.0f, 13.0f, 4.0f, (g_liveMapped.wButtons & XINPUT_GAMEPAD_DPAD_UP)    ? COL_CYAN : 0xFF1F2D3Du);
+        Ui_DrawRoundRect(dx + 12.0f, dy + 24.0f, 13.0f, 13.0f, 4.0f, (g_liveMapped.wButtons & XINPUT_GAMEPAD_DPAD_DOWN)  ? COL_CYAN : 0xFF1F2D3Du);
+        Ui_DrawRoundRect(dx,         dy + 12.0f, 13.0f, 13.0f, 4.0f, (g_liveMapped.wButtons & XINPUT_GAMEPAD_DPAD_LEFT)  ? COL_CYAN : 0xFF1F2D3Du);
+        Ui_DrawRoundRect(dx + 24.0f, dy + 12.0f, 13.0f, 13.0f, 4.0f, (g_liveMapped.wButtons & XINPUT_GAMEPAD_DPAD_RIGHT) ? COL_CYAN : 0xFF1F2D3Du);
+    }
+
+    /* Presets card */
+    Ui_DrawRoundRect(rightX + 12.0f, 404.0f, rightW - 24.0f, 62.0f, 12.0f, COL_CARD_SOFT);
+    Ui_DrawText(rightX + 22.0f, 412.0f, 0.66f, COL_GOLD, "Preset r\xC3\xA1pido (pulsa X):");
+    Ui_DrawText(rightX + 22.0f, 436.0f, 0.74f, COL_TEXT, g_presetNames[g_remapPreset]);
+
+    /* Smooth rounded interactive capture modal */
+    if (g_capturing) {
+        Ui_FillRect(0.0f, 0.0f, UI_VIRTUAL_W, UI_VIRTUAL_H, 0x99050B14u);
+        Ui_DrawCard(180.0f, 190.0f, 600.0f, 144.0f, 18.0f, 0xF5132238u, COL_GOLD, TRUE);
+        Ui_DrawIcon(UI_ICON_GAMEPAD, 456.0f, 206.0f, 48.0f, COL_GOLD);
+        Ui_DrawTextCenter(480.0f, 258.0f, 0.98f, COL_TEXT, "Presiona el bot\xC3\xB3n f\xC3\xADsico (o Bot\xC3\xB3n Gu\xC3\xAD""a)...");
+        Ui_DrawTextF(236.0f, 294.0f, 0.74f, COL_SUBTEXT, "Mapeando salida para: %s  \xE2\x80\xA2  Espera 5s para cancelar",
+                     g_inputNames[g_remapRow]);
+    }
+
+    draw_footer_hints(hints, 5);
+}
+
+/* --- Blade 3: Audio Bluetooth --- */
+static VOID draw_tab_audio(VOID) {
+    int i;
+    float barW;
+    float cx = BLADE_CONTENT_X + g_slideAnim;
+    float cw = BLADE_CONTENT_W;
+    static const FOOTER_HINT hints[] = {
+        { "A", COL_GREEN, "Activar / Alternar" },
+        { "L/R", 0xFF2B3B4Eu, "Ajustar Volumen" }
+    };
+
+    /* Hero Audio Status Card */
+    Ui_DrawCard(cx, 72.0f, cw, 114.0f, 16.0f, COL_CARD,
+                (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_BORDER,
+                (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? TRUE : FALSE);
+
+    Ui_DrawRoundRect(cx + 16.0f, 92.0f, 72.0f, 72.0f, 18.0f,
+                     (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? 0x33F59E0Bu : 0x2264748Bu);
+    Ui_DrawIcon(UI_ICON_HEADPHONES, cx + 28.0f, 104.0f, 48.0f,
+                (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GOLD : COL_SUBTEXT);
+
+    Ui_DrawTextF(cx + 104.0f, 88.0f, 0.92f, COL_TEXT, "%s",
+                 g_audioStatus.deviceName[0] ? g_audioStatus.deviceName : "Sin altavoz / aud\xC3\xAD""fonos conectados");
+
+    Ui_DrawRoundRect(cx + 104.0f, 120.0f, 152.0f, 22.0f, 9.0f,
+                     (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? 0x4474C914u : 0x33475569u);
+    Ui_DrawTextCenter(cx + 180.0f, 122.0f, 0.66f,
+                      (g_audioStatus.state == BT360_AUDIO_STATE_STREAMING) ? COL_GREEN_HI : COL_SUBTEXT,
+                      audio_state_str(g_audioStatus.state));
+
+    Ui_DrawTextF(cx + 268.0f, 122.0f, 0.70f, COL_SUBTEXT,
+                 "SBC %u Hz  \xE2\x80\xA2  BP %u  \xE2\x80\xA2  Pkts: %lu",
+                 (unsigned)g_audioStatus.sampleRate, (unsigned)g_audioStatus.bitpool,
+                 (unsigned long)g_audioStatus.framesSent);
+
+    Ui_DrawTextF(cx + 104.0f, 152.0f, 0.68f, g_audioStatus.captureActive ? COL_GREEN_HI : COL_SUBTEXT,
+                 "Kernel MEC: %s (%lu)  \xE2\x80\xA2  Tono 440Hz: %s  \xE2\x80\xA2  LB+RB+D-Pad Vol",
+                 g_audioStatus.captureActive ? "ACTIVA" : "Espera",
+                 (unsigned long)g_audioStatus.mecCallbacks,
+                 g_audioStatus.testToneActive ? "ON" : "Off");
+
+    /* 5 Rounded Audio Control Cards */
+    for (i = 0; i < 5; i++) {
+        float ry = 200.0f + (float)i * 56.0f;
+        BOOL sel = (i == g_audioSel);
+        Ui_DrawCard(cx, ry, cw, 48.0f, 12.0f,
+                    sel ? COL_CARD_SEL : COL_CARD,
+                    sel ? COL_GREEN_HI : COL_BORDER,
+                    sel);
+
+        if (i == 0) {
+            Ui_DrawIcon(g_audioStatus.muted ? UI_ICON_MUTE : UI_ICON_SPEAKER, cx + 14.0f, ry + 12.0f, 24.0f,
+                        g_audioStatus.muted ? COL_RED : COL_CYAN);
+            Ui_DrawTextF(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, "Volumen: %u%%", (unsigned)g_audioStatus.volume);
+            Ui_DrawRoundRect(cx + 210.0f, ry + 16.0f, 404.0f, 16.0f, 8.0f, 0xFF0A1018u);
+            barW = (404.0f * g_volAnim) / 100.0f;
+            if (barW > 8.0f) {
+                Ui_DrawRoundRect(cx + 210.0f, ry + 16.0f, barW, 16.0f, 8.0f, g_audioStatus.muted ? COL_RED : COL_GREEN_HI);
+            }
+            Ui_DrawText(cx + 628.0f, ry + 14.0f, 0.68f, COL_SUBTEXT, "< D-Pad >");
+        } else if (i == 1) {
+            Ui_DrawIcon(UI_ICON_MUTE, cx + 14.0f, ry + 12.0f, 24.0f, g_audioStatus.muted ? COL_RED : COL_SUBTEXT);
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, "Silenciar (Mute)");
+            Ui_DrawRoundRect(cx + cw - 110.0f, ry + 12.0f, 94.0f, 24.0f, 10.0f, g_audioStatus.muted ? COL_RED : 0x44475569u);
+            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_TEXT, g_audioStatus.muted ? "MUDO" : "ACTIVO");
+        } else if (i == 2) {
+            Ui_DrawIcon(UI_ICON_SLIDERS, cx + 14.0f, ry + 12.0f, 24.0f, g_audioStatus.captureEnabled ? COL_GREEN_HI : COL_SUBTEXT);
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_TEXT, "Captura de audio del sistema (MEC)");
+            Ui_DrawRoundRect(cx + cw - 110.0f, ry + 12.0f, 94.0f, 24.0f, 10.0f, g_audioStatus.captureEnabled ? COL_GREEN : 0x44475569u);
+            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_TEXT, g_audioStatus.captureEnabled ? "ON" : "OFF");
+        } else if (i == 3) {
+            Ui_DrawIcon(UI_ICON_SPEAKER, cx + 14.0f, ry + 12.0f, 24.0f, COL_GOLD);
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_GOLD, "Probar audio (tono 440 Hz, 2 segundos)");
+            Ui_DrawRoundRect(cx + cw - 110.0f, ry + 12.0f, 94.0f, 24.0f, 10.0f, 0x44F59E0Bu);
+            Ui_DrawTextCenter(cx + cw - 63.0f, ry + 15.0f, 0.68f, COL_GOLD, "PROBAR");
+        } else if (i == 4) {
+            Ui_DrawIcon(UI_ICON_HEADPHONES, cx + 14.0f, ry + 12.0f, 24.0f, COL_RED);
+            Ui_DrawText(cx + 48.0f, ry + 14.0f, 0.78f, COL_RED, "Desconectar dispositivo de audio");
+        }
+    }
+
+    draw_footer_hints(hints, 2);
+}
+
+/* --- Input handling --- */
+static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
+    WORD pressed = (WORD)(gp->wButtons & (~prev->wButtons));
+
+    if ((gp->wButtons & XINPUT_GAMEPAD_BACK) && (gp->wButtons & XINPUT_GAMEPAD_START)) {
+        return FALSE;
+    }
+
+    /* Interactive remap capture mode (supports Guide button too!) */
+    if (g_capturing) {
+        if ((GetTickCount() - g_captureStart) >= 5000u) {
+            g_capturing = FALSE;
+            if (g_ipc.SetRemapBypass) g_ipc.SetRemapBypass(FALSE);
+            set_toast("Captura cancelada (tiempo agotado).");
+            return TRUE;
+        }
+        if (g_liveValid) {
+            int phys = detect_pressed_input(&g_liveRaw, &g_captureBase);
+            if (phys >= 0 && g_remapRow < (int)BT360_REMAP_INPUT_COUNT) {
+                g_editProf.btnMap[g_remapRow] = (uint8_t)phys;
+                g_capturing = FALSE;
+                if (g_ipc.SetRemapBypass) g_ipc.SetRemapBypass(FALSE);
+                set_toast("Bot\xC3\xB3n capturado. Pulsa START para guardar.");
+            }
+        }
+        return TRUE;
+    }
+
+    /* Switch Xbox 360 Blades smoothly with LB / RB */
+    if (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) {
+        g_tab = (g_tab + 3) % 4;
+        g_slideAnim = -28.0f;
+        if (g_tab == 2) reload_edit_profile();
+        return TRUE;
+    }
+    if (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) {
+        g_tab = (g_tab + 1) % 4;
+        g_slideAnim = 28.0f;
+        if (g_tab == 2) reload_edit_profile();
+        return TRUE;
+    }
+
+    if (!g_ipc.loaded) return TRUE;
+
+    /* Tab 0: Home */
+    if (g_tab == 0) {
+        if (pressed & XINPUT_GAMEPAD_DPAD_UP)    g_homeSel = (g_homeSel + 2) % 4;
+        if (pressed & XINPUT_GAMEPAD_DPAD_DOWN)  g_homeSel = (g_homeSel + 2) % 4;
+        if (pressed & XINPUT_GAMEPAD_DPAD_LEFT)  g_homeSel ^= 1;
+        if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) g_homeSel ^= 1;
+        if ((pressed & XINPUT_GAMEPAD_A) && g_ipc.TestRumble) {
+            g_ipc.TestRumble((DWORD)g_homeSel, 220u, 220u, 600u);
+            set_toast("Vibraci\xC3\xB3n de prueba enviada.");
+        }
+    }
+    /* Tab 1: Bluetooth */
+    else if (g_tab == 1) {
+        if (g_btListCount > 0u) {
+            if (pressed & XINPUT_GAMEPAD_DPAD_UP)   g_btSel = (g_btSel > 0) ? (g_btSel - 1) : ((int)g_btListCount - 1);
+            if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_btSel = (g_btSel + 1) % (int)g_btListCount;
+        }
+        if (pressed & XINPUT_GAMEPAD_X) {
+            if (g_status.scanning && g_ipc.StopScan) {
+                g_ipc.StopScan();
+                set_toast("Escaneo detenido.");
+            } else if (g_ipc.StartScan) {
+                g_ipc.StartScan(35u);
+                set_toast("Buscando mandos y audio BT (35 s)...");
+            }
+        }
+        if (g_btListCount > 0u) {
+            const BT360_IPC_DEVICE* d = &g_btList[g_btSel];
+            if (pressed & XINPUT_GAMEPAD_A) {
+                if (d->deviceClass == BT360_DEV_CLASS_AUDIO && g_ipc.ConnectAudio) {
+                    g_ipc.ConnectAudio(d->bdAddr);
+                    set_toast("Conectando audio A2DP...");
+                } else if (g_ipc.ConnectDevice) {
+                    g_ipc.ConnectDevice(d->bdAddr, d->addrType);
+                    set_toast("Conectando mando Bluetooth...");
+                }
+            } else if ((pressed & XINPUT_GAMEPAD_START) && g_ipc.ConnectAudio) {
+                g_ipc.ConnectAudio(d->bdAddr);
+                set_toast("Conectando dispositivo como Audio A2DP...");
+            } else if (pressed & XINPUT_GAMEPAD_Y) {
+                if (d->deviceClass == BT360_DEV_CLASS_AUDIO && g_ipc.DisconnectAudio) {
+                    g_ipc.DisconnectAudio();
+                    set_toast("Audio Bluetooth desconectado.");
+                } else if (g_ipc.DisconnectDevice) {
+                    g_ipc.DisconnectDevice(d->bdAddr);
+                    set_toast("Mando desconectado.");
+                }
+            } else if ((pressed & XINPUT_GAMEPAD_B) && g_ipc.ForgetDevice) {
+                g_ipc.ForgetDevice(d->bdAddr);
+                set_toast("Dispositivo olvidado.");
+            }
+        }
+    }
+    /* Tab 2: Remap */
+    else if (g_tab == 2) {
+        if (gp->bLeftTrigger >= 180u && prev->bLeftTrigger < 120u) {
+            g_remapPort = (g_remapPort + 3) % 4;
+            reload_edit_profile();
+        }
+        if (gp->bRightTrigger >= 180u && prev->bRightTrigger < 120u) {
+            g_remapPort = (g_remapPort + 1) % 4;
+            reload_edit_profile();
+        }
+        if (pressed & XINPUT_GAMEPAD_DPAD_UP) {
+            g_remapRow = (g_remapRow > 0) ? (g_remapRow - 1) : (REMAP_TOTAL_ROWS - 1);
+        }
+        if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) {
+            g_remapRow = (g_remapRow + 1) % REMAP_TOTAL_ROWS;
+        }
+        if (g_remapRow < g_remapScroll) g_remapScroll = g_remapRow;
+        if (g_remapRow >= g_remapScroll + 10) g_remapScroll = g_remapRow - 9;
+
+        if (g_remapRow < (int)BT360_REMAP_INPUT_COUNT) {
+            /* Cycle 0..16 plus 0xFF (Desactivado) */
+            if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) {
+                uint8_t cur = g_editProf.btnMap[g_remapRow];
+                if (cur == 0u) cur = BT360_IN_NONE;
+                else if (cur == BT360_IN_NONE) cur = (uint8_t)(BT360_REMAP_INPUT_COUNT - 1u);
+                else cur--;
+                g_editProf.btnMap[g_remapRow] = cur;
+            } else if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) {
+                uint8_t cur = g_editProf.btnMap[g_remapRow];
+                if (cur == BT360_IN_NONE) cur = 0u;
+                else if (cur >= (uint8_t)(BT360_REMAP_INPUT_COUNT - 1u)) cur = BT360_IN_NONE;
+                else cur++;
+                g_editProf.btnMap[g_remapRow] = cur;
+            } else if (pressed & XINPUT_GAMEPAD_A) {
+                if (g_ipc.SetRemapBypass) g_ipc.SetRemapBypass(TRUE);
+                g_captureBase  = g_liveRaw;
+                g_captureStart = GetTickCount();
+                g_capturing    = TRUE;
+            }
+        } else if (g_remapRow == 17) {
+            if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) {
+                g_editProf.deadzonePct = (g_editProf.deadzonePct >= 5u) ? (uint8_t)(g_editProf.deadzonePct - 5u) : 0u;
+            } else if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) {
+                g_editProf.deadzonePct = (g_editProf.deadzonePct <= 25u) ? (uint8_t)(g_editProf.deadzonePct + 5u) : 30u;
+            }
+        } else {
+            uint8_t bit = (uint8_t)(1u << (g_remapRow - 18));
+            if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT)) {
+                g_editProf.flags ^= bit;
+            }
+        }
+
+        if ((pressed & XINPUT_GAMEPAD_X) && g_ports[g_remapPort].active && g_ipc.ApplyRemapPreset) {
+            g_remapPreset = (g_remapPreset + 1) % 3;
+            g_ipc.ApplyRemapPreset(g_ports[g_remapPort].deviceId, g_ports[g_remapPort].isUsb, (DWORD)g_remapPreset);
+            reload_edit_profile();
+            set_toast("Preset aplicado y guardado.");
+        }
+        if ((pressed & XINPUT_GAMEPAD_START) && g_ports[g_remapPort].active && g_ipc.SetRemapProfile) {
+            g_editProf.inUse = 1u;
+            g_editProf.isUsb = g_ports[g_remapPort].isUsb;
+            memcpy(g_editProf.deviceId, g_ports[g_remapPort].deviceId, 6u);
+            g_ipc.SetRemapProfile(&g_editProf);
+            set_toast("Perfil guardado en /Hdd1/bt360_maps.bin");
+        }
+        if ((pressed & XINPUT_GAMEPAD_Y) && g_ports[g_remapPort].active && g_ipc.ResetRemapProfile) {
+            g_ipc.ResetRemapProfile(g_ports[g_remapPort].deviceId);
+            reload_edit_profile();
+            set_toast("Perfil restablecido a est\xC3\xA1ndar.");
+        }
+    }
+    /* Tab 3: Audio */
+    else if (g_tab == 3) {
+        if (pressed & XINPUT_GAMEPAD_DPAD_UP)   g_audioSel = (g_audioSel + 4) % 5;
+        if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_audioSel = (g_audioSel + 1) % 5;
+
+        if (g_audioSel == 0 && g_ipc.SetVolume) {
+            DWORD v = g_audioStatus.volume;
+            if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) {
+                v = (v >= 5u) ? (v - 5u) : 0u;
+                g_ipc.SetVolume(v);
+            } else if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) {
+                v = (v <= 95u) ? (v + 5u) : 100u;
+                g_ipc.SetVolume(v);
+            }
+        } else if (g_audioSel == 1 && (pressed & XINPUT_GAMEPAD_A) && g_ipc.SetMute) {
+            g_ipc.SetMute(g_audioStatus.muted ? FALSE : TRUE);
+        } else if (g_audioSel == 2 && (pressed & XINPUT_GAMEPAD_A) && g_ipc.SetAudioCapture) {
+            g_ipc.SetAudioCapture(g_audioStatus.captureEnabled ? FALSE : TRUE);
+        } else if (g_audioSel == 3 && (pressed & XINPUT_GAMEPAD_A) && g_ipc.PlayTestTone) {
+            g_ipc.PlayTestTone();
+            set_toast("Reproduciendo tono 440 Hz (2 segundos)...");
+        } else if (g_audioSel == 4 && (pressed & XINPUT_GAMEPAD_A) && g_ipc.DisconnectAudio) {
+            g_ipc.DisconnectAudio();
+            set_toast("Audio Bluetooth desconectado.");
+        }
+    }
+
+    return TRUE;
+}
+
+void __cdecl main(void) {
+    XINPUT_STATE   st;
+    XINPUT_GAMEPAD prevGp;
+    DWORD          lastPollTick = 0;
+    BOOL           running = TRUE;
+
+    memset(&prevGp, 0, sizeof(prevGp));
+    memset(&g_status, 0, sizeof(g_status));
+    memset(g_ports, 0, sizeof(g_ports));
+    memset(&g_audioStatus, 0, sizeof(g_audioStatus));
+
+    if (!Ui_Init()) {
+        return;
+    }
+
+    resolve_ipc();
+    poll_ipc_data();
+    reload_edit_profile();
+
+    while (running) {
+        DWORD now = GetTickCount();
+        DWORD u;
+        XINPUT_GAMEPAD curGp;
+        memset(&curGp, 0, sizeof(curGp));
+
+        for (u = 0; u < 4u; u++) {
+            memset(&st, 0, sizeof(st));
+            if (XInputGetState(u, &st) == ERROR_SUCCESS) {
+                curGp = st.Gamepad;
+                break;
+            }
+        }
+
+        if (g_ipc.loaded && g_ipc.GetRawPortState) {
+            g_liveValid = g_ipc.GetRawPortState((DWORD)g_remapPort, &g_liveRaw, &g_liveMapped);
+        } else {
+            g_liveValid = FALSE;
+        }
+
+        if (now - lastPollTick >= 150u) {
+            lastPollTick = now;
+            poll_ipc_data();
+        }
+
+        running = handle_input(&curGp, &prevGp);
+        prevGp = curGp;
+        g_frameNum++;
+
+        /* Smooth 60 fps Blades transitions & animated volume bar */
+        g_bladeAnim += ((float)g_tab - g_bladeAnim) * 0.24f;
+        g_slideAnim *= 0.72f;
+        if (g_slideAnim > -0.4f && g_slideAnim < 0.4f) g_slideAnim = 0.0f;
+        g_volAnim   += ((float)g_audioStatus.volume - g_volAnim) * 0.28f;
+
+        Ui_BeginFrame(COL_BG_BOT);
+        draw_backdrop();
+        draw_header_and_tabs();
+        if (g_tab == 0)      draw_tab_home();
+        else if (g_tab == 1) draw_tab_bluetooth();
+        else if (g_tab == 2) draw_tab_remap();
+        else                 draw_tab_audio();
+        Ui_EndFrame();
+    }
+
+    if (g_ipc.loaded) {
+        if (g_ipc.SetRemapBypass) {
+            g_ipc.SetRemapBypass(FALSE);
+        }
+        /* Cleanly pause MEC client before XLaunchNewImage tears down this title's XAudio2 instance */
+        if (g_ipc.SetAudioCapture && g_audioStatus.captureEnabled) {
+            g_ipc.SetAudioCapture((BOOL)2);
+            Sleep(30u);
+        }
+    }
+    Ui_Shutdown();
+    XLaunchNewImage(XLAUNCH_KEYWORD_DEFAULT_APP, 0u);
+}
