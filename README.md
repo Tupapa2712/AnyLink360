@@ -114,6 +114,7 @@ Tested on my Xbox; please try it with the adapter you have and report whether it
 | **CSR8510 A10** | Bluetooth 4.0 Adapter | **Working** | Tested and verified (controllers + audio) |
 | **USB headphones or speakers** (USB-A / USB-C) | USB Audio Headset | **Working** | Tested and verified (plug & play USB audio) |
 
+**When connecting a Bluetooth dongle, do not use extension cables, as this causes errors, plug it directly into a USB port., If it doesn't detect it, simply unplug and plug it back in while the console is turned on**
 
 ### Controllers — Compatibility List
 BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
