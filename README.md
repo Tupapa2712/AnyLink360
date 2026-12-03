@@ -94,8 +94,8 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
 
 ### 3. Connect Your Controllers & Audio
 - **Bluetooth:** Plug in your USB Bluetooth adapter, open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
-  - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically!
-- **USB Audio:** Just plug your USB-A or USB-C headset, speaker, or DAC into any Xbox 360 USB port — audio starts automatically!
+  - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically.
+- **USB Audio:** Just plug your USB-A or USB-C headset, speaker, or DAC into any Xbox 360 USB port.
 
 ---
 
