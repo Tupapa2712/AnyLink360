@@ -15,25 +15,22 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
 
 ## What's New in v1.2.0
 
-- **Universal USB Audio Support (USB-A & USB-C):** Plug in standard USB headphones, headsets, speakers, or DACs (USB-A or USB-C) to hear your Xbox 360 games and menus immediately — cleanly separated from Bluetooth Audio in its own tab in the app.
+- **Universal USB Audio Support (USB-A & USB-C):** Plug in standard USB headphones, headsets, speakers, or DACs (USB-A or USB-C) to hear your Xbox 360 games and menus immediately.
 - **Xbox Guide "Audio Devices" Menu (Guide Button → Media):** Open the Xbox Guide, go to **Media → Audio Devices**, and switch output (`Auto / Bluetooth / USB Audio`) or adjust output volume/mute and USB microphone volume/mute with visual bars without leaving your game (or press **`LB + RB + Y`** anytime!).
 - **Automatic Bluetooth Adapter Detection on Startup:** Your USB Bluetooth adapter is detected automatically when turning on the console while keeping Xbox 360 Wi-Fi working.
-- **Big Plugin Status Banner in BT360 Manager:** Shows a clear green **`BT360 PLUGIN ACTIVE (v1.2.0)`** banner or explains exactly what to fix if `bt360.xex` is not loaded or conflicts with `UsbdSecPatch` / `hiddriver360`.
-- **New Guided Windows Installer (`BT360_Installer.exe`):** Install or update step-by-step over **Network/FTP** or **USB drive** (in English, Spanish, Portuguese, and French), with automatic DashLaunch & Aurora detection, `launch.ini.bak` backup, conflict cleanup, and SHA-256 verification.
-
+- **New Guided Windows Installer (`BT360_Installer.exe`):** Install or update step-by-step over **Network/FTP** or **USB drive** (in English, Spanish, Portuguese, and French)
 ---
 
 ## What It Does
 
-- **Up to 4 Controllers at Once:** Play with up to 4 controllers simultaneously, mixing Bluetooth controllers, USB / 2.4 GHz dongle controllers, and original Xbox 360 controllers.
+- **Up to 4 Controllers at Once:** Play with up to 4 controllers simultaneously, mixing Bluetooth controllers, USB / 2.4 GHz dongle controllers.
 - **Bluetooth & USB Headphones / Speakers:** Listen to your Xbox 360 games and menus on Bluetooth headphones/speakers (with auto-reconnect) or on any standard USB-A / USB-C headset, DAC, or speaker.
 - **Easy Volume & Mic Controls Anywhere:** Adjust volume, switch between Auto / Bluetooth / USB Audio, or mute your audio and USB mic from the **Xbox Guide → Media → Audio Devices**, from the BT360 app, or anytime while playing using controller shortcuts:
   - `LB + RB + D-Pad Up` — Volume Up
   - `LB + RB + D-Pad Down` — Volume Down
   - `LB + RB + D-Pad Left` — Mute / Unmute Audio
   - `LB + RB + Y` — Open Quick Audio & Mic Mixer
-- **4 Languages & 4 Color Themes Built In:** The BT360 app defaults to **English** and **Y2K** colors. Press **`Y`** on the Home screen to switch language (**English / Español / Português / Français**) and **`X`** to switch color theme (**Y2K / Green / Blue / Red**) — both save automatically.
-- **All-in-One Plugin:** BT360 already includes everything from `UsbdSecPatch` and `hiddriver360` built in — so you can use **Bluetooth controllers, wired USB controllers, USB dongles/receivers, and USB/Bluetooth audio** with just `bt360.xex`.
+- **All-in-One Plugin:** BT360 already includes everything from `UsbdSecPatch` and `hiddriver360` built in — so you can use **Bluetooth controllers, wired USB controllers, USB dongles/receivers, and USB/Bluetooth audio** with just `bt360.xex and bt360 manager`.
 - **Button Remapping & Vibration Support:** Customize buttons per controller (including clearing buttons to `None`) and enjoy rumble/vibration support on all compatible controllers.
 
 ---
@@ -41,10 +38,10 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
 ## How to Install
 
 > [!IMPORTANT]
-> **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`.
+> **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`. Some stealth servers can also cause issues, I have an RGH console and don’t experience any problems with them, but according to some comments on Abadavatar, things might fail if you have one enabled in DashLaunch.
 
 Download from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
-- **Easy way (Windows PC):** Run **`BT360_Installer.exe`** — it guides you step by step over **Network/FTP** or **USB drive**, auto-detects DashLaunch (`launch.ini`) and Aurora, backs up `launch.ini.bak`, checks for `UsbdSecPatch` / `hiddriver360` conflicts, and verifies SHA-256 checksums automatically!
+- **Easy way (Windows PC):** Run **`BT360_Installer.exe`** — it guides you step by step over **Network/FTP** or **USB drive**
 - **Manual way:** Copy **`bt360.xex`** (plugin) and **`bt360_manager.xex`** (app) using the steps below.
 
 ## Easy Installation (PC Installer via Network / FTP)
@@ -52,7 +49,7 @@ Download from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
 You don't need to edit DashLaunch manually. `BT360_Installer.exe` does everything for you.
 
 ### Before you start
-Make sure your PC and your Xbox 360 are connected to the **same home network**. Both Wi-Fi and Ethernet work, though an **Ethernet cable is recommended** for a faster and more stable connection.
+Make sure your PC and your Xbox 360 are connected to the **same home network**. Both Wi-Fi and Ethernet work
 
 ### Step 1: Find your Xbox 360 FTP details in Aurora
 1. **Get your IP Address:** On the Aurora home screen, press the **Back** button on your controller. Look at the bottom-left corner of the screen—you'll see your IP address (for example, `192.168.1.50`).
@@ -66,8 +63,8 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
 1. Open **`BT360_Installer.exe`** on your Windows PC.
 2. Select **Network / FTP** mode.
 3. Type in the **IP Address**, **Username**, and **Password** from Step 1.
-4. Click **Connect** and follow the on-screen steps—the installer will automatically back up your `launch.ini`, find an empty plugin slot, disable conflicting plugins if needed, and copy the files for you.
-5. **Restart your Xbox 360** when finished and open **BT360 Manager**.
+4. Click **Connect** and follow the on screen steps the installer will automatically back up your `launch.ini`, find an empty plugin slot, disable conflicting plugins if needed, and copy the files for you.
+5. **Restart your Xbox 360** when finished and open **BT360 Manager** in aurora or your preferred launcher.
 
 *(No network on your Xbox 360? You can also select **USB Mode** inside the installer to prepare the files onto a USB flash drive.)*
 
@@ -88,14 +85,14 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
    ```text
    Hdd1:\Apps\BT360\bt360_manager.xex
    ```
-2. Open it from **Aurora** or **XeXMenu**.
+2. Open it from **Aurora** or your preferred launcher.
 
 ## Post-installation
 
 ### 3. Connect Your Controllers & Audio
 - **Bluetooth:** Plug in your USB Bluetooth adapter, open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
-  - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically.
-- **USB Audio:** Just plug your USB-A or USB-C headset, speaker, or DAC into any Xbox 360 USB port.
+  - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically after you restart the Xbox 360.
+- **USB Audio:** Just plug your USB headset, speaker, or DAC into any Xbox 360 USB port.
 
 ---
 
@@ -107,14 +104,14 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
 
 ### USB Bluetooth Adapters & USB Audio Devices
 
-Tested on my Xbox; please try it with the adapter you have and report whether it’s compatible by opening an issue, this helps us keep a record of compatibility. BT360 works with standard plug-and-play USB Supports adapters 4.0 through 6.0 and standard USB Audio (UAC 1.0) headsets/speakers/DACs.
+BT360 works with standard plug-and-play USB bluetooth adapters 4.0 through 6.0 and standard USB Audio headsets/speakers/DACs.
 
-| Device | Type | Status | Notes |
+|Device that I used| Type | Status | Notes |
 | :--- | :--- | :--- | :--- |
-| **CSR8510 A10** | Bluetooth 4.0 Adapter | **Working** | Tested and verified (controllers + audio) |
+| **CSR8510 A10**  | Bluetooth 4.0 Adapter | **Working** | Tested and verified (controllers + audio) |
 | **USB headphones or speakers** (USB-A / USB-C) | USB Audio Headset | **Working** | Tested and verified (plug & play USB audio) |
 
-**When connecting a Bluetooth dongle, do not use extension cables, as this causes errors, plug it directly into a USB port., If it doesn't detect it, simply unplug and plug it back in while the console is turned on**
+**If it doesn't detect it, simply unplug and plug it back in while the console is turned on**
 
 ### Controllers — Compatibility List
 BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
@@ -127,7 +124,7 @@ BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 G
 | **PlayStation 4 (DualShock 4)** | Bluetooth / USB Cable | **Bluetooth NOT supported in v1.2.0** *(USB cable untested)* |
 | **Xbox One S / Xbox Series X\|S** | Bluetooth (BLE) | *Built in — untested, please try and report!* *(Wired USB not supported)* |
 | **PlayStation 5 (DualSense)** | Bluetooth & USB Cable | *Built in — untested, please try and report!* |
-| **Nintendo Switch Pro** | Bluetooth & USB Cable | *Built in — untested, please try and report!* |
+| **Nintendo Switch Pro** | Bluetooth & USB Cable | **NOT Compatible** |
 | **Nintendo Wii Remote / Wii U Pro** | Bluetooth | *Built in — untested, please try and report!* |
 | **GameCube / PS2 Controllers** | Generic USB HID Adapter | *Generic HID USB adapters only — untested* |
 
