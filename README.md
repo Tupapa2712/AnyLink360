@@ -90,7 +90,7 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
    ```
 2. Open it from **Aurora** or **XeXMenu**.
 
-   **GUIDE**
+## Post-installation
 
 ### 3. Connect Your Controllers & Audio
 - **Bluetooth:** Plug in your USB Bluetooth adapter, open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
