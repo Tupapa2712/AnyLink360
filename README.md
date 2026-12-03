@@ -15,7 +15,7 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
 
 ## What's New in v1.2.0
 
-- **Universal USB Audio Support (USB-A & USB-C):** Plug in standard USB headphones, headsets, speakers, or DACs (USB-A or USB-C) to hear your Xbox 360 games and menus immediately.
+- **Universal USB Audio Support (USB-A & USB-C):** Plug in standard USB headphones, headsets, speakers, or DACs to hear your Xbox 360 games and menus immediately.
 - **Xbox Guide "Audio Devices" Menu (Guide Button → Media):** Open the Xbox Guide, go to **Media → Audio Devices**, and switch output (`Auto / Bluetooth / USB Audio`) or adjust output volume/mute and USB microphone volume/mute with visual bars without leaving your game (or press **`LB + RB + Y`** anytime!).
 - **Automatic Bluetooth Adapter Detection on Startup:** Your USB Bluetooth adapter is detected automatically when turning on the console while keeping Xbox 360 Wi-Fi working.
 - **New Guided Windows Installer (`BT360_Installer.exe`):** Install or update step-by-step over **Network/FTP** or **USB drive** (in English, Spanish, Portuguese, and French)
