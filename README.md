@@ -47,6 +47,30 @@ Download from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
 - **Easy way (Windows PC):** Run **`BT360_Installer.exe`** — it guides you step by step over **Network/FTP** or **USB drive**, auto-detects DashLaunch (`launch.ini`) and Aurora, backs up `launch.ini.bak`, checks for `UsbdSecPatch` / `hiddriver360` conflicts, and verifies SHA-256 checksums automatically!
 - **Manual way:** Copy **`bt360.xex`** (plugin) and **`bt360_manager.xex`** (app) using the steps below.
 
+## Easy Installation (PC Installer via Network / FTP)
+
+You don't need to edit DashLaunch manually. `BT360_Installer.exe` does everything for you.
+
+### Before you start
+Make sure your PC and your Xbox 360 are connected to the **same home network**. Both Wi-Fi and Ethernet work, though an **Ethernet cable is recommended** for a faster and more stable connection.
+
+### Step 1: Find your Xbox 360 FTP details in Aurora
+1. **Get your IP Address:** On the Aurora home screen, press the **Back** button on your controller. Look at the bottom-left corner of the screen—you'll see your IP address (for example, `192.168.1.50`).
+2. **Check your Username & Password:**
+   * Press **Start** on your controller.
+   * Go to **Modules** → **FTP Server**.
+   * Make sure the FTP Server is turned **On** (checked).
+   * Note down the **Username** and **Password** shown there (by default, both are usually `xboxftp`).
+
+### Step 2: Run the Installer
+1. Open **`BT360_Installer.exe`** on your Windows PC.
+2. Select **Network / FTP** mode.
+3. Type in the **IP Address**, **Username**, and **Password** from Step 1.
+4. Click **Connect** and follow the on-screen steps—the installer will automatically back up your `launch.ini`, find an empty plugin slot, disable conflicting plugins if needed, and copy the files for you.
+5. **Restart your Xbox 360** when finished and open **BT360 Manager**.
+
+*(No network on your Xbox 360? You can also select **USB Mode** inside the installer to prepare the files onto a USB flash drive.)*
+
 ### 1. Install the BT360 Plugin
 1. Copy `bt360.xex` to the root of your Xbox 360 hard drive (`Hdd1:\bt360.xex`).
 2. Open **DashLaunch** (or edit `Hdd1:\launch.ini`) and add it to any free plugin slot:
