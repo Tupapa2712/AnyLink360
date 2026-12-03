@@ -105,7 +105,8 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
 - Designed for **any Xbox 360 model** (**Phat, Slim Trinity/Corona, E**) running **RGH**, **JTAG**, or **ABadAvatar** on kernel `2.0.17559.0`.
 - Tested directly by the creator on an **Xbox 360 Slim (Corona) with RGH**.
 
-### USB Bluetooth Adapters & USB Audio Devices
+### USB Bluetooth Adapters & USB Audio Devices tested on my Xbox; please try it with the adapter you have and report whether it’s compatible by opening an issue—this helps us keep a record of compatibility. Supports Bluetooth 4.0 through 6.0.
+
 BT360 works with standard plug-and-play USB Bluetooth adapters and standard USB Audio (UAC 1.0) headsets/speakers/DACs.
 
 | Device | Type | Status | Notes |
