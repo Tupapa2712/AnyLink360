@@ -71,6 +71,8 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
 
 *(No network on your Xbox 360? You can also select **USB Mode** inside the installer to prepare the files onto a USB flash drive.)*
 
+## Manual Installation (USB / FTP)
+
 ### 1. Install the BT360 Plugin
 1. Copy `bt360.xex` to the root of your Xbox 360 hard drive (`Hdd1:\bt360.xex`).
 2. Open **DashLaunch** (or edit `Hdd1:\launch.ini`) and add it to any free plugin slot:
@@ -87,6 +89,8 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
    Hdd1:\Apps\BT360\bt360_manager.xex
    ```
 2. Open it from **Aurora** or **XeXMenu**.
+
+   **FAQ**
 
 ### 3. Connect Your Controllers & Audio
 - **Bluetooth:** Plug in your USB Bluetooth adapter, open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
