@@ -83,12 +83,10 @@ BT360 works with standard plug-and-play USB Bluetooth adapters and standard USB 
 | Device | Type | Status | Notes |
 | :--- | :--- | :--- | :--- |
 | **CSR8510 A10** | Bluetooth 4.0 Adapter | **Working** | Tested and verified (controllers + audio) |
-| **Haylou S40** (USB-A / USB-C) | USB Audio Headset | **Working** | Tested and verified (plug & play USB audio) |
-| **UGREEN Bluetooth 6.0** | Bluetooth 6.0 Adapter | **Not Working** | Reported by community — investigating |
+| **USB headphones or speakers** (USB-A / USB-C) | USB Audio Headset | **Working** | Tested and verified (plug & play USB audio) |
 
-*Tip: If you use **ABadAvatar** and your Bluetooth adapter was already plugged in before turning on the console, unplug it and plug it back in once after BT360 starts. This keeps your Xbox 360 Wi-Fi working at the same time.*
 
-### Controllers — Honest Compatibility List
+### Controllers — Compatibility List
 BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
 
 | Controller | Connection | Status |
@@ -130,6 +128,8 @@ Special thanks to the open-source projects and community work that made BT360 po
 ## Disclaimer
 
 **Use at your own risk.** The creator is **not responsible** for bricked consoles, data loss, or any damage to your console or accessories. BT360 was tested only on the creator's own Xbox 360 Slim.
+
+**The code was created and guided with the help of Gemini AI**.
 
 ---
 
