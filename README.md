@@ -121,7 +121,7 @@ BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 G
 | **Original PS3 (DualShock 3)** | Bluetooth & USB Cable | **Fully Supported & Tested** |
 | **GameSir Controllers** | USB Cable & 2.4 GHz Dongle | **Fully Supported & Tested** |
 | **Generic Bluetooth Controllers (e.g. Ipega)** | Bluetooth | **Compatible** *(note: some models cannot remap all buttons cleanly due to how they send button signals)* |
-| **PlayStation 4 (DualShock 4)** | Bluetooth / USB Cable | **Bluetooth NOT supported in v1.2.0** *(USB cable untested)* |
+| **PlayStation 4 (DualShock 4)** | Bluetooth / USB Cable | **edit: Fixed; I will include it in the 1.3.0 update** *(USB cable untested)* |
 | **Xbox One S / Xbox Series X\|S** | Bluetooth (BLE) | *Built in — untested, please try and report!* *(Wired USB not supported)* |
 | **PlayStation 5 (DualSense)** | Bluetooth & USB Cable | *Built in — untested, please try and report!* |
 | **Nintendo Switch Pro** | Bluetooth & USB Cable | **NOT Compatible** |
