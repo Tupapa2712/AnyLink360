@@ -4,7 +4,7 @@
 
 # BT360
 
-**BT360** is a free, open-source plugin and companion app for **Xbox 360** (**ABadAvatar**, **RGH**, and **JTAG**).
+**BT360** is a free, open-source plugin and companion app for **Xbox 360 RGH**
 
 Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**, **wired/wireless USB controllers** (up to **4 players at the same time**), **Bluetooth headphones or speakers**, and **USB headphones, headsets, or speakers** — all managed from a simple Xbox 360 app and right inside the Xbox Guide!
 
@@ -38,7 +38,7 @@ Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**
 ## How to Install
 
 > [!IMPORTANT]
-> **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`. Some stealth servers can also cause issues, I have an RGH console and don’t experience any problems with them, but according to some comments on Abadavatar, things might fail if you have one enabled in DashLaunch.
+> **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`. Some stealth servers can also cause issues, I have an RGH console and don’t experience any problems with them, but according to some comments on Abadavatar, fail if you have one enabled in DashLaunch.
 
 Download from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
 - **Easy way (Windows PC):** Run **`BT360_Installer.exe`** — it guides you step by step over **Network/FTP** or **USB drive**
@@ -99,7 +99,7 @@ Make sure your PC and your Xbox 360 are connected to the **same home network**. 
 ## Compatibility & Community Testing
 
 ### Console Compatibility
-- Designed for **any Xbox 360 model** (**Phat, Slim Trinity/Corona, E**) running **RGH**, **JTAG**, or **ABadAvatar** on kernel `2.0.17559.0`.
+- Designed for **Xbox 360 RGH** kernel `2.0.17559.0`.
 - Tested directly by the creator on an **Xbox 360 Slim (Corona) with RGH**.
 
 ### USB Bluetooth Adapters & USB Audio Devices
