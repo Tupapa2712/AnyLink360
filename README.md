@@ -154,7 +154,7 @@ Special thanks to the open-source projects and community work that made BT360 po
 
 ## Disclaimer
 
-**Use at your own risk.** The creator is **not responsible** for bricked consoles, data loss, or any damage to your console or accessories. BT360 was tested only on the creator's own Xbox 360 Slim.
+**Use at your own risk.** The creator is **not responsible** for bricked consoles, data loss, or any damage to your console or accessories. BT360 was tested only on the creator's own Xbox 360 Slim. **It is not recommended to try if you do not have rgh, try at your own risk, it is a beta prototype, the stable version for abadavatar and JTAG will be released in January**.
 
 **The code was created and guided with the help of Gemini AI**.
 
