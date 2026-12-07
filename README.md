@@ -4,7 +4,7 @@
 
 # BT360
 
-**BT360** is a free, open-source plugin and companion app for **Xbox 360 RGH**
+**BT360** is a free, open-source plugin and companion app for **Xbox 360 RGH** " It is not recommended to try if you do not have rgh, try at your own risk, it is a beta prototype, the stable version for abadavatar and JTAG will be released in January.
 
 Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**, **wired/wireless USB controllers** (up to **4 players at the same time**), **Bluetooth headphones or speakers**, and **USB headphones, headsets, or speakers** — all managed from a simple Xbox 360 app and right inside the Xbox Guide!
 
