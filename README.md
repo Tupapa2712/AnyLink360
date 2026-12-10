@@ -8,7 +8,7 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 
 ## ✨ What Can AnyLink 360 Do?
 
-- **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed.
+- **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed (sometimes).
 - **Bluetooth Audio & USB Audio:** Listen to game audio through Bluetooth headphones, earbuds, or speakers, or plug in a USB headset/DAC. If you unplug your USB headset, audio automatically switches back to Bluetooth.
 - **Vibration (Rumble) Support:** Supported wired and Bluetooth controllers vibrate naturally in games and in the built-in tester.
 - **Automatic Reconnection:** Once you pair a Bluetooth controller or headset, AnyLink remembers it (up to 16 saved devices) and reconnects automatically when you turn it on.
