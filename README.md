@@ -153,6 +153,8 @@ Thank you to these creators for their support and for sharing work that helped i
 - [InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch): USB security patching that enables custom USB peripherals on Xbox 360.
 - [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): Bluetooth and USB controller/audio development for Xbox 360, and community support.
 - [TommyNps — bt360-main_clone_fix-1.0](https://github.com/TommyNps/bt360-main_clone_fix-1.0): BT360 community fixes and improvements, including DS4 clone support, A2DP security, initialization order, and manager navigation.
+- [EinTim23 — HidDriver360](https://github.com/EinTim23/hiddriver360): Xbox 360 HID driver referenced for validating the XAM device-bind callback signature.
+- [Sean Barrett — stb_image](https://github.com/nothings/stb): image-loading library included in the AnyLink Manager (MIT or public-domain license).
 
 We appreciate their support and contributions to the Xbox 360 community.
 
