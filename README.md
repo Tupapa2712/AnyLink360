@@ -1,7 +1,7 @@
 # AnyLink 360
 
 **Edit:** Please note that **ABadAvatar** and **XeUnshackle** are currently **not compatible with Bluetooth audio** (USB audio and controller support work without any issues on both, though).
-**Use Bluetooth headphones, USB headsets, and PlayStation, Xbox, Wii, GameSir, 8BitDo, or PC controllers on your Xbox 360!**
+**Use USB audio and modern controllers on both RGH and ABadAvatar + XeUnshackle, plus Bluetooth audio on RGH / JTAG!**
 
 AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
 
@@ -10,11 +10,10 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 ## ✨ What Can AnyLink 360 Do?
 
 - **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed (sometimes).
-- **Bluetooth Audio & USB Audio:** Listen to game audio through Bluetooth headphones, earbuds, or speakers, or plug in a USB headset/DAC. If you unplug your USB headset, audio automatically switches back to Bluetooth.
+- **Bluetooth Audio & USB Audio:** Bluetooth audio is supported on RGH / JTAG. USB audio and controller support work on both RGH / JTAG and ABadAvatar + XeUnshackle.
 - **Vibration (Rumble) Support:** Supported wired and Bluetooth controllers vibrate naturally in games and in the built-in tester.
 - **Automatic Reconnection:** Once you pair a Bluetooth controller or headset, AnyLink remembers it (up to 16 saved devices) and reconnects automatically when you turn it on.
-- **Automatic Startup Detection (RGH / JTAG):** On RGH / JTAG consoles, leave your USB Bluetooth adapter plugged in and it is detected automatically when you power on the console.
-  - **Important Note for ABadAvatar + XeUnshackle:** Because of how the ABadAvatar exploit boots, automatic Bluetooth dongle detection at startup is **not possible yet**. Once your Xbox 360 finishes starting up, simply **unplug and plug the Bluetooth dongle back in** so the console detects it right away.
+- **Automatic Startup Detection (RGH / JTAG and ABadAvatar + XeUnshackle):** Leave your USB Bluetooth adapter plugged in; it is detected automatically when you power on the console.
 - **Easy App Included (AnyLink 360 Manager):**
   - Pair and manage Bluetooth headphones & controllers.
   - Test every button, analog stick, and vibration with a live on-screen controller diagram.
@@ -75,7 +74,6 @@ You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the *
 ### Step 3 — Restart & Enjoy!
 1. **Restart your Xbox 360** so the plugin loads.
 2. Plug in your USB Bluetooth adapter (or connect a controller / USB headset by cable).
-   - **ABadAvatar + XeUnshackle users:** Wait until your Xbox 360 finishes booting, then **unplug and plug your Bluetooth dongle back in** (hot-plug) so it is detected. Automatic startup detection is not possible yet on ABadAvatar due to how the exploit starts.
 3. Open **AnyLink 360 Manager** from Aurora.
    - If the top bar is **GREEN**, everything is ready!
    - Go to **Bluetooth** → **Scan BT Devices** to pair your headphones or wireless controllers.
@@ -128,7 +126,7 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 - **Third-Party Controller Not Responding at First (Only if it happens):** Occasionally, if the Xbox 360 does not respond to your third-party controller right away, connect an **original Xbox 360 controller** (wired or wireless) once so the console validates input. Once it responds, you can disconnect the original Xbox 360 controller and keep using your third-party controller (any brand) normally.
 - **Nintendo Switch Pro Controller (Not Compatible Yet):** The Switch Pro Controller is currently the **only incompatible controller**, both over USB cable (misaligned mapping) and over Bluetooth (unstable connection). A fix is planned for a future update.
-- **ABadAvatar + XeUnshackle Bluetooth Dongle Startup:** Automatic startup detection of the Bluetooth dongle is not possible yet on ABadAvatar due to how the exploit runs — unplug and plug the Bluetooth dongle back in once the console finishes booting.
+- **Bluetooth Dongle Not Detected:** If the dongle is not detected in a particular case, unplug it and plug it back in with the console already powered on.
 - **PS4 Controller over Bluetooth:** You may notice a slight input delay when playing wirelessly over Bluetooth.
 
 ---
