@@ -125,6 +125,3 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 ---
 
-## 🛠️ For Developers (Building from Source)
-
-Requires the Xbox 360 SDK (XEDK) and MSBuild 4.0. Run `build_variants.bat` to compile both plugin builds (`AnyLink360_RGH_JTAG.xex`, `AnyLink360_XeUnshackle.xex`) and the Manager (`default.xex`).
