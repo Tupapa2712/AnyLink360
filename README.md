@@ -2,7 +2,7 @@
 
 **Use Bluetooth headphones, USB headsets, and PlayStation, Xbox, Wii, GameSir, 8BitDo, or PC controllers on your Xbox 360!**
 
-AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH / JTAG** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
+AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
 
 ---
 
