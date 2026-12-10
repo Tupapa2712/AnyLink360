@@ -146,23 +146,21 @@ Every donation helps me keep improving AnyLink 360 and bring projects like this 
 ---
 
 
-## 🙏 Credits and thanks
+## Used in AnyLink
 
-**Used in AnyLink:**
+- **InvoxiPlayGames — UsbdSecPatch:** USB security patch that enables custom USB peripherals on Xbox 360.
 
-- [InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch): USB security patch used by AnyLink to enable custom USB peripherals on Xbox 360.
+### Bundled Third-Party Dependency
 
-**Bundled third-party dependency:**
+- **Sean Barrett — stb_image:** Image-loading library included in AnyLink Manager (MIT / Public Domain).
 
-- [Sean Barrett — stb_image](https://github.com/nothings/stb): image-loading library included in the AnyLink Manager (MIT or public-domain license).
+### Credits & Acknowledgments
 
-**Thanks and acknowledgments:**
+Special thanks to these creators for their research, shared findings, and support for the original BT360 project:
 
-Special thanks to these creators for their research, development, shared findings, and support for the original BT360:
-
-- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): thank you for your work on Bluetooth and USB controller/audio support for Xbox 360 and for your community support.
-- [TommyNps — bt360-main_clone_fix-1.0](https://github.com/TommyNps/bt360-main_clone_fix-1.0): thank you for your development, research, and support around the original BT360 project and Xbox 360 Bluetooth.
-- [EinTim23 — HidDriver360](https://github.com/EinTim23/hiddriver360): thank you for your research and work on Xbox 360 HID drivers.
+- **sebastian09781 — Blue360:** For pioneering Bluetooth and USB controller/audio support on Xbox 360 and supporting the community.
+- **TommyNps — bt360-main_clone_fix-1.0:** For research, fixes, and development around the original BT360 project and Xbox 360 Bluetooth.
+- **EinTim23 — HidDriver360:** For research and development on the Xbox 360 HID driver.
 
 ---
 
