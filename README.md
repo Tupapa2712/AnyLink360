@@ -2,6 +2,7 @@
 
 **Edit:** Please note that **ABadAvatar** and **XeUnshackle** are currently **not compatible with Bluetooth audio** (USB audio and controller support work without any issues on both, though).
 **Testing:** All tests were performed only on consoles running RGH and ABadAvatar + XeUnshackle.
+**Stealth server compatibility:** Compatible with stealth servers; personally tested with XBGuard on an RGH console.
 **Use USB audio and modern controllers on both RGH and ABadAvatar + XeUnshackle, plus Bluetooth audio on RGH!**
 
 AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
