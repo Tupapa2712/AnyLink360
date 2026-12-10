@@ -145,6 +145,19 @@ Every donation helps me keep improving AnyLink 360 and bring projects like this 
 
 ---
 
+
+## 🙏 Credits and thanks
+
+Thank you to these creators for their support and for sharing work that helped inform AnyLink 360:
+
+- [InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch): USB security patching that enables custom USB peripherals on Xbox 360.
+- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): Bluetooth and USB controller/audio development for Xbox 360, and community support.
+- [TommyNps — bt360-main_clone_fix-1.0](https://github.com/TommyNps/bt360-main_clone_fix-1.0): BT360 community fixes and improvements, including DS4 clone support, A2DP security, initialization order, and manager navigation.
+
+We appreciate their support and contributions to the Xbox 360 community.
+
+---
+
 ## ⚠️ Disclaimer
 
 Although AnyLink 360 has been thoroughly tested and verified on real hardware, **you install and use this software strictly at your own risk**. As the developer, **I am not responsible for any bricked, damaged, or malfunctioning consoles, or any data loss** resulting from its use.
