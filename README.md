@@ -148,15 +148,16 @@ Every donation helps me keep improving AnyLink 360 and bring projects like this 
 
 ## 🙏 Credits and thanks
 
-Thank you to these creators for their support and for sharing work that helped inform AnyLink 360:
+**Used in AnyLink:**
 
-- [InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch): USB security patching that enables custom USB peripherals on Xbox 360.
-- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): Bluetooth and USB controller/audio development for Xbox 360, and community support.
-- [TommyNps — bt360-main_clone_fix-1.0](https://github.com/TommyNps/bt360-main_clone_fix-1.0): BT360 community fixes and improvements, including DS4 clone support, A2DP security, initialization order, and manager navigation.
-- [EinTim23 — HidDriver360](https://github.com/EinTim23/hiddriver360): Xbox 360 HID driver referenced for validating the XAM device-bind callback signature.
+- [InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch): UsbdSecPatch is used by AnyLink for Xbox 360 USB security patching.
+- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): thank you for the research, development, and support shared with the Xbox 360 community.
+- [TommyNps — bt360-main_clone_fix-1.0](https://github.com/TommyNps/bt360-main_clone_fix-1.0): thank you for researching Bluetooth controller and A2DP issues and sharing your findings with the community.
+- [EinTim23 — HidDriver360](https://github.com/EinTim23/hiddriver360): thank you for your work and research on Xbox 360 HID drivers.
+**Bundled third-party dependency:**
 - [Sean Barrett — stb_image](https://github.com/nothings/stb): image-loading library included in the AnyLink Manager (MIT or public-domain license).
 
-We appreciate their support and contributions to the Xbox 360 community.
+These creators are acknowledged for their research, development, shared findings, and support. No source code from Blue360, bt360-main_clone_fix-1.0, or HidDriver360 is included in AnyLink.
 
 ---
 
