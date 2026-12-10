@@ -158,7 +158,7 @@ Every donation helps me keep improving AnyLink 360 and bring projects like this 
 
 **Thanks and acknowledgments:**
 
-Special thanks to these creators for their research, development, shared findings, and support for the original BT360 fork I created:
+Special thanks to these creators for their research, development, shared findings, and support for the original BT360:
 
 - [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): thank you for your work on Bluetooth and USB controller/audio support for Xbox 360 and for your community support.
 - [TommyNps — bt360-main_clone_fix-1.0](https://github.com/TommyNps/bt360-main_clone_fix-1.0): thank you for your development, research, and support around the original BT360 project and Xbox 360 Bluetooth.
