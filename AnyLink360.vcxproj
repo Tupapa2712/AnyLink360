@@ -1,0 +1,119 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|Xbox 360">
+      <Configuration>Release</Configuration>
+      <Platform>Xbox 360</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{A7E5B420-3600-4B7A-9F11-88C2D4E91001}</ProjectGuid>
+    <Keyword>Xbox360Proj</Keyword>
+    <RootNamespace>AnyLink360</RootNamespace>
+    <ProjectName>AnyLink360</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'">
+    <OutputFile>$(OutDir)AnyLink360.dll</OutputFile>
+    <ImageXexOutput>$(ProjectDir)build\AnyLink360.xex</ImageXexOutput>
+    <LinkIncremental>false</LinkIncremental>
+    <!-- 1 = RGH/JTAG (aplica UsbdSecPatch si falta)
+         0 = ABadAvatar/XeUnshackle (solo detecta; no toca el del sistema) -->
+    <AnyLinkUsbdSec Condition="'$(AnyLinkUsbdSec)'==''">1</AnyLinkUsbdSec>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <StringPooling>true</StringPooling>
+      <PreprocessorDefinitions>NDEBUG;_XBOX;XBOX;ANYLINK_INCLUDE_USBDSEC=$(AnyLinkUsbdSec);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <AdditionalDependencies>xapilib.lib;xboxkrnl.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalOptions>/DLL /ALIGN:128,4096 %(AdditionalOptions)</AdditionalOptions>
+      <ModuleDefinitionFile>AnyLink360.def</ModuleDefinitionFile>
+      <EntryPointSymbol>_DllMainCRTStartup</EntryPointSymbol>
+    </Link>
+    <ImageXex>
+      <BaseAddress>0x91D00000</BaseAddress>
+      <ConfigurationFile>AnyLink360.xml</ConfigurationFile>
+      <AdditionalSections></AdditionalSections>
+    </ImageXex>
+    <PostBuildEvent>
+      <Message>Convirtiendo AnyLink360.xex de Devkit a Retail desencriptado (xextool -m r -e d -c u -r a)...</Message>
+      <Command>"$(ProjectDir)tools\xextool.exe" -m r -e d -c u -r a "$(ProjectDir)build\AnyLink360.xex"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="src\anylink_ipc.h" />
+    <ClInclude Include="src\audio_capture.h" />
+    <ClInclude Include="src\audio_pipeline.h" />
+    <ClInclude Include="src\bt_chipset_db.h" />
+    <ClInclude Include="src\bt_hci_transport.h" />
+    <ClInclude Include="src\bt_hfp.h" />
+    <ClInclude Include="src\bt_hid.h" />
+    <ClInclude Include="src\bt_stack.h" />
+    <ClInclude Include="src\config_store.h" />
+    <ClInclude Include="src\compat.h" />
+    <ClInclude Include="src\hid_parse.h" />
+    <ClInclude Include="src\lang.h" />
+    <ClInclude Include="src\logger.h" />
+    <ClInclude Include="src\overlay.h" />
+    <ClInclude Include="src\remap.h" />
+    <ClInclude Include="src\sbc_encoder.h" />
+    <ClInclude Include="src\usb_bt_detector.h" />
+    <ClInclude Include="src\usb_bt_driver.h" />
+    <ClInclude Include="src\usb_audio.h" />
+    <ClInclude Include="src\usb_hid.h" />
+    <ClInclude Include="src\xinput_virtual.h" />
+    <ClInclude Include="src\xbox_hooks.h" />
+    <ClInclude Include="src\title_gate.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\audio_capture.cpp" />
+    <ClCompile Include="src\audio_pipeline.cpp" />
+    <ClCompile Include="src\ble_gatt.cpp" />
+    <ClCompile Include="src\ble_hogp.cpp" />
+    <ClCompile Include="src\ble_link.cpp" />
+    <ClCompile Include="src\bt_chipset_db.cpp" />
+    <ClCompile Include="src\bt_hci_transport.cpp" />
+    <ClCompile Include="src\bt_hfp.cpp" />
+    <ClCompile Include="src\bt_hid.cpp" />
+    <ClCompile Include="src\bt_stack.cpp" />
+    <ClCompile Include="src\config_store.cpp" />
+    <ClCompile Include="src\compat.cpp" />
+    <ClCompile Include="src\hid_parse.cpp" />
+    <ClCompile Include="src\usb_filter.cpp" />
+    <ClCompile Include="src\kbm_map.cpp" />
+    <ClCompile Include="src\lang.cpp" />
+    <ClCompile Include="src\logger.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\overlay.cpp" />
+    <ClCompile Include="src\remap.cpp" />
+    <ClCompile Include="src\sbc_encoder.cpp" />
+    <ClCompile Include="src\usb_bt_detector.cpp" />
+    <ClCompile Include="src\usb_bt_driver.cpp" />
+    <ClCompile Include="src\usb_audio.cpp" />
+    <ClCompile Include="src\usb_hid.cpp" />
+    <ClCompile Include="src\xinput_virtual.cpp" />
+    <ClCompile Include="src\xbox_hooks.cpp" />
+    <ClCompile Include="src\title_gate.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="AnyLink360.def" />
+    <None Include="AnyLink360.xml" />
+    <None Include="README.md" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

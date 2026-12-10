@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|Xbox 360">
+      <Configuration>Release</Configuration>
+      <Platform>Xbox 360</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{B8F6C531-3601-4C8B-8E22-99D3E5FA2002}</ProjectGuid>
+    <Keyword>Xbox360Proj</Keyword>
+    <RootNamespace>AnyLink360Manager</RootNamespace>
+    <ProjectName>AnyLink360Manager</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'">
+    <OutDir>Release\</OutDir>
+    <IntDir>Release\</IntDir>
+    <OutputFile>$(OutDir)AnyLink360Manager.exe</OutputFile>
+    <ImageXexOutput>$(ProjectDir)..\build\AnyLink360Manager\default.xex</ImageXexOutput>
+    <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <StringPooling>true</StringPooling>
+      <PreprocessorDefinitions>NDEBUG;_XBOX;XBOX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <AdditionalIncludeDirectories>.;..\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <AdditionalDependencies>d3d9.lib;xaudio2.lib;xmcore.lib;xapilib.lib;xboxkrnl.lib;xnet.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <StackReserveSize>262144</StackReserveSize>
+      <StackCommitSize>262144</StackCommitSize>
+    </Link>
+    <PreBuildEvent>
+      <Message>Compilando recursos SPA (Title ID 0xFFFF3601 + icon.png)...</Message>
+      <Command>"$(XEDK)\bin\win32\spac.exe" -nologo -noh -o "$(OutDir)spa.bin" "$(ProjectDir)AnyLink360Manager.xlast"</Command>
+    </PreBuildEvent>
+    <ImageXex>
+      <ConfigurationFile>xex.xml</ConfigurationFile>
+      <AdditionalSections>FFFF3601=$(OutDir)spa.bin</AdditionalSections>
+    </ImageXex>
+    <PostBuildEvent>
+      <Message>Convirtiendo default.xex a Retail desencriptado (xextool -m r -e d -c u -r a)...</Message>
+      <Command>"$(ProjectDir)..\tools\xextool.exe" -m r -e d -c u -r a "$(ProjectDir)..\build\AnyLink360Manager\default.xex"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="..\src\anylink_ipc.h" />
+    <ClInclude Include="ftp_server.h" />
+    <ClInclude Include="i18n.h" />
+    <ClInclude Include="ipc_client.h" />
+    <ClInclude Include="layout_images.h" />
+    <ClInclude Include="renderer.h" />
+    <ClInclude Include="shaders_compiled.h" />
+    <ClInclude Include="ui_audio.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ftp_server.cpp" />
+    <ClCompile Include="i18n.cpp" />
+    <ClCompile Include="ipc_client.cpp" />
+    <ClCompile Include="manager_app.cpp" />
+    <ClCompile Include="renderer.cpp" />
+    <ClCompile Include="stb_image_impl.cpp" />
+    <ClCompile Include="ui_audio.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="AnyLink360Manager.xlast" />
+    <None Include="icon.png" />
+    <None Include="shaders.hlsl" />
+    <None Include="xex.xml" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

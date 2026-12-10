@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <xex>
-  <titleid id="0x42543336"/>
+  <titleid id="0xFFFF3601"/>
+  <format>
+    <compressed/>
+  </format>
   <mediatypes>
-    <harddisk/>
+    <default/>
     <allpackages/>
   </mediatypes>
+  <gameregion>
+    <all/>
+  </gameregion>
 </xex>

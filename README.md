@@ -1,167 +1,126 @@
-<p align="center">
-  <img src="assets/bt360_banner.jpg" alt="BT360 — Bluetooth & USB Audio for Xbox 360" width="820" />
-</p>
+# AnyLink 360
 
-# BT360
+**Use Bluetooth headphones, USB headsets, and PlayStation, Nintendo, Xbox, or PC controllers on your Xbox 360!**
 
-**BT360** is a free, open-source plugin and companion app for **Xbox 360 RGH** " **It is not recommended to try if you do not have rgh, try at your own risk, it is a beta prototype, the stable version for abadavatar and JTAG will be released in January**.
-
-Plug a USB Bluetooth adapter into your Xbox 360 to use **Bluetooth controllers**, **wired/wireless USB controllers** (up to **4 players at the same time**), **Bluetooth headphones or speakers**, and **USB headphones, headsets, or speakers** — all managed from a simple Xbox 360 app and right inside the Xbox Guide!
+AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH / JTAG** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
 
 ---
 
-> [!NOTE]
-> **BT360 is currently in Beta.** Everything is actively being improved based on community testing. If you find any bug or want to report a controller, headset, or Bluetooth adapter, please open an [Issue](https://github.com/Tupapa2712/bt360/issues)!
+## ✨ What Can AnyLink 360 Do?
 
-## What's New in v1.2.0
+- **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Switch, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed.
+- **Bluetooth Audio & USB Audio:** Listen to game audio through Bluetooth headphones, earbuds, or speakers, or plug in a USB headset/DAC. If you unplug your USB headset, audio automatically switches back to Bluetooth.
+- **Vibration (Rumble) Support:** Supported wired and Bluetooth controllers vibrate naturally in games and in the built-in tester.
+- **Automatic Reconnection:** Once you pair a Bluetooth controller or headset, AnyLink remembers it (up to 16 saved devices) and reconnects automatically when you turn it on.
+- **Works Right at Startup:** Leave your USB Bluetooth adapter plugged into your Xbox 360 — it is detected automatically when you power on the console, with no need to unplug and replug it.
+- **Easy App Included (AnyLink 360 Manager):**
+  - Pair and manage Bluetooth headphones & controllers.
+  - Test every button, analog stick, and vibration with a live on-screen controller diagram.
+  - Remap any button or trigger with a step-by-step guided wizard.
+  - Switch between **5 languages** (English by default, Spanish, Portuguese, French, and Russian) and **5 color themes**.
+  - Quick on-screen status bar shows **GREEN** when the plugin is active and **RED** if it is not installed yet.
+  - Includes cover art, background, icon, and banner so it looks great automatically in Aurora.
+- **Quick In-Game Menu:** Hold **`LB + RB + BACK`** for 1 second inside games or Aurora to quickly switch audio output or test vibration.
+- **Safe for Your Console:** Never modifies your console's internal system memory (NAND), and never interferes with your Xbox Wi-Fi or USB drives.
 
-- **Universal USB Audio Support (USB-A & USB-C):** Plug in standard USB headphones, headsets, speakers, or DACs to hear your Xbox 360 games and menus immediately.
-- **Xbox Guide "Audio Devices" Menu (Guide Button → Media):** Open the Xbox Guide, go to **Media → Audio Devices**, and switch output (`Auto / Bluetooth / USB Audio`) or adjust output volume/mute and USB microphone volume/mute with visual bars without leaving your game (or press **`LB + RB + Y`** anytime!).
-- **Automatic Bluetooth Adapter Detection on Startup:** Your USB Bluetooth adapter is detected automatically when turning on the console while keeping Xbox 360 Wi-Fi working.
-- **New Guided Windows Installer (`BT360_Installer.exe`):** Install or update step-by-step over **Network/FTP** or **USB drive** (in English, Spanish, Portuguese, and French)
----
-
-## What It Does
-
-- **Up to 4 Controllers at Once:** Play with up to 4 controllers simultaneously, mixing Bluetooth controllers, USB / 2.4 GHz dongle controllers.
-- **Bluetooth & USB Headphones / Speakers:** Listen to your Xbox 360 games and menus on Bluetooth headphones/speakers (with auto-reconnect) or on any standard USB-A / USB-C headset, DAC, or speaker.
-- **Easy Volume & Mic Controls Anywhere:** Adjust volume, switch between Auto / Bluetooth / USB Audio, or mute your audio and USB mic from the **Xbox Guide → Media → Audio Devices**, from the BT360 app, or anytime while playing using controller shortcuts:
-  - `LB + RB + D-Pad Up` — Volume Up
-  - `LB + RB + D-Pad Down` — Volume Down
-  - `LB + RB + D-Pad Left` — Mute / Unmute Audio
-  - `LB + RB + Y` — Open Quick Audio & Mic Mixer
-- **All-in-One Plugin:** BT360 already includes everything from `UsbdSecPatch` and `hiddriver360` built in — so you can use **Bluetooth controllers, wired USB controllers, USB dongles/receivers, and USB/Bluetooth audio** with just `bt360.xex and bt360 manager`.
-- **Button Remapping & Vibration Support:** Customize buttons per controller (including clearing buttons to `None`) and enjoy rumble/vibration support on all compatible controllers.
+> **About Simultaneous Bluetooth Devices:** With the standard USB Bluetooth adapter used during testing, you can connect up to **2 Bluetooth devices at the same time** (for example, 1 headset + 1 controller, or 2 controllers). This limit comes from that specific adapter — using a better Bluetooth adapter may let you connect **more devices at the same time**.
 
 ---
 
-## How to Install
+## 📦 Which File Should I Download?
 
-> [!IMPORTANT]
-> **Do not load `UsbdSecPatch` or `hiddriver360` alongside BT360 in DashLaunch.** BT360 already includes their features built in, so running those extra plugins at the same time is unnecessary and may cause compatibility issues. Remove or disable them in `launch.ini` and use only `bt360.xex`. Some stealth servers can also cause issues, I have an RGH console and don’t experience any problems with them, but according to some comments on Abadavatar, fail if you have one enabled in DashLaunch.
+AnyLink 360 comes in two plugin versions — just pick the one that matches your Xbox 360:
 
-Download from the [Releases](https://github.com/Tupapa2712/bt360/releases) page:
-- **Easy way (Windows PC):** Run **`BT360_Installer.exe`** — it guides you step by step over **Network/FTP** or **USB drive**
-- **Manual way:** Copy **`bt360.xex`** (plugin) and **`bt360_manager.xex`** (app) using the steps below.
+| Your Xbox 360 Setup | Plugin File to Download |
+|---|---|
+| **RGH / JTAG** | **`AnyLink360_RGH_JTAG.xex`** |
+| **ABadAvatar + XeUnshackle** *(or BadUpdate)* | **`AnyLink360_XeUnshackle.xex`** |
 
-## Easy Installation (PC Installer via Network / FTP)
-
-You don't need to edit DashLaunch manually. `BT360_Installer.exe` does everything for you.
-
-### Before you start
-Make sure your PC and your Xbox 360 are connected to the **same home network**. Both Wi-Fi and Ethernet work
-
-### Step 1: Find your Xbox 360 FTP details in Aurora
-1. **Get your IP Address:** On the Aurora home screen, press the **Back** button on your controller. Look at the bottom-left corner of the screen—you'll see your IP address (for example, `192.168.1.50`).
-2. **Check your Username & Password:**
-   * Press **Start** on your controller.
-   * Go to **Modules** → **FTP Server**.
-   * Make sure the FTP Server is turned **On** (checked).
-   * Note down the **Username** and **Password** shown there (by default, both are usually `xboxftp`).
-
-### Step 2: Run the Installer
-1. Open **`BT360_Installer.exe`** on your Windows PC.
-2. Select **Network / FTP** mode.
-3. Type in the **IP Address**, **Username**, and **Password** from Step 1.
-4. Click **Connect** and follow the on screen steps the installer will automatically back up your `launch.ini`, find an empty plugin slot, disable conflicting plugins if needed, and copy the files for you.
-5. **Restart your Xbox 360** when finished and open **BT360 Manager** in aurora or your preferred launcher.
-
-*(No network on your Xbox 360? You can also select **USB Mode** inside the installer to prepare the files onto a USB flash drive.)*
-
-## Manual Installation (USB / FTP)
-
-### 1. Install the BT360 Plugin
-1. Copy `bt360.xex` to the root of your Xbox 360 hard drive (`Hdd1:\bt360.xex`).
-2. Open **DashLaunch** (or edit `Hdd1:\launch.ini`) and add it to any free plugin slot:
-   ```ini
-   [Plugins]
-   plugin1 = Hdd1:\bt360.xex
-   ```
-   *(If `plugin1` is already taken, use `plugin2`, `plugin3`, `plugin4`, or `plugin5`.)*
-3. Save `launch.ini` and restart your Xbox 360.
-
-### 2. Install the BT360 App
-1. Copy `bt360_manager.xex` to a folder on your hard drive, such as:
-   ```text
-   Hdd1:\Apps\BT360\bt360_manager.xex
-   ```
-2. Open it from **Aurora** or your preferred launcher.
-
-## Post-installation
-
-### 3. Connect Your Controllers & Audio
-- **Bluetooth:** Plug in your USB Bluetooth adapter, open **BT360**, press `RB` to go to **Bluetooth**, put your controller or headphones in **pairing mode**, and press **`X`** to scan.
-  - *Tip for Original PS3 Controllers:* Plug it into the Xbox 360 with a USB cable for a couple of seconds, then unplug it and press the PS button — it pairs automatically after you restart the Xbox 360.
-- **USB Audio:** Just plug your USB headset, speaker, or DAC into any Xbox 360 USB port.
+You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the **AnyLink 360 Manager** app, sound effects, and Aurora cover/background artwork.
 
 ---
 
-## Compatibility & Community Testing
+## 🚀 Easy Step-by-Step Installation
 
-### Console Compatibility
-- Designed for **Xbox 360 RGH** kernel `2.0.17559.0`.
-- Tested directly by the creator on an **Xbox 360 Slim (Corona) with RGH**.
+### Step 1 — Install the Plugin
+1. Download the plugin file for your console (`AnyLink360_RGH_JTAG.xex` **or** `AnyLink360_XeUnshackle.xex`).
+2. **Rename it** to **`AnyLink360.xex`**.
+3. Copy `AnyLink360.xex` into your **`Plugins`** folder (for example: `Hdd1:\Plugins\AnyLink360.xex` on RGH/JTAG, or `Usb0:\Plugins\AnyLink360.xex` on ABadAvatar + XeUnshackle).
+4. Enable it in **DashLaunch** (or open your `launch.ini` file and add it to a free plugin slot under `[Plugins]`):
+   - **On RGH / JTAG:**
+     ```ini
+     plugin5 = Hdd:\Plugins\AnyLink360.xex
+     ```
+   - **On ABadAvatar + XeUnshackle (USB):**
+     ```ini
+     plugin2 = Usb:\Plugins\AnyLink360.xex
+     ```
+   *(Use any free slot number from `plugin1` to `plugin5` — do not overwrite your existing plugins.)*
 
-### USB Bluetooth Adapters & USB Audio Devices
+### Step 2 — Install the Manager App & Aurora Artwork
+1. Unzip **`AnyLink360_Manager_v1.0.zip`** on your PC.
+2. Copy the **`Apps`** folder to the root of your Xbox 360 hard drive (`Hdd1:\`) or USB drive (`Usb0:\`).
+   - Your Manager will be at: `Apps\AnyLink 360 Manager\default.xex`
+3. *(Optional, for Aurora artwork)* Copy the **`Aurora`** folder from the zip into your drive root (or copy `GameData\FFFF3601_00000189\` into your `Aurora\Data\GameData\` folder) so Aurora automatically displays the cover, background, icon, and banner.
 
-BT360 works with standard plug-and-play USB bluetooth adapters 4.0 through 6.0 and standard USB Audio headsets/speakers/DACs.
-
-|Device that I used| Type | Status | Notes |
-| :--- | :--- | :--- | :--- |
-| **CSR8510 A10**  | Bluetooth 4.0 Adapter | **Working** | Tested and verified (controllers + audio) |
-| **USB headphones or speakers** (USB-A / USB-C) | USB Audio Headset | **Working** | Tested and verified (plug & play USB audio) |
-
-**If it doesn't detect it, simply unplug and plug it back in while the console is turned on**
-
-### Controllers — Compatibility List
-BT360 supports **Bluetooth controllers**, **wired USB controllers**, and **2.4 GHz USB dongle controllers**:
-
-| Controller | Connection | Status |
-| :--- | :--- | :--- |
-| **Original PS3 (DualShock 3)** | Bluetooth & USB Cable | **Fully Supported & Tested** |
-| **GameSir Controllers** | USB Cable & 2.4 GHz Dongle | **Fully Supported & Tested** |
-| **Generic Bluetooth Controllers (e.g. Ipega)** | Bluetooth | **Compatible** *(note: some models cannot remap all buttons cleanly due to how they send button signals)* |
-| **PlayStation 4 (DualShock 4)** | Bluetooth / USB Cable | **edit: Fixed; I will include it in the 1.3.0 update** |
-| **Xbox One S / Xbox Series X\|S** | Bluetooth (BLE) | *Built in — untested, please try and report!* *(Wired USB not supported)* |
-| **PlayStation 5 (DualSense)** | Bluetooth & USB Cable | *Built in — untested, please try and report!* |
-| **Nintendo Switch Pro** | Bluetooth & USB Cable | **NOT Compatible** |
-| **Nintendo Wii Remote / Wii U Pro** | Bluetooth | *Built in — untested, please try and report!* |
-| **GameCube / PS2 Controllers** | Generic USB HID Adapter | *Generic HID USB adapters only — untested* |
-
-If you try BT360 with any untested controller, USB headset, or Bluetooth dongle, please share how it went in [Issues](https://github.com/Tupapa2712/bt360/issues)!
+### Step 3 — Restart & Enjoy!
+1. **Restart your Xbox 360** so the plugin loads.
+2. Plug in your USB Bluetooth adapter (or connect a controller / USB headset by cable).
+3. Open **AnyLink 360 Manager** from Aurora.
+   - If the top bar is **GREEN**, everything is ready!
+   - Go to **Bluetooth** → **Scan BT Devices** to pair your headphones or wireless controllers.
 
 ---
 
-## Transparency & Checksums
+## 🎮 Compatible Controllers
 
-- **Full Source Code Included:** All source code for `bt360.xex`, `bt360_manager.xex`, and `BT360_Installer.exe` is published openly here for complete transparency.
-- **SHA-256 Checksums:** Every release includes a `SHA256SUMS.txt` file (and hashes in the release notes) so you can verify your downloads.
-
----
-
-## Credits
-
-Special thanks to the open-source projects and community work that made BT360 possible:
-
-- **[TimeoutTim — usb-audio-x360](https://github.com/TimeoutTim/usb-audio-x360)** — Architectural reference and inspiration for Xbox 360 USB audio and native Xbox Guide Media-tab audio controls
-- **[BlueKitchen BTstack](https://github.com/bluekitchen/btstack)** — Bluetooth stack
-- **Bluedroid SBC** — Bluetooth audio codec
-- **[InvoxiPlayGames — UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch)** — Xbox 360 USB patch research
-- **[EinTim23 — hiddriver360](https://github.com/EinTim23/hiddriver360)** & the Xbox 360 Homebrew Community — Controller driver and console research
-- **Google Gemini AI** — Most of the code in this project was written with the assistance of Google Gemini.
+| Controller | USB Cable | Bluetooth | Vibration | Home / Guide Button | Notes |
+|---|:---:|:---:|:---:|:---:|---|
+| **PlayStation 3 (DualShock 3 / Sixaxis)** | ✅ | ✅ | ✅ | ✅ | Plug in by USB cable once to link it to your Xbox 360; after that, just press the PS button to connect wirelessly. |
+| **PlayStation 4 (DualShock 4 & clones)** | ✅ | ✅ | ✅ | ✅ | Works great by cable and Bluetooth with player lightbar colors. *(See Known Issues below for slight BT delay.)* |
+| **PlayStation 5 (DualSense)** | ✅ | ✅ | ✅ | ✅ | Works by USB cable and Bluetooth with full vibration. |
+| **Nintendo Switch Pro Controller** | ✅* | ✅ | ✅ | ✅ | Full Bluetooth support with vibration. *(See Known Issues below for wired USB mapping.)* |
+| **Xbox One & Xbox Series X\|S** | ✅ | ✅ | ✅ | ✅ | Works by USB cable and Bluetooth. |
+| **GameSir Controllers** *(Nova, T4, G4/G7, Cyclone, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in Xbox/XInput, PS4, Switch Pro, and Android/DirectInput modes. |
+| **8BitDo Controllers** *(Pro 2, Ultimate, SN30, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in XInput, PS4, Switch, and DirectInput modes. |
+| **Original Xbox Controllers (USB Adapters)** | ✅ | — | ✅ | — | Classic Xbox controllers via USB adapter supported. |
+| **Nintendo Wii Remote / Classic** | — | ✅ | ✅ | ✅ | Connects via Bluetooth with player LEDs and vibration. |
+| **Generic PC / Android Controllers** *(XInput & DirectInput)* | ✅ | ✅ | ✅ (USB) | Optional | If any button feels out of place, use the Manager's **Guided Remap Wizard** to set it up in seconds. |
+| **USB / Bluetooth Keyboard & Mouse** | ✅ | ✅ | — | Mapped | Optional feature you can turn on inside Controls settings. |
 
 ---
 
-## Disclaimer
+## 📡 Compatible Bluetooth Adapters & Audio Devices
 
-**Use at your own risk.** The creator is **not responsible** for bricked consoles, data loss, or any damage to your console or accessories. BT360 was tested only on the creator's own Xbox 360 Slim. **It is not recommended to try if you do not have rgh, try at your own risk, it is a beta prototype, the stable version for abadavatar and JTAG will be released in January**.
+Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 360:
 
-**The code was created and guided with the help of Gemini AI**.
+| Bluetooth Adapter / Audio Type | Compatibility | Notes |
+|---|:---:|---|
+| **CSR 4.0 USB Dongles (CSR8510 & generic CSR clones)** | ✅ Recommended | Tested and reliable for startup detection, headphones, and controllers. Supports up to **2 Bluetooth devices at once** on this dongle. |
+| **Barrot Bluetooth 5.0 / 5.3 USB Dongles** | ✅ Supported | Plug-and-play support. |
+| **Intel Bluetooth 4.0 – 5.2 Adapters** | ✅ Supported | Plug-and-play support. |
+| **Generic Standard USB Bluetooth 4.0 – 5.4+ Dongles** | ✅ Supported | Works automatically with the universal Bluetooth driver. Better dongles may support more than 2 simultaneous devices. |
+| **Realtek (TP-Link UB500 / RTL8761B) & Broadcom** | ⚠️ Depends on adapter | Some units work right away; others need chipset firmware files to initialize. |
+| **Bluetooth Headphones, Earbuds & Speakers** | ✅ Supported | Clean stereo game audio plus voice/microphone mode. |
+| **USB Headsets, Speakers & Audio Adapters (USB Audio)** | ✅ Supported | Plug in by USB for instant audio; unplugging automatically switches back to Bluetooth. |
 
 ---
 
-## Support the Project
+## 🕹️ Helpful Shortcuts
 
-If BT360 is useful to you and you'd like to support future updates, you can buy me a coffee on Ko-fi:
+- **Quick In-Game Menu:** Hold **`LB + RB + BACK`** for 1 second.
+- **Controller Tester:** Hold **`X`** to test vibration · Hold **`START + BACK`** (1s) to switch Player 1–4 · Hold **`B`** to go back.
+- **Button Remap Wizard:** Follow the on-screen prompts · Hold **`START + BACK`** (2s) to cancel anytime · Wait **8 seconds** to skip a button your controller doesn't have.
 
-[![Support on Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/tupapa2712)
+---
+
+## ⚠️ Known Issues (AnyLink 1.0)
+
+- **PS4 Controller over Bluetooth:** You may notice a slight input delay when playing wirelessly over Bluetooth.
+- **Nintendo Switch Pro Controller over USB Cable:** Default button mapping over USB cable is currently misaligned. *(You can fix it right away using the Manager's **Guided Remap Wizard**, or use Bluetooth — a native fix is planned for the next update.)*
+
+---
+
+## 🛠️ For Developers (Building from Source)
+
+Requires the Xbox 360 SDK (XEDK) and MSBuild 4.0. Run `build_variants.bat` to compile both plugin builds (`AnyLink360_RGH_JTAG.xex`, `AnyLink360_XeUnshackle.xex`) and the Manager (`default.xex`).
