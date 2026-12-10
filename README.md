@@ -12,7 +12,8 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 - **Bluetooth Audio & USB Audio:** Listen to game audio through Bluetooth headphones, earbuds, or speakers, or plug in a USB headset/DAC. If you unplug your USB headset, audio automatically switches back to Bluetooth.
 - **Vibration (Rumble) Support:** Supported wired and Bluetooth controllers vibrate naturally in games and in the built-in tester.
 - **Automatic Reconnection:** Once you pair a Bluetooth controller or headset, AnyLink remembers it (up to 16 saved devices) and reconnects automatically when you turn it on.
-- **Works Right at Startup:** Leave your USB Bluetooth adapter plugged into your Xbox 360 — it is detected automatically when you power on the console, with no need to unplug and replug it.
+- **Automatic Startup Detection (RGH / JTAG):** On RGH / JTAG consoles, leave your USB Bluetooth adapter plugged in and it is detected automatically when you power on the console.
+  - **Important Note for ABadAvatar + XeUnshackle:** Because of how the ABadAvatar exploit boots, automatic Bluetooth dongle detection at startup is **not possible yet**. Once your Xbox 360 finishes starting up, simply **unplug and plug the Bluetooth dongle back in** so the console detects it right away.
 - **Easy App Included (AnyLink 360 Manager):**
   - Pair and manage Bluetooth headphones & controllers.
   - Test every button, analog stick, and vibration with a live on-screen controller diagram.
@@ -21,7 +22,7 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
   - Quick on-screen status bar shows **GREEN** when the plugin is active and **RED** if it is not installed yet.
   - Includes cover art, background, icon, and banner so it looks great automatically in Aurora.
 - **Quick In-Game Menu:** Hold **`LB + RB + BACK`** for 1 second inside games or Aurora to quickly switch audio output or test vibration.
-- **Safe for Your Console:** Never modifies your console's internal system memory (NAND), and never interferes with your Xbox Wi-Fi or USB drives.
+- **Safe & Stable (All Major Stability Issues Fixed):** Never modifies your console's internal system memory (NAND). All previous issues with **console crashes, red lights, Error E71, data corruption, Wi-Fi lockups, and USB port/drive lockups** have been **completely fixed** — tested and verified on an **Xbox 360 Slim E (Winchester motherboard)** as well as RGH consoles.
 
 > **About Simultaneous Bluetooth Devices:** With the standard USB Bluetooth adapter used during testing, you can connect up to **2 Bluetooth devices at the same time** (for example, 1 headset + 1 controller, or 2 controllers). This limit comes from that specific adapter — using a better Bluetooth adapter may let you connect **more devices at the same time**.
 
@@ -66,6 +67,7 @@ You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the *
 ### Step 3 — Restart & Enjoy!
 1. **Restart your Xbox 360** so the plugin loads.
 2. Plug in your USB Bluetooth adapter (or connect a controller / USB headset by cable).
+   - **ABadAvatar + XeUnshackle users:** Wait until your Xbox 360 finishes booting, then **unplug and plug your Bluetooth dongle back in** (hot-plug) so it is detected. Automatic startup detection is not possible yet on ABadAvatar due to how the exploit starts.
 3. Open **AnyLink 360 Manager** from Aurora.
    - If the top bar is **GREEN**, everything is ready!
    - Go to **Bluetooth** → **Scan BT Devices** to pair your headphones or wireless controllers.
@@ -116,6 +118,7 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 ## ⚠️ Known Issues (AnyLink 1.0)
 
+- **ABadAvatar + XeUnshackle Bluetooth Dongle Startup:** Automatic startup detection of the Bluetooth dongle is not possible yet on ABadAvatar due to how the exploit runs — unplug and plug the Bluetooth dongle back in once the console finishes booting.
 - **PS4 Controller over Bluetooth:** You may notice a slight input delay when playing wirelessly over Bluetooth.
 - **Nintendo Switch Pro Controller over USB Cable:** Default button mapping over USB cable is currently misaligned. *(You can fix it right away using the Manager's **Guided Remap Wizard**, or use Bluetooth — a native fix is planned for the next update.)*
 
