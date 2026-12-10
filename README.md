@@ -118,6 +118,7 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 ## ⚠️ Known Issues (AnyLink 1.0)
 
+- **Third-Party Controller Not Responding at First (Only if it happens):** Occasionally, if the Xbox 360 does not respond to your third-party controller right away, connect an **original Xbox 360 controller** (wired or wireless) once so the console validates input. Once it responds, you can disconnect the original Xbox 360 controller and keep using your third-party controller (any brand) normally.
 - **Nintendo Switch Pro Controller (Not Compatible Yet):** The Switch Pro Controller is currently the **only incompatible controller**, both over USB cable (misaligned mapping) and over Bluetooth (unstable connection). A fix is planned for a future update.
 - **ABadAvatar + XeUnshackle Bluetooth Dongle Startup:** Automatic startup detection of the Bluetooth dongle is not possible yet on ABadAvatar due to how the exploit runs — unplug and plug the Bluetooth dongle back in once the console finishes booting.
 - **PS4 Controller over Bluetooth:** You may notice a slight input delay when playing wirelessly over Bluetooth.
