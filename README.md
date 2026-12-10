@@ -110,9 +110,9 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 ## 🕹️ Helpful Shortcuts
 
-- **Quick In-Game Menu:** Hold **`LB + RB + BACK`** for 1 second.
-- **Controller Tester:** Hold **`X`** to test vibration · Hold **`START + BACK`** (1s) to switch Player 1–4 · Hold **`B`** to go back.
-- **Button Remap Wizard:** Follow the on-screen prompts · Hold **`START + BACK`** (2s) to cancel anytime · Wait **8 seconds** to skip a button your controller doesn't have.
+- **Quick In-Game Menu:** Hold **`LB + RB + BACK`** for 3 second.
+- **Controller Tester on manager:** Hold **`X`** to test vibration · Hold **`START + BACK`** (1s) to switch Player 1–4 · Hold **`B`** to go back.
+- **Button Remap Wizard on manager:** Follow the on-screen prompts · Hold **`START + BACK`** (2s) to cancel anytime · Wait **8 seconds** to skip a button your controller doesn't have.
 
 ---
 
