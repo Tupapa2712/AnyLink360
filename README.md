@@ -35,18 +35,6 @@ Real captures of **AnyLink 360 Manager** from the GitHub release **`anylink-v1.0
 ### Main Menu
 ![AnyLink 360 Manager main menu](docs/screenshots/01-hub.png)
 
-### Bluetooth
-![Bluetooth device scan and management](docs/screenshots/02-bluetooth.png)
-
-### USB Audio
-![USB audio device, channels and routing](docs/screenshots/04-usb-audio.png)
-
-### Controls & Peripherals
-![Controllers, keyboard and mouse, battery and remap options](docs/screenshots/05-controls-peripherals.png)
-
-### Settings
-![Language, theme and advanced mode settings](docs/screenshots/08-settings.png)
-
 ---
 
 ## 📦 Which File Should I Download?
