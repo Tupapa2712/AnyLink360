@@ -38,9 +38,6 @@ Real captures of **AnyLink 360 Manager** from the GitHub release **`anylink-v1.0
 ### Bluetooth
 ![Bluetooth device scan and management](docs/screenshots/02-bluetooth.png)
 
-### Bluetooth Audio
-![Bluetooth audio output, microphone and volume controls](docs/screenshots/03-bluetooth-audio.png)
-
 ### USB Audio
 ![USB audio device, channels and routing](docs/screenshots/04-usb-audio.png)
 
