@@ -28,6 +28,36 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 
 ---
 
+## 🖼️ Screenshots
+
+Real captures of **AnyLink 360 Manager** from the GitHub release **`anylink-v1.0`**, with the plugin loaded in Xenia (2560×1440):
+
+### Main Menu
+![AnyLink 360 Manager main menu](docs/screenshots/01-hub.png)
+
+### Bluetooth
+![Bluetooth device scan and management](docs/screenshots/02-bluetooth.png)
+
+### Bluetooth Audio
+![Bluetooth audio output, microphone and volume controls](docs/screenshots/03-bluetooth-audio.png)
+
+### USB Audio
+![USB audio device, channels and routing](docs/screenshots/04-usb-audio.png)
+
+### Controls & Peripherals
+![Controllers, keyboard and mouse, battery and remap options](docs/screenshots/05-controls-peripherals.png)
+
+### Controller Tester & Vibration
+![Live gamepad tester with vibration](docs/screenshots/06-gamepad-tester.png)
+
+### Button Remap
+![Guided remap wizard and per-button remapping](docs/screenshots/07-remap-controls.png)
+
+### Settings
+![Language, theme and advanced mode settings](docs/screenshots/08-settings.png)
+
+---
+
 ## 📦 Which File Should I Download?
 
 AnyLink 360 comes in two plugin versions — just pick the one that matches your Xbox 360:
