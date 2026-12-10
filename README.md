@@ -1,7 +1,8 @@
 # AnyLink 360
 
 **Edit:** Please note that **ABadAvatar** and **XeUnshackle** are currently **not compatible with Bluetooth audio** (USB audio and controller support work without any issues on both, though).
-**Use USB audio and modern controllers on both RGH and ABadAvatar + XeUnshackle, plus Bluetooth audio on RGH / JTAG!**
+**Testing:** All tests were performed only on consoles running RGH and ABadAvatar + XeUnshackle.
+**Use USB audio and modern controllers on both RGH and ABadAvatar + XeUnshackle, plus Bluetooth audio on RGH!**
 
 AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
 
@@ -10,10 +11,10 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 ## ✨ What Can AnyLink 360 Do?
 
 - **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed (sometimes).
-- **Bluetooth Audio & USB Audio:** Bluetooth audio is supported on RGH / JTAG. USB audio and controller support work on both RGH / JTAG and ABadAvatar + XeUnshackle.
+- **Bluetooth Audio & USB Audio:** Bluetooth audio is supported on RGH. USB audio and controller support work on both RGH and ABadAvatar + XeUnshackle.
 - **Vibration (Rumble) Support:** Supported wired and Bluetooth controllers vibrate naturally in games and in the built-in tester.
 - **Automatic Reconnection:** Once you pair a Bluetooth controller or headset, AnyLink remembers it (up to 16 saved devices) and reconnects automatically when you turn it on.
-- **Automatic Startup Detection (RGH / JTAG and ABadAvatar + XeUnshackle):** Leave your USB Bluetooth adapter plugged in; it is detected automatically when you power on the console.
+- **Automatic Startup Detection (RGH and ABadAvatar + XeUnshackle):** Leave your USB Bluetooth adapter plugged in; it is detected automatically when you power on the console.
 - **Easy App Included (AnyLink 360 Manager):**
   - Pair and manage Bluetooth headphones & controllers.
   - Test every button, analog stick, and vibration with a live on-screen controller diagram.
@@ -22,7 +23,7 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
   - Quick on-screen status bar shows **GREEN** when the plugin is active and **RED** if it is not installed yet.
   - Includes cover art, background, icon, and banner so it looks great automatically in Aurora.
 - **Quick In-Game Menu:** Hold **`LB + RB + BACK`** for 1 second inside games or Aurora to quickly switch audio output or test vibration.
-- **Safe & Stable (All Major Stability Issues Fixed):** Never modifies your console's internal system memory (NAND). All previous issues with **console crashes, red lights, Error E71, data corruption, Wi-Fi lockups, and USB port/drive lockups** have been **completely fixed** — tested and verified on an **Xbox 360 Slim E (Winchester motherboard)** as well as RGH consoles.
+- **Tested on RGH and ABadAvatar + XeUnshackle:** Tests were performed only on consoles running these two setups, including an Xbox 360 Slim E (Winchester motherboard).
 
 > **About Simultaneous Bluetooth Devices:** With the standard USB Bluetooth adapter used during testing, you can connect up to **2 Bluetooth devices at the same time** (for example, 1 headset + 1 controller, or 2 controllers). This limit comes from that specific adapter — using a better Bluetooth adapter may let you connect **more devices at the same time**.
 
@@ -41,7 +42,7 @@ AnyLink 360 comes in two plugin versions — just pick the one that matches your
 
 | Your Xbox 360 Setup | Plugin File to Download |
 |---|---|
-| **RGH / JTAG** | **`AnyLink360_RGH_JTAG.xex`** |
+| **RGH** | **`AnyLink360_RGH.xex`** |
 | **ABadAvatar + XeUnshackle** *(or BadUpdate)* | **`AnyLink360_XeUnshackle.xex`** |
 
 You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the **AnyLink 360 Manager** app, sound effects, and Aurora cover/background artwork.
@@ -51,11 +52,11 @@ You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the *
 ## 🚀 Easy Step-by-Step Installation
 
 ### Step 1 — Install the Plugin
-1. Download the plugin file for your console (`AnyLink360_RGH_JTAG.xex` **or** `AnyLink360_XeUnshackle.xex`).
+1. Download the plugin file for your console (`AnyLink360_RGH.xex` **or** `AnyLink360_XeUnshackle.xex`).
 2. **Rename it** to **`AnyLink360.xex`**.
-3. Copy `AnyLink360.xex` into your **`Plugins`** folder (for example: `Hdd1:\Plugins\AnyLink360.xex` on RGH/JTAG, or `Usb0:\Plugins\AnyLink360.xex` on ABadAvatar + XeUnshackle).
+3. Copy `AnyLink360.xex` into your **`Plugins`** folder (for example: `Hdd1:\Plugins\AnyLink360.xex` on RGH, or `Usb0:\Plugins\AnyLink360.xex` on ABadAvatar + XeUnshackle).
 4. Enable it in **DashLaunch** (or open your `launch.ini` file and add it to a free plugin slot under `[Plugins]`):
-   - **On RGH / JTAG:**
+   - **On RGH:**
      ```ini
      plugin5 = Hdd:\Plugins\AnyLink360.xex
      ```
@@ -104,7 +105,7 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 | Bluetooth Adapter / Audio Type | Compatibility | Notes |
 |---|:---:|---|
-| **CSR 4.0 USB Dongles (CSR8510 & generic CSR clones)** | ✅ Recommended | Tested and reliable for startup detection, headphones, and controllers. Supports up to **2 Bluetooth devices at once** on this dongle. |
+| **CSR 4.0 USB Dongles (CSR8510 & generic CSR clones)** | ✅ Recommended | Tested on RGH and ABadAvatar + XeUnshackle for startup detection and controller support. Bluetooth audio is supported on RGH. |
 | **Barrot Bluetooth 5.0 / 5.3 USB Dongles** | ✅ Supported | Plug-and-play support. |
 | **Intel Bluetooth 4.0 – 5.2 Adapters** | ✅ Supported | Plug-and-play support. |
 | **Generic Standard USB Bluetooth 4.0 – 5.4+ Dongles** | ✅ Supported | Works automatically with the universal Bluetooth driver. Better dongles may support more than 2 simultaneous devices. |
