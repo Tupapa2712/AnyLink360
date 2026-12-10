@@ -8,7 +8,7 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 
 ## ✨ What Can AnyLink 360 Do?
 
-- **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Switch, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed.
+- **Play as Player 1 Without an Xbox 360 Controller:** Connect a PS3, PS4, PS5, Xbox One/Series, GameSir, 8BitDo, or PC controller and use it right away as Player 1 (up to 4 players at once) — no original Xbox 360 controller needed.
 - **Bluetooth Audio & USB Audio:** Listen to game audio through Bluetooth headphones, earbuds, or speakers, or plug in a USB headset/DAC. If you unplug your USB headset, audio automatically switches back to Bluetooth.
 - **Vibration (Rumble) Support:** Supported wired and Bluetooth controllers vibrate naturally in games and in the built-in tester.
 - **Automatic Reconnection:** Once you pair a Bluetooth controller or headset, AnyLink remembers it (up to 16 saved devices) and reconnects automatically when you turn it on.
@@ -81,7 +81,7 @@ You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the *
 | **PlayStation 3 (DualShock 3 / Sixaxis)** | ✅ | ✅ | ✅ | ✅ | Plug in by USB cable once to link it to your Xbox 360; after that, just press the PS button to connect wirelessly. |
 | **PlayStation 4 (DualShock 4 & clones)** | ✅ | ✅ | ✅ | ✅ | Works great by cable and Bluetooth with player lightbar colors. *(See Known Issues below for slight BT delay.)* |
 | **PlayStation 5 (DualSense)** | ✅ | ✅ | ✅ | ✅ | Works by USB cable and Bluetooth with full vibration. |
-| **Nintendo Switch Pro Controller** | ✅* | ✅ | ✅ | ✅ | Full Bluetooth support with vibration. *(See Known Issues below for wired USB mapping.)* |
+| **Nintendo Switch Pro Controller** | ❌ | ❌ | ❌ | ❌ | **Only incompatible controller right now** (unstable over Bluetooth and misaligned mapping over USB cable). |
 | **Xbox One & Xbox Series X\|S** | ✅ | ✅ | ✅ | ✅ | Works by USB cable and Bluetooth. |
 | **GameSir Controllers** *(Nova, T4, G4/G7, Cyclone, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in Xbox/XInput, PS4, Switch Pro, and Android/DirectInput modes. |
 | **8BitDo Controllers** *(Pro 2, Ultimate, SN30, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in XInput, PS4, Switch, and DirectInput modes. |
@@ -118,9 +118,9 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 ## ⚠️ Known Issues (AnyLink 1.0)
 
+- **Nintendo Switch Pro Controller (Not Compatible Yet):** The Switch Pro Controller is currently the **only incompatible controller**, both over USB cable (misaligned mapping) and over Bluetooth (unstable connection). A fix is planned for a future update.
 - **ABadAvatar + XeUnshackle Bluetooth Dongle Startup:** Automatic startup detection of the Bluetooth dongle is not possible yet on ABadAvatar due to how the exploit runs — unplug and plug the Bluetooth dongle back in once the console finishes booting.
 - **PS4 Controller over Bluetooth:** You may notice a slight input delay when playing wirelessly over Bluetooth.
-- **Nintendo Switch Pro Controller over USB Cable:** Default button mapping over USB cable is currently misaligned. *(You can fix it right away using the Manager's **Guided Remap Wizard**, or use Bluetooth — a native fix is planned for the next update.)*
 
 ---
 
