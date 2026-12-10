@@ -408,6 +408,7 @@ struct DriverGlobalState {
     short              resamplePrevR;
     volatile LONG      testToneRemainingSamples;
     volatile LONG      testToneContinuous;
+    volatile LONG      audioExitPauseUntilMs;
     u32                testTonePhase;
     volatile LONG      lastBulkOutUsbdStatus;
     bool               pcmCheckLogged;
@@ -2944,6 +2945,21 @@ void UsbBtDriver::StopAudioForExit() {
 #endif
 }
 
+void UsbBtDriver::PauseAudioForTitleExit(unsigned int pauseMs) {
+#ifdef _XBOX
+    __try {
+        const DWORD until = GetTickCount() + static_cast<DWORD>(pauseMs ? pauseMs : 7000u);
+        InterlockedExchange(&g_drv.audioExitPauseUntilMs, static_cast<LONG>(until ? until : 1u));
+        g_drv.pcmStageShorts = 0;
+        LogInfo("[BT-AUDIO] A2DP/MEC pausado %u ms por transicion a Aurora (ACL BT activo).",
+                static_cast<unsigned>(pauseMs ? pauseMs : 7000u));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+#else
+    (void)pauseMs;
+#endif
+}
+
 void UsbBtDriver::SetOhciRescanEnabled(bool enabled) {
 #ifdef _XBOX
     (void)enabled;
@@ -3245,6 +3261,36 @@ void UsbBtDriver::WorkerThreadLoop() {
                 }
 
                 if (g_drv.btStack.IsStreamActive()) {
+                    const DWORD exitPauseUntil = static_cast<DWORD>(
+                        InterlockedCompareExchange(&g_drv.audioExitPauseUntilMs, 0, 0)
+                    );
+                    if (exitPauseUntil != 0u) {
+                        const DWORD nowPause = GetTickCount();
+                        if (static_cast<LONG>(nowPause - exitPauseUntil) < 0) {
+                            // Title transition in progress (Manager -> Aurora on ABadAvatar):
+                            // keep BT ACL/AVDTP and HID controllers alive without touching MEC
+                            // or blasting A2DP Bulk OUT packets while Aurora loads from USB.
+                            g_drv.btStack.Tick(20u);
+                            PumpAclTx();
+                            Sleep(20);
+                            continue;
+                        }
+                        InterlockedExchange(&g_drv.audioExitPauseUntilMs, 0);
+                        if (g_drv.audioCapture != NULL) {
+                            g_drv.audioCapture->Initialize();
+                            short drainBuf[512];
+                            for (int d = 0; d < 64; ++d) {
+                                if (g_drv.audioCapture->ReadPcmStereo16(drainBuf, 512) < 512u) {
+                                    break;
+                                }
+                            }
+                        }
+                        g_drv.pcmStageShorts = 0;
+                        g_drv.a2dpNextSendQpc = GetPerfNow();
+                        g_drv.lastA2dpTickMs = nowPause;
+                        LogInfo("[BT-AUDIO] Transicion a Aurora completada -> MEC reactivado y audio A2DP reanudado.");
+                    }
+
                     if (!g_drv.sbcConfiguredForStream) {
                         RunSbcSelfTestOnce();
                         g_drv.sbcEncoder.Configure(

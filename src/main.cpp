@@ -149,6 +149,7 @@ volatile LONG   g_ipcReady = 0;
 volatile LONG   g_saveConfigRequested = 0;
 volatile LONG   g_saveRemapRequested = 0;
 volatile LONG   g_manualAudioDisconnect = 0;
+volatile LONG   g_mecResumeAtTick = 0;
 static u8       g_uiTheme = 0;
 char            g_appsDir[260] = "";
 
@@ -752,6 +753,16 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         }
 
         audioCapture.PollTelemetry();
+        {
+            const DWORD resumeAt = static_cast<DWORD>(InterlockedCompareExchange(&g_mecResumeAtTick, 0, 0));
+            if (resumeAt != 0u && static_cast<LONG>(GetTickCount() - resumeAt) >= 0) {
+                InterlockedExchange(&g_mecResumeAtTick, 0);
+                if (!audioCapture.IsHookInstalled()) {
+                    audioCapture.Initialize();
+                    LogInfo("[AUDIO] MEC reactivado tras transicion de titulo.");
+                }
+            }
+        }
         {
             u8 learnedCtrl = 0xFF;
             u8 learnedPort = 0xFF;
@@ -1975,13 +1986,24 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetUsbAudioMute(unsigned lo
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_PrepareExit() {
 #ifdef _XBOX
     __try {
-        // Keep BT A2DP stream, USB audio route, and virtual XInput controllers
-        // 100% intact across Manager -> Aurora -> Game transitions.
-        // Only stop any active Manager test tone; the A2DP watchdog auto-recovers
-        // MEC capture if XAudio resets during XLaunchNewImage.
         if (g_btDriverPtr) {
             g_btDriverPtr->SetTestToneEnabled(false);
         }
+#if !ANYLINK_INCLUDE_USBDSEC
+        // ABadAvatar + XeUnshackle: release the kernel MEC client and pause A2DP
+        // USB traffic while XLaunchNewImage loads Aurora from USB (prevents black
+        // screen deadlock), while keeping the BT headphones ACL/AVDTP link alive
+        // and automatically re-registering MEC + resuming audio once Aurora loads.
+        if (g_btDriverPtr) {
+            g_btDriverPtr->PauseAudioForTitleExit(7000u);
+        }
+        if (g_audioCapturePtr) {
+            g_audioCapturePtr->Shutdown();
+            const DWORD resumeTick = GetTickCount() + 7200u;
+            InterlockedExchange(&g_mecResumeAtTick, static_cast<LONG>(resumeTick ? resumeTick : 1u));
+        }
+        Sleep(250);
+#endif
         return 1u;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0u;

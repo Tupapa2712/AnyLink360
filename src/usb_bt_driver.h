@@ -126,6 +126,9 @@ public:
     void DisconnectAllControllers();
     // Detiene A2DP/HFP antes de lanzar Aurora (evita pantalla negra con audio).
     void StopAudioForExit();
+    // Pausa A2DP y MEC durante una transicion de titulo (Manager -> Aurora)
+    // manteniendo conectado el enlace ACL/AVDTP de los auriculares BT.
+    void PauseAudioForTitleExit(unsigned int pauseMs);
     void SetStoredLinkKey(const u8 bdAddr[6], const u8 linkKey[16]);
     void ClearStoredLinkKey();
     void ClearStoredLinkKeyFor(const u8 bdAddr[6]);
