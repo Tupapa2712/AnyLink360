@@ -30,8 +30,6 @@ AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH
 
 ## 🖼️ Screenshots
 
-Real captures of **AnyLink 360 Manager** from the GitHub release **`anylink-v1.0`**, with the plugin loaded in Xenia (2560×1440):
-
 ### Main Menu
 ![AnyLink 360 Manager main menu](docs/screenshots/01-hub.png)
 
