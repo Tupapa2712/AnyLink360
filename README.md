@@ -1,6 +1,6 @@
 # AnyLink 360
 
-**Use Bluetooth headphones, USB headsets, and PlayStation, Nintendo, Xbox, or PC controllers on your Xbox 360!**
+**Use Bluetooth headphones, USB headsets, and PlayStation, Xbox, Wii, GameSir, 8BitDo, or PC controllers on your Xbox 360!**
 
 AnyLink 360 is an easy-to-use plugin and app for modded Xbox 360 consoles (**RGH / JTAG** and **ABadAvatar + XeUnshackle**). Plug in a regular USB Bluetooth adapter (or connect by USB cable) and enjoy wireless audio and modern controllers in your dashboard, Aurora, and games.
 
@@ -81,10 +81,10 @@ You should also download **`AnyLink360_Manager_v1.0.zip`**, which contains the *
 | **PlayStation 3 (DualShock 3 / Sixaxis)** | ✅ | ✅ | ✅ | ✅ | Plug in by USB cable once to link it to your Xbox 360; after that, just press the PS button to connect wirelessly. |
 | **PlayStation 4 (DualShock 4 & clones)** | ✅ | ✅ | ✅ | ✅ | Works great by cable and Bluetooth with player lightbar colors. *(See Known Issues below for slight BT delay.)* |
 | **PlayStation 5 (DualSense)** | ✅ | ✅ | ✅ | ✅ | Works by USB cable and Bluetooth with full vibration. |
-| **Nintendo Switch Pro Controller** | ❌ | ❌ | ❌ | ❌ | **Only incompatible controller right now** (unstable over Bluetooth and misaligned mapping over USB cable). |
+| **Nintendo Switch Pro Controller** *(Not Compatible Yet)* | ❌ | ❌ | ❌ | ❌ | **Only incompatible controller right now** — unstable over Bluetooth and misaligned mapping over USB cable. |
 | **Xbox One & Xbox Series X\|S** | ✅ | ✅ | ✅ | ✅ | Works by USB cable and Bluetooth. |
-| **GameSir Controllers** *(Nova, T4, G4/G7, Cyclone, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in Xbox/XInput, PS4, Switch Pro, and Android/DirectInput modes. |
-| **8BitDo Controllers** *(Pro 2, Ultimate, SN30, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in XInput, PS4, Switch, and DirectInput modes. |
+| **GameSir Controllers** *(Nova, T4, G4/G7, Cyclone, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in Xbox/XInput, PS4, and Android/DirectInput modes *(do not use Switch Pro mode)*. |
+| **8BitDo Controllers** *(Pro 2, Ultimate, SN30, etc.)* | ✅ | ✅ | ✅ | ✅ | Works in XInput, PS4, and DirectInput modes *(do not use Switch Pro mode)*. |
 | **Original Xbox Controllers (USB Adapters)** | ✅ | — | ✅ | — | Classic Xbox controllers via USB adapter supported. |
 | **Nintendo Wii Remote / Classic** | — | ✅ | ✅ | ✅ | Connects via Bluetooth with player LEDs and vibration. |
 | **Generic PC / Android Controllers** *(XInput & DirectInput)* | ✅ | ✅ | ✅ (USB) | Optional | If any button feels out of place, use the Manager's **Guided Remap Wizard** to set it up in seconds. |
