@@ -125,3 +125,19 @@ Most standard USB Bluetooth adapters (Bluetooth 4.0 to 5.4+) work with AnyLink 3
 
 ---
 
+## ☕ Support the Project
+
+AnyLink 360 is completely free and built for the console modding community. If this project helped you enjoy Bluetooth audio or modern controllers on your Xbox 360, consider supporting my work on **Ko-fi**!
+
+Every donation helps me keep improving AnyLink 360 and bring projects like this to more consoles — including **PlayStation 3 (PS3)**, **Nintendo Wii U**, and the **Original Xbox**.
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tupapa2712)
+
+👉 **Donate here:** https://ko-fi.com/tupapa2712
+
+---
+
+## ⚠️ Disclaimer
+
+Although AnyLink 360 has been thoroughly tested and verified on real hardware, **you install and use this software strictly at your own risk**. As the developer, **I am not responsible for any bricked, damaged, or malfunctioning consoles, or any data loss** resulting from its use.
+
