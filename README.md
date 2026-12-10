@@ -47,12 +47,6 @@ Real captures of **AnyLink 360 Manager** from the GitHub release **`anylink-v1.0
 ### Controls & Peripherals
 ![Controllers, keyboard and mouse, battery and remap options](docs/screenshots/05-controls-peripherals.png)
 
-### Controller Tester & Vibration
-![Live gamepad tester with vibration](docs/screenshots/06-gamepad-tester.png)
-
-### Button Remap
-![Guided remap wizard and per-button remapping](docs/screenshots/07-remap-controls.png)
-
 ### Settings
 ![Language, theme and advanced mode settings](docs/screenshots/08-settings.png)
 
