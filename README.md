@@ -119,6 +119,10 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 - Remapping on **Switch** and some **GameSir** controllers may still have small details under review.
 - The plugin creates `Apps\AnyLink 360\` on your drive the first time it runs. There you will find `config.ini` and `AnyLink360.log` (useful if you need to report a problem).
 
+## Known Issues
+
+- **Bluetooth dongle is not detected at cold boot on ABadAvatar/XeUnshackle (not fixed yet).** If the dongle is already plugged in when the console starts, it will not be found. **You always have to unplug the dongle and plug it back in with the console already turned on.**
+
 ---
 
 ## Credits

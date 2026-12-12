@@ -76,6 +76,10 @@ It has two parts:
 - If Bluetooth audio freezes your ABadAvatar/XeUnshackle console, set `bt_audio_enabled=0` in `Apps\AnyLink 360\config.ini` and use USB or TV audio.
 - The plugin creates `Apps\AnyLink 360\` on first run (with `config.ini` and `AnyLink360.log`).
 
+## Known Issues
+
+- **Bluetooth dongle is not detected at cold boot on ABadAvatar/XeUnshackle (not fixed yet).** If the dongle is already plugged in when the console starts, it will not be found. **You always have to unplug the dongle and plug it back in with the console already turned on.**
+
 ---
 
 ## Special thanks
