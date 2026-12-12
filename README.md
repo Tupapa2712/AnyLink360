@@ -125,4 +125,8 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 - [Blue360](https://github.com/sebastian09781/Blue360)
 - [HidDriver360](https://github.com/EinTim23/hiddriver360)
 
+## Special thanks
+
+- [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project. No code from that repository is used in AnyLink 360.
+
 Thanks to the Xbox 360 homebrew community for the tools, documentation and testing.

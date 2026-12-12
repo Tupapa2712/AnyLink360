@@ -71,3 +71,9 @@ It has two parts:
 - Remapping on Switch and some GameSir controllers may have small details still under review.
 - If Bluetooth audio freezes your ABadAvatar/XeUnshackle console, set `bt_audio_enabled=0` in `Apps\AnyLink 360\config.ini` and use USB or TV audio.
 - The plugin creates `Apps\AnyLink 360\` on first run (with `config.ini` and `AnyLink360.log`).
+
+---
+
+## Special thanks
+
+- [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project. No code from that repository is used in AnyLink 360.
