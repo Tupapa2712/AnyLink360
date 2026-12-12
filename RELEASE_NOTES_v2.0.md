@@ -15,6 +15,10 @@ It has two parts:
 >
 > **Before installing v2.0, completely delete all files from your previous installation: the old plugin AND the old Manager with all of its folders. Do not copy the new files over the old ones — install v2.0 from scratch.**
 
+> **⚠️ INTERNAL HDD REQUIRED**
+>
+> **The plugin and the Manager must be installed on the console's internal hard drive (`Hdd1:`). Do NOT put them on the USB drive that ABadAvatar / XeUnshackle boots from: the console will crash. There is no other supported location.**
+
 ## How to install (super simple)
 
 1. **Download the right plugin:**
@@ -22,16 +26,18 @@ It has two parts:
    - ABadAvatar + XeUnshackle → `AnyLink360_XeUnshackle.xex`
    - Also download `AnyLink360_Manager_v2.0.zip`.
 
-2. **Copy to the root of your console's drive** (HDD or USB):
+2. **Copy to the root of the console's internal HDD** (`Hdd1:`):
    - the `Apps` folder,
    - the `Aurora` folder,
    - the plugin, **renamed to `AnyLink360.xex`**.
+
+   **Never install the plugin or the Manager on a USB drive** (especially not the USB drive used to boot ABadAvatar / XeUnshackle).
 
 3. **Enable it in DashLaunch:** open DashLaunch → Plugins → add `AnyLink360.xex` in a free slot → save → **reboot**.
 
 4. **Open "AnyLink 360 Manager" from Aurora.** If the top bar is green, it's working. Press **Scan** and connect your controller.
 
-> Don't know what "root" means? It is the first level of the drive: put the folders next to `Content`, not inside another folder.
+> Don't know what "root" means? It is the first level of the internal HDD: put the folders next to `Content`, not inside another folder.
 
 ---
 
@@ -44,7 +50,7 @@ It has two parts:
 - **Analog sticks work again in Aurora.**
 - **Player 1 is no longer stolen** when another controller connects.
 - **The selected language is saved** and no longer resets to English.
-- **The plugin is detected from any folder, USB port or drive** (`Usb0`–`Usb3`, HDD, memory unit).
+- **The plugin is detected from any folder on the internal HDD**, and from any DashLaunch slot.
 - **The Home button no longer opens the Guide during remapping.**
 - **The Manager reports failed saves** instead of always showing "Saved".
 
@@ -79,6 +85,7 @@ It has two parts:
 ## Known Issues
 
 - **Bluetooth dongle is not detected at cold boot on ABadAvatar/XeUnshackle (not fixed yet).** If the dongle is already plugged in when the console starts, it will not be found. **You always have to unplug the dongle and plug it back in with the console already turned on.**
+- **Do not install the plugin or the Manager on the USB drive used to boot ABadAvatar/XeUnshackle (not fixed yet).** The console crashes. Both files must be installed on the internal HDD (`Hdd1:`).
 
 ---
 

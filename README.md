@@ -35,6 +35,10 @@ In short: **the plugin does the work in the background, and the Manager is the m
 >
 > **Before installing v2.0, completely delete all files from your previous installation: the old plugin AND the old Manager with all of its folders. Do not copy the new files over the old ones — install v2.0 from scratch.**
 
+> **⚠️ INTERNAL HDD REQUIRED**
+>
+> **The plugin and the Manager must be installed on the console's internal hard drive (`Hdd1:`). Do NOT put them on the USB drive that ABadAvatar / XeUnshackle boots from: the console will crash. There is no other supported location.**
+
 ## How to install (step by step, no jargon)
 
 You do **not** need to know anything about plugins. Just follow these 4 steps.
@@ -50,9 +54,9 @@ Also download `AnyLink360_Manager_v2.0.zip` (it contains the Manager app and the
 
 > Not sure which one you have? If your console boots with Aurora and you use ABadAvatar or XeUnshackle, take the `XeUnshackle` file. Otherwise take the `RGH` one.
 
-### 2. Copy the files to your console's drive
+### 2. Copy the files to the internal hard drive
 
-Connect your Xbox 360 drive (hard disk or USB stick) to your PC —or use FTP— and copy to the **root** of the drive:
+Connect your Xbox 360 **internal hard drive** to your PC —or use FTP— and copy to the **root** of `Hdd1:`:
 
 1. The `Apps` folder (this is the Manager app).
 2. The `Aurora` folder (this puts a nice cover in Aurora).
@@ -60,13 +64,15 @@ Connect your Xbox 360 drive (hard disk or USB stick) to your PC —or use FTP—
 
 > "Root" means the first level of the drive, next to folders like `Content` or `Apps`, not inside another folder.
 
+> **Do not install the plugin or the Manager on a USB drive. In particular, never use the USB drive that ABadAvatar / XeUnshackle boots from: the console crashes.**
+
 ### 3. Turn it on in DashLaunch
 
 1. On your console, open **DashLaunch**.
 2. Go to **Plugins** and add `AnyLink360.xex` in a free slot.
 3. Save and **reboot the console**.
 
-> If you prefer, edit `launch.ini` and add a line like `plugin1 = Hdd:\AnyLink360.xex` (change the path if you put the file somewhere else).
+> If you prefer, edit `launch.ini` and add a line like `plugin1 = Hdd:\AnyLink360.xex` (keep it on the internal HDD, in the same folder where you copied the file).
 
 ### 4. Open the Manager and you're done
 
@@ -87,7 +93,7 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 - **Analog sticks respond again in Aurora.**
 - **Player 1 is no longer "stolen"** when you connect another controller.
 - **The language you choose is now saved** and no longer resets to English.
-- **The plugin is found from any folder, USB port or drive**, including USB sticks that the console names `Usb2` or `Usb3`.
+- **The plugin is found from any folder on the internal HDD**, and from any DashLaunch slot.
 - **The Home button no longer opens the Xbox Guide while remapping**, so you can capture it like any other button.
 - **The Manager now tells you when saving fails** instead of always saying "Saved".
 
@@ -118,11 +124,12 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 ## Notes
 
 - Remapping on **Switch** and some **GameSir** controllers may still have small details under review.
-- The plugin creates `Apps\AnyLink 360\` on your drive the first time it runs. There you will find `config.ini` and `AnyLink360.log` (useful if you need to report a problem).
+- The plugin creates `Apps\AnyLink 360\` on your internal HDD the first time it runs. There you will find `config.ini` and `AnyLink360.log` (useful if you need to report a problem).
 
 ## Known Issues
 
 - **Bluetooth dongle is not detected at cold boot on ABadAvatar/XeUnshackle (not fixed yet).** If the dongle is already plugged in when the console starts, it will not be found. **You always have to unplug the dongle and plug it back in with the console already turned on.**
+- **Do not install the plugin or the Manager on the USB drive used to boot ABadAvatar/XeUnshackle (not fixed yet).** The console crashes. Both files must be installed on the internal HDD (`Hdd1:`).
 
 ---
 
