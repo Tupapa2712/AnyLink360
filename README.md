@@ -129,10 +129,6 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 
 - Remapping on **Switch** and some **GameSir** controllers may still have small details under review.
 - The plugin creates `Apps\AnyLink 360\` on your internal HDD the first time it runs. There you will find `config.ini` and `AnyLink360.log` (useful if you need to report a problem).
-
-## Known Issues
-
-- **Bluetooth dongle is not detected at cold boot on ABadAvatar/XeUnshackle (not fixed yet).** If the dongle is already plugged in when the console starts, it will not be found. **You always have to unplug the dongle and plug it back in with the console already turned on.**
 - **Do not install the plugin or the Manager on the USB drive used to boot ABadAvatar/XeUnshackle (not fixed yet).** The console crashes. Both files must be installed on the internal HDD (`Hdd1:`).
 
 ---
@@ -146,6 +142,6 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 ## Special thanks
 
 - [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): for the shared BT360 lineage and his work for the community.
-- [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project..
+- [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped with the research behind this project.
 
 Thanks to the Xbox 360 homebrew community for the tools, documentation and testing.
