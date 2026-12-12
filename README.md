@@ -133,6 +133,9 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 
 ---
 
+Want to support development? Every bit helps — you can donate on Ko-fi starting at $1.
+https://ko-fi.com/tupapa2712
+
 ## Credits
 
 - [UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch)
