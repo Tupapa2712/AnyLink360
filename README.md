@@ -113,7 +113,6 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 ## Notes
 
 - Remapping on **Switch** and some **GameSir** controllers may still have small details under review.
-- Bluetooth audio on ABadAvatar/XeUnshackle is enabled in this build; if your console freezes, set `bt_audio_enabled=0` in `Apps\AnyLink 360\config.ini` and use USB or TV audio.
 - The plugin creates `Apps\AnyLink 360\` on your drive the first time it runs. There you will find `config.ini` and `AnyLink360.log` (useful if you need to report a problem).
 
 ---
@@ -126,7 +125,7 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 
 ## Special thanks
 
-- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): for the shared BT360 lineage and his work for the community. No code from Blue360 is used in AnyLink 360.
-- [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project. No code from that repository is used in AnyLink 360.
+- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): for the shared BT360 lineage and his work for the community.
+- [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project..
 
 Thanks to the Xbox 360 homebrew community for the tools, documentation and testing.
