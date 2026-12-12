@@ -11,6 +11,10 @@ It has two parts:
 
 ---
 
+> **⚠️ IMPORTANT — CLEAN INSTALL REQUIRED**
+>
+> **Before installing v2.0, completely delete all files from your previous installation: the old plugin AND the old Manager with all of its folders. Do not copy the new files over the old ones — install v2.0 from scratch.**
+
 ## How to install (super simple)
 
 1. **Download the right plugin:**

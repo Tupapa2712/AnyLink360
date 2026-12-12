@@ -30,6 +30,10 @@ In short: **the plugin does the work in the background, and the Manager is the m
 
 ---
 
+> **⚠️ IMPORTANT — CLEAN INSTALL REQUIRED**
+>
+> **Before installing v2.0, completely delete all files from your previous installation: the old plugin AND the old Manager with all of its folders. Do not copy the new files over the old ones — install v2.0 from scratch.**
+
 ## How to install (step by step, no jargon)
 
 You do **not** need to know anything about plugins. Just follow these 4 steps.
