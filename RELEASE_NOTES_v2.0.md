@@ -76,4 +76,5 @@ It has two parts:
 
 ## Special thanks
 
+- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): for the shared BT360 lineage and his work for the community. No code from Blue360 is used in AnyLink 360.
 - [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project. No code from that repository is used in AnyLink 360.

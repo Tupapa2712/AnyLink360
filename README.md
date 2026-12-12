@@ -122,11 +122,11 @@ Now press **Scan** (or just turn on your controller) and enjoy.
 
 - [UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch)
 - [XInputCapsPatch](https://github.com/dispew/XInputCapsPatch)
-- [Blue360](https://github.com/sebastian09781/Blue360)
 - [HidDriver360](https://github.com/EinTim23/hiddriver360)
 
 ## Special thanks
 
+- [sebastian09781 — Blue360](https://github.com/sebastian09781/Blue360): for the shared BT360 lineage and his work for the community. No code from Blue360 is used in AnyLink 360.
 - [TommyNps — bt360-main_clone_fix](https://github.com/TommyNps/bt360-main_clone_fix-1.0): his bt360 work helped a lot with the research behind this project. No code from that repository is used in AnyLink 360.
 
 Thanks to the Xbox 360 homebrew community for the tools, documentation and testing.
