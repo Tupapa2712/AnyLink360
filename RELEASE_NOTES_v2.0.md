@@ -19,6 +19,10 @@ It has two parts:
 >
 > **The plugin and the Manager must be installed on the console's internal hard drive (`Hdd1:`). Do NOT put them on the USB drive that ABadAvatar / XeUnshackle boots from: the console will crash. There is no other supported location.**
 
+> **⚠️ DO NOT COMBINE WITH UsbdSecPatch OR HidDriver**
+>
+> **AnyLink 360 already includes UsbdSecPatch and a version of HidDriver built in. Do not load `UsbdSecPatch.xex` or `HidDriver.xex` as separate plugins in DashLaunch at the same time: they conflict with AnyLink 360 and cause errors and malfunction. Use only `AnyLink360.xex`.**
+
 ## How to install (super simple)
 
 1. **Download the right plugin:**
@@ -88,6 +92,12 @@ It has two parts:
 - **Do not install the plugin or the Manager on the USB drive used to boot ABadAvatar/XeUnshackle (not fixed yet).** The console crashes. Both files must be installed on the internal HDD (`Hdd1:`).
 
 ---
+
+## Credits
+
+- [UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch) — built into AnyLink 360.
+- [XInputCapsPatch](https://github.com/dispew/XInputCapsPatch) — built into AnyLink 360.
+- [HidDriver360](https://github.com/EinTim23/hiddriver360) — a version of it is built into AnyLink 360.
 
 ## Special thanks
 
