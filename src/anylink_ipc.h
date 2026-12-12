@@ -56,6 +56,7 @@ static const unsigned int ANYLINK_ORD_GET_SEEN_TITLES        = 44u;
 static const unsigned int ANYLINK_ORD_SET_TITLE_EXCEPTION    = 45u;
 static const unsigned int ANYLINK_ORD_REMOVE_TITLE_EXCEPTION = 46u;
 static const unsigned int ANYLINK_ORD_GET_CURRENT_TITLE_ID   = 47u;
+static const unsigned int ANYLINK_ORD_SET_GUIDE_SUPPRESS     = 48u;
 
 #pragma pack(push, 4)
 
@@ -341,6 +342,7 @@ unsigned long ANYLINK_IPC_CALL AnyLink360_GetSeenTitles(char* outText, unsigned 
 unsigned long ANYLINK_IPC_CALL AnyLink360_SetTitleException(unsigned long titleId, unsigned long excluded);
 unsigned long ANYLINK_IPC_CALL AnyLink360_RemoveTitleException(unsigned long titleId);
 unsigned long ANYLINK_IPC_CALL AnyLink360_GetCurrentTitleId();
+unsigned long ANYLINK_IPC_CALL AnyLink360_SetGuideSuppress(unsigned long suppress);
 
 #ifdef __cplusplus
 }

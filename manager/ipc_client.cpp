@@ -220,13 +220,29 @@ AnyLinkIpcClient::AnyLinkIpcClient()
       m_pGetSeenTitles(NULL),
       m_pSetTitleException(NULL),
       m_pRemoveTitleException(NULL),
-      m_pGetCurrentTitleId(NULL) {
+      m_pGetCurrentTitleId(NULL),
+      m_pSetGuideSuppress(NULL) {
 }
 
 bool AnyLinkIpcClient::TryAttach() {
     __try {
         HANDLE hMod = NULL;
-        if (XexGetModuleHandle("AnyLink360.xex", &hMod) != STATUS_SUCCESS || hMod == NULL) {
+        // El usuario puede renombrar el plugin; aceptar los nombres de build
+        // por defecto para que "funcione desde cualquier slot y con cualquier
+        // nombre de archivo".
+        static const char* kModuleNames[] = {
+            "AnyLink360.xex",
+            "AnyLink360_RGH.xex",
+            "AnyLink360_RGH_JTAG.xex",
+            "AnyLink360_XeUnshackle.xex"
+        };
+        for (int i = 0; i < (int)(sizeof(kModuleNames) / sizeof(kModuleNames[0])); ++i) {
+            if (XexGetModuleHandle(kModuleNames[i], &hMod) == STATUS_SUCCESS && hMod != NULL) {
+                break;
+            }
+            hMod = NULL;
+        }
+        if (hMod == NULL) {
             m_attached = false;
             return false;
         }
@@ -277,6 +293,7 @@ bool AnyLinkIpcClient::TryAttach() {
         m_pSetTitleException     = reinterpret_cast<FnUlongUlong>(ResolveProc(hMod, ANYLINK_ORD_SET_TITLE_EXCEPTION));
         m_pRemoveTitleException  = reinterpret_cast<FnUlong>(ResolveProc(hMod, ANYLINK_ORD_REMOVE_TITLE_EXCEPTION));
         m_pGetCurrentTitleId     = reinterpret_cast<FnNoArg>(ResolveProc(hMod, ANYLINK_ORD_GET_CURRENT_TITLE_ID));
+        m_pSetGuideSuppress     = reinterpret_cast<FnUlong>(ResolveProc(hMod, ANYLINK_ORD_SET_GUIDE_SUPPRESS));
 
         if (!m_pGetVersion || !m_pGetStatus) {
             m_attached = false;
@@ -374,7 +391,11 @@ bool AnyLinkIpcClient::GetUsbAudioStatus(AnyLinkUsbAudioStatus& outStatus) {
     if (!m_attached || !m_pGetUsbAudioStatus) return false;
     __try {
         if (m_pGetUsbAudioStatus(&outStatus) == 0u) return false;
-        if (outStatus.magic != ANYLINK_IPC_MAGIC) return false;
+        if (outStatus.magic != ANYLINK_IPC_MAGIC ||
+            outStatus.version != ANYLINK_IPC_VERSION ||
+            outStatus.structSize > sizeof(AnyLinkUsbAudioStatus)) {
+            return false;
+        }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         m_attached = false;
@@ -413,14 +434,18 @@ bool AnyLinkIpcClient::StartChannelTest(unsigned long msPerChannel) {
 }
 
 bool AnyLinkIpcClient::GetHidStatus(AnyLinkHidStatus& outStatus) {
+    memset(&outStatus, 0, sizeof(outStatus));
     if (!m_attached && !TryAttach()) {
-        memset(&outStatus, 0, sizeof(outStatus));
         return false;
     }
     if (!m_pGetHidStatus) return false;
     __try {
         if (m_pGetHidStatus(&outStatus) == 0u) return false;
-        if (outStatus.magic != ANYLINK_IPC_MAGIC) return false;
+        if (outStatus.magic != ANYLINK_IPC_MAGIC ||
+            outStatus.version != ANYLINK_IPC_VERSION ||
+            outStatus.structSize > sizeof(AnyLinkHidStatus)) {
+            return false;
+        }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         m_attached = false;
@@ -542,6 +567,11 @@ bool AnyLinkIpcClient::GetCurrentTitleId(unsigned long& outId) {
     __except (EXCEPTION_EXECUTE_HANDLER) { m_attached = false; return false; }
 }
 
+bool AnyLinkIpcClient::SetGuideSuppress(unsigned long suppress) {
+    if (!m_attached || !m_pSetGuideSuppress) return false;
+    __try { return m_pSetGuideSuppress(suppress) != 0u; } __except (EXCEPTION_EXECUTE_HANDLER) { m_attached = false; return false; }
+}
+
 bool AnyLinkIpcClient::SetRemapAxis(unsigned long axis, unsigned long source, unsigned long invert) {
     if (!m_attached || !m_pSetRemapAxis) return false;
     __try { return m_pSetRemapAxis(axis, source, invert) != 0u; } __except (EXCEPTION_EXECUTE_HANDLER) { m_attached = false; return false; }
@@ -555,7 +585,11 @@ bool AnyLinkIpcClient::SetSwapAB(unsigned long enabled) {
 bool AnyLinkIpcClient::GetRemapExt(AnyLinkRemapExt& outExt) {
     memset(&outExt, 0, sizeof(outExt));
     if (!m_attached || !m_pGetRemapExt) return false;
-    __try { return m_pGetRemapExt(&outExt) != 0u; } __except (EXCEPTION_EXECUTE_HANDLER) { m_attached = false; return false; }
+    __try {
+        if (m_pGetRemapExt(&outExt) == 0u) return false;
+        if (outExt.magic != 0x524D4150u /* 'RMAP' */ || outExt.version > 1u) return false;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { m_attached = false; return false; }
 }
 
 bool AnyLinkIpcClient::ReadLogTail(char lines[10][120], int& outLineCount) {
@@ -564,12 +598,14 @@ bool AnyLinkIpcClient::ReadLogTail(char lines[10][120], int& outLineCount) {
         lines[i][0] = '\0';
     }
     __try {
-        static const char* kPaths[3] = {
+        static const char* kPaths[] = {
             "\\Device\\Harddisk0\\Partition1\\Apps\\AnyLink 360\\AnyLink360.log",
             "\\Device\\Mass0\\Apps\\AnyLink 360\\AnyLink360.log",
-            "\\Device\\Mass1\\Apps\\AnyLink 360\\AnyLink360.log"
+            "\\Device\\Mass1\\Apps\\AnyLink 360\\AnyLink360.log",
+            "\\Device\\Mass2\\Apps\\AnyLink 360\\AnyLink360.log",
+            "\\Device\\Mass3\\Apps\\AnyLink 360\\AnyLink360.log"
         };
-        for (int p = 0; p < 3; ++p) {
+        for (int p = 0; p < (int)(sizeof(kPaths) / sizeof(kPaths[0])); ++p) {
             if (ReadTailFromDevicePath(kPaths[p], lines, outLineCount)) {
                 return true;
             }

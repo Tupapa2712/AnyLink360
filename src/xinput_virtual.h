@@ -37,6 +37,10 @@ void Xv_SetKernelHooks(bool enabled);
 // caliente cuando el Title ID cambia.
 void Xv_SetTitleEmulationAllowed(bool allowed);
 
+// Suprime la apertura de la Guia Xbox al pulsar el boton Guide (para que el
+// asistente de remapeo pueda capturarlo sin abrir la Guia).
+void Xv_SetGuideSuppress(bool enabled);
+
 // Jugador asignado (0..3) o 0xFF si no hay mando virtual activo.
 u8   Xv_GetUserIndex();
 

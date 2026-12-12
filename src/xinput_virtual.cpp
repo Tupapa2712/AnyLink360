@@ -86,6 +86,7 @@ static XamInputGetState_t  g_origGetState = NULL;
 static XamInputGetState_t  g_pfnGetState = NULL;
 static XamUserBindDeviceCallback_t g_bind = NULL;
 static XamInputSendXenonButtonPress_t g_pfnSendXenon = NULL;
+static volatile LONG g_suppressGuide = 0;
 
 static const int kMaxXvSlots = 4;
 
@@ -311,7 +312,7 @@ static short ApplyDeadzone(short v, short dz) {
     return 0;
 }
 
-static const short kStickDeadzone = 7000;
+static const short kStickDeadzone = 3000;
 
 static void FillGamepadFromPad(XINPUT_GAMEPAD& dst, const HidPadState& st, int slotIdx) {
     if ((st.buttons & HID_PAD_GUIDE_BIT) != 0u && slotIdx >= 0 && slotIdx < kMaxXvSlots) {
@@ -678,6 +679,11 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
 }
 
 static bool StateLooksInactive(const XINPUT_STATE& st) {
+    // Un mando fisico real envia paquetes (dwPacketNumber != 0) aunque este en
+    // reposo. Solo un "fantasma" (sin mando) devuelve dwPacketNumber == 0. Sin
+    // esta comprobacion, un mando nativo en reposo se consideraba "puerto libre"
+    // y un HID ajeno le robaba el slot (issues #1/#5).
+    if (st.dwPacketNumber != 0u) return false;
     return st.Gamepad.wButtons == 0u &&
            st.Gamepad.bLeftTrigger == 0u &&
            st.Gamepad.bRightTrigger == 0u &&
@@ -1129,7 +1135,8 @@ void Xv_Tick() {
         else if (st == static_cast<LONG>(XV_SRC_BT)) srcGuide = BtHid_ConsumeSlotGuidePressed(sl);
         else if (st == static_cast<LONG>(XV_SRC_BLE)) srcGuide = BleHogp_ConsumeGuidePressed();
         const bool hookGuide = (InterlockedExchange(&vs.guidePending, 0) != 0);
-        if ((srcGuide || hookGuide) && g_pfnSendXenon != NULL) {
+        if ((srcGuide || hookGuide) && g_pfnSendXenon != NULL &&
+            InterlockedCompareExchange(&g_suppressGuide, 0, 0) == 0) {
             // 1.5 s: evita "tormentas" de Guia durante el inicio de sesion Live
             // (Stealth Servers y el dashboard tambien reaccionan al boton Guia).
             if (now - vs.lastGuideMs >= 1500u) {
@@ -1156,6 +1163,10 @@ bool Xv_IsAvailable() {
 
 bool Xv_IsEnabled() {
     return InterlockedCompareExchange(&g_enabled, 0, 0) != 0;
+}
+
+void Xv_SetGuideSuppress(bool enabled) {
+    InterlockedExchange(&g_suppressGuide, enabled ? 1 : 0);
 }
 
 void Xv_SetEnabled(bool enabled) {

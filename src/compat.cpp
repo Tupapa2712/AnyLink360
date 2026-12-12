@@ -42,12 +42,14 @@ bool ContainsNoCase(const char* haystack, const char* needle) {
 // Un driver HID ajeno compite de verdad por las interfaces. UsbdSecPatch no:
 // es un parche de autenticacion del kernel. hiddriver360 es el caso real.
 bool IsForeignHidToken(const char* line) {
+    // NOTA: "bt360" era el nombre previo del propio plugin AnyLink360, por lo
+    // que NO debe marcarse como driver HID ajeno (causaba un falso conflicto al
+    // renombrar el plugin a bt360.xex). Solo se marcan drivers HID de terceros.
     return ContainsNoCase(line, "hiddriver") ||
            ContainsNoCase(line, "hid_filter") ||
            ContainsNoCase(line, "hidfilter") ||
            ContainsNoCase(line, "usbhid") ||
-           ContainsNoCase(line, "xboxhid") ||
-           ContainsNoCase(line, "bt360");
+           ContainsNoCase(line, "xboxhid");
 }
 
 bool ScanLaunchIni(const char* path, char* otherPlugin, int otherSize) {
@@ -119,13 +121,15 @@ bool Compat_Scan() {
     char iniPlugin[64];
     iniPlugin[0] = '\0';
     bool iniFound = false;
-    const char* iniCandidates[4] = {
+    const char* iniCandidates[6] = {
         "Hdd:\\launch.ini",
         "Usb0:\\launch.ini",
         "Usb1:\\launch.ini",
-        "Usb2:\\launch.ini"
+        "Usb2:\\launch.ini",
+        "Usb3:\\launch.ini",
+        "IntMu:\\launch.ini"
     };
-    for (int i = 0; i < 4 && !iniFound; ++i) {
+    for (int i = 0; i < 6 && !iniFound; ++i) {
         iniFound = ScanLaunchIni(iniCandidates[i], iniPlugin, sizeof(iniPlugin));
     }
 

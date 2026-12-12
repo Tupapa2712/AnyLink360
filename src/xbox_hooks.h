@@ -43,6 +43,13 @@ void* ResolveModuleExport(const char* moduleName, u32 ordinal);
 // Devuelve true si el parche queda activo.
 bool UsbdSec_EnsurePatch();
 void UsbdSec_RestorePatch();
+
+// XInputCapsPatch (dispew): parches RAM-only del relleno de capabilities XInput
+// de clase 2 para que mandos de terceros reporten GAMEPAD en vez de Unknown.
+// Solo build 17559, con verificacion de opcode original antes de escribir.
+bool XInputCaps_EnsurePatch();
+void XInputCaps_RestorePatch();
+
 void FlushPowerPCCache(void* address, u32 size);
 
 // Verifica firma/opcodes esperados antes de parchear (si mask != 0, valida (word & mask) == expected).

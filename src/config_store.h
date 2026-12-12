@@ -49,6 +49,10 @@ struct AnyLinkConfig {
     // encendidos antes de arrancar la consola.
     bool btBootGuard;
     u8   btBootGuardSec;   // segundos de espera desde la carga del plugin (8..60)
+    // Audio Bluetooth (A2DP). OFF por defecto en ABadAvatar/XeUnshackle (el
+    // audio BT sobrecarga la memoria y crashea); el usuario puede activarlo con
+    // bt_audio_enabled=1 para probar en esa variante.
+    bool btAudioEnabled;
     // Fallback avanzado de arranque en frio: reset de puertos OHCI con un
     // dispositivo conectado pero deshabilitado. Desactivado por seguridad
     // para no tocar Wi-Fi/almacenamiento/otros USB.

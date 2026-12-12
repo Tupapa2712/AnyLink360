@@ -182,6 +182,7 @@ void SafeShutdown(const char* moduleName, u32 exceptionCode, void* exceptionAddr
         g_btDriverPtr = NULL;
     }
     UsbdSec_RestorePatch();
+    XInputCaps_RestorePatch();
     g_pipelinePtr = NULL;
 
     if (g_appsDir[0] != '\0') {
@@ -339,9 +340,11 @@ static void UpdateTitleGate() {
 }
 
 static void RunAnyLinkMain(void* pluginModuleHandle) {
-    // 1. Detección temprana de unidad (breve espera máx 1s si USB/HDD aún monta)
+    // 1. Detección temprana de unidad. En consolas solo-USB el dispositivo Mass0
+    // puede tardar varios segundos en enumerarse (DashLaunch carga muy temprano);
+    // con solo 1 s se daba "no storage" y el Manager parecía "requerir HDD".
     bool hasStorage = false;
-    for (int stAttempt = 0; stAttempt < 5 && g_running; ++stAttempt) {
+    for (int stAttempt = 0; stAttempt < 30 && g_running; ++stAttempt) {
         if (ResolveAppsConfigDir(pluginModuleHandle, g_appsDir, sizeof(g_appsDir))) {
             hasStorage = true;
             break;
@@ -400,8 +403,17 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     CreateBootLock(g_appsDir);
 
     // UsbdSecPatch condicional: en XeUnshackle ya esta y no se toca; en
-    // RGH/JTAG sin parche se aplica aqui. Nunca en modo seguro.
-    UsbdSec_EnsurePatch();
+    // RGH/JTAG sin parche se aplica aqui. NUNCA en modo seguro (safe_mode=1),
+    // que es el escape hatch para consolas con cuelgues de kernel/E71.
+    if (!initCfg.safeMode) {
+        UsbdSec_EnsurePatch();
+        // XInputCapsPatch (dispew): mandos XInput de clase 2 reportan GAMEPAD
+        // en vez de Unknown (arregla sticks/triggers en Aurora y rechazos de
+        // apps). Solo build 17559 y con verificacion de opcode (fail-closed).
+        XInputCaps_EnsurePatch();
+    } else {
+        LogInfo("[USBD] safe_mode activo: parches de kernel omitidos (UsbdSecPatch/XInputCaps).");
+    }
 
     // Si el plugin arranca dentro de Aurora, esperar a que termine el splash
     // antes de tocar USB/BT/XAM. Sin esto, el HCI_Reset podia no responder y
@@ -506,7 +518,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         // Ruta kernel + XamUserBindDeviceCallback SIEMPRE activa (como BT360):
         // es la unica forma de registrar el mando dentro de XAM y que Aurora y
         // los juegos lo vean. El modo seguro la omite (Xv_SetEnabled(false)).
-        Xv_SetKernelHooks(true);
+        Xv_SetKernelHooks(initCfg.xinputKernelHooks);
         Xv_SetEnabled(initCfg.hidInject);
         Xv_Initialize();
         Overlay_SetEnabled(initCfg.overlayEnabled);
@@ -660,6 +672,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                         LeaveCriticalSection(&g_cfgLock);
                     }
                     const bool allowAudioAuto =
+                        cfgSnap.btAudioEnabled &&
                         cfgSnap.autoReconnect &&
                         (InterlockedCompareExchange(&g_manualAudioDisconnect, 0, 0) == 0);
                     if (cfgSnap.savedDeviceCount > 0) {
@@ -802,6 +815,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     UsbAudio_Shutdown();
     btDriver.Shutdown();
     UsbdSec_RestorePatch();
+    XInputCaps_RestorePatch();
     g_audioCapturePtr = NULL;
     g_btDriverPtr = NULL;
     g_pipelinePtr = NULL;
@@ -1134,6 +1148,13 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetCurrentTitleId() {
 #else
     return 0u;
 #endif
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetGuideSuppress(unsigned long suppress) {
+    // El Manager activa esto mientras captura botones en el asistente de remapeo:
+    // el boton Guide se captura en vez de abrir la Guia Xbox.
+    Xv_SetGuideSuppress(suppress != 0u);
+    return 1u;
 }
 
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetConflictText(char* outText, unsigned long outSize) {
@@ -1593,8 +1614,10 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_ConnectDevice(const char* m
             }
         }
 
+        bool btAudioEnabled = true;
         if (g_cfgLockInit) {
             EnterCriticalSection(&g_cfgLock);
+            btAudioEnabled = g_cfg.btAudioEnabled;
             for (int sv = 0; sv < g_cfg.savedDeviceCount; ++sv) {
                 if (_stricmp(g_cfg.savedDevices[sv].macStr, dev.macStr) == 0) {
                     if (g_cfg.savedDevices[sv].name[0] != '\0' && strcmp(dev.name, dev.macStr) == 0) {
@@ -1621,6 +1644,14 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_ConnectDevice(const char* m
             UpsertSavedDeviceLocked(dev.macStr, dev.name, dev.classOfDevice, NULL);
             LeaveCriticalSection(&g_cfgLock);
             InterlockedExchange(&g_saveConfigRequested, 1);
+        }
+
+        // Si el audio BT esta desactivado en config.ini (bt_audio_enabled=0),
+        // rechazar emparejamientos de dispositivos de audio. Los mandos HID no
+        // se ven afectados.
+        if (dev.isAudioDevice && !btAudioEnabled) {
+            LogInfo("[BT] Audio Bluetooth desactivado (bt_audio_enabled=0); conexion de audio rechazada.");
+            return 0u;
         }
 
         InterlockedExchange(&g_manualAudioDisconnect, 0);

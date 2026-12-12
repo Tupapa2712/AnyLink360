@@ -520,9 +520,9 @@ bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out) {
                 case 0x0: g.usagePage = data; break;
                 case 0x1: g.logicalMin = (size > 0u) ? SignExtend(data, static_cast<u8>(size * 8u)) : 0; break;
                 case 0x2: g.logicalMax = (size > 0u && g.logicalMin < 0) ? SignExtend(data, static_cast<u8>(size * 8u)) : static_cast<int>(data); break;
-                case 0x7: g.reportSize = data; break;
+                case 0x7: g.reportSize = (data <= 32u) ? data : 32u; break;
                 case 0x8: g.reportId = data; if (data != 0) out.hasReportIds = 1; break;
-                case 0x9: g.reportCount = data; break;
+                case 0x9: g.reportCount = (data <= 1024u) ? data : 0u; break;
                 case 0xA: // Push
                     if (stackDepth < 8) stack[stackDepth++] = g;
                     break;

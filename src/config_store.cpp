@@ -4,6 +4,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef ANYLINK_INCLUDE_USBDSEC
+#define ANYLINK_INCLUDE_USBDSEC 1
+#endif
+
 #ifdef _XBOX
 #include <xtl.h>
 
@@ -47,6 +51,8 @@ const StorageCandidate kStorageCandidates[] = {
     { "Hdd:",   "\\Device\\Harddisk0\\Partition1" },
     { "Usb0:",  "\\Device\\Mass0" },
     { "Usb1:",  "\\Device\\Mass1" },
+    { "Usb2:",  "\\Device\\Mass2" },
+    { "Usb3:",  "\\Device\\Mass3" },
     { "IntMu:", "\\Device\\BuiltInMuSfc" }
 };
 
@@ -70,6 +76,8 @@ void SetDefaultConfig(AnyLinkConfig& cfg) {
     // encendidos antes de arrancar la consola.
     cfg.btBootGuard = true;
     cfg.btBootGuardSec = 20;
+    // Audio BT (A2DP) activado por defecto (prueba en XeUnshackle/ABadAvatar).
+    cfg.btAudioEnabled = true;
     cfg.btOhciRescan = false; // seguridad: no resetear puertos OHCI ajenos
     cfg.btLastCtrl = 0xFF;
     cfg.btLastPort = 0xFF;
@@ -191,14 +199,24 @@ bool ExtractPluginLoadDrive(void* pluginModuleHandle, char* outDrive, int outDri
         }
         // Ejemplo: L"\\Device\\Mass0\\Plugins\\AnyLink360.xex" o L"Hdd:\\Plugins\\AnyLink360.xex"
         const wchar_t* wbuf = ldr->FullDllName.Buffer;
-        if (wcsstr(wbuf, L"Mass0") != NULL || wcsstr(wbuf, L"Usb0:") != NULL || wcsstr(wbuf, L"Usb:") != NULL) {
-            if (EnsureSymbolicLinkMounted("Usb0:", "\\Device\\Mass0")) {
-                _snprintf(outDrive, outDriveSize, "Usb0:");
+        if (wcsstr(wbuf, L"Mass3") != NULL || wcsstr(wbuf, L"Usb3:") != NULL) {
+            if (EnsureSymbolicLinkMounted("Usb3:", "\\Device\\Mass3")) {
+                _snprintf(outDrive, outDriveSize, "Usb3:");
+                return true;
+            }
+        } else if (wcsstr(wbuf, L"Mass2") != NULL || wcsstr(wbuf, L"Usb2:") != NULL) {
+            if (EnsureSymbolicLinkMounted("Usb2:", "\\Device\\Mass2")) {
+                _snprintf(outDrive, outDriveSize, "Usb2:");
                 return true;
             }
         } else if (wcsstr(wbuf, L"Mass1") != NULL || wcsstr(wbuf, L"Usb1:") != NULL) {
             if (EnsureSymbolicLinkMounted("Usb1:", "\\Device\\Mass1")) {
                 _snprintf(outDrive, outDriveSize, "Usb1:");
+                return true;
+            }
+        } else if (wcsstr(wbuf, L"Mass0") != NULL || wcsstr(wbuf, L"Usb0:") != NULL) {
+            if (EnsureSymbolicLinkMounted("Usb0:", "\\Device\\Mass0")) {
+                _snprintf(outDrive, outDriveSize, "Usb0:");
                 return true;
             }
         } else if (wcsstr(wbuf, L"Harddisk0") != NULL || wcsstr(wbuf, L"Hdd:") != NULL) {
@@ -393,6 +411,8 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
             outConfig.btLastCtrl = (val >= 0 && val <= 3) ? static_cast<u8>(val) : 0xFF;
         } else if (sscanf(line, "bt_last_port=%d", &val) == 1) {
             outConfig.btLastPort = (val >= 0 && val <= 15) ? static_cast<u8>(val) : 0xFF;
+        } else if (sscanf(line, "bt_audio_enabled=%d", &val) == 1) {
+            outConfig.btAudioEnabled = (val != 0);
         } else if (sscanf(line, "bt_ble_enabled=%d", &val) == 1) {
             outConfig.btBleEnabled = (val != 0);
         } else if (sscanf(line, "hid_enabled=%d", &val) == 1) {
@@ -513,12 +533,13 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
         LogInfo("[CFG] Migracion HID: captura USB e inyeccion XInput activadas por defecto.");
     }
 
-    // v1.1: idioma ingles por defecto una sola vez. Si el usuario tenia otro
-    // idioma guardado, se respeta despues de esta migracion.
+    // v1.1: marca de migracion de idioma. El idioma por defecto ya es English
+    // (SetDefaultConfig), asi que NO se debe pisar una eleccion real del usuario
+    // (language=1..4) que exista en un config.ini previo. Solo se escribe la
+    // marca una vez para no reintentar; se respeta el idioma guardado.
     if (!seenLangDefaultsV11) {
-        outConfig.language = 0u; // LANG_EN
         needSaveAfterMigration = true;
-        LogInfo("[CFG] Migracion v1.1: idioma por defecto = English.");
+        LogInfo("[CFG] Migracion v1.1: marca lang_defaults_v11 fijada (idioma del usuario respetado).");
     }
 
     // v1.1.1: el audio USB estaba desactivado por un valor por defecto obsoleto.
@@ -572,6 +593,7 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
     fprintf(f, "bt_ohci_rescan=%d\n", config.btOhciRescan ? 1 : 0);
     fprintf(f, "bt_last_ctrl=%u\n", static_cast<unsigned>(config.btLastCtrl));
     fprintf(f, "bt_last_port=%u\n", static_cast<unsigned>(config.btLastPort));
+    fprintf(f, "bt_audio_enabled=%d\n", config.btAudioEnabled ? 1 : 0);
     fprintf(f, "bt_ble_enabled=%d\n", config.btBleEnabled ? 1 : 0);
     fprintf(f, "hid_enabled=%d\n", config.hidEnabled ? 1 : 0);
     fprintf(f, "hid_generic=%d\n", config.hidGeneric ? 1 : 0);

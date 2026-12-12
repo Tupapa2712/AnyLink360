@@ -273,17 +273,20 @@ static u32* g_usbdAuthAddr = NULL;
 static u32  g_usbdAuthOrig[2] = { 0u, 0u };
 static bool g_usbdAuthPatchedByUs = false;
 
-static u32* g_wgcAddAddr = NULL;
-static u32  g_wgcAddOrig = 0u;
-static bool g_wgcAddPatchedByUs = false;
+// XInputCapsPatch (dispew): dos ediciones en RAM del relleno de capabilities
+// de clase 2 (build 17559), con verificacion de opcode original.
+static u32* g_xicapsBailAddr = NULL;
+static u32  g_xicapsBailOrig = 0u;
+static bool g_xicapsBailPatchedByUs = false;
+static u32* g_xicapsFlagsAddr = NULL;
+static u32  g_xicapsFlagsOrig = 0u;
+static bool g_xicapsFlagsPatchedByUs = false;
 #endif
 
 bool UsbdSec_EnsurePatch() {
 #ifdef _XBOX
     __try {
         bool authActive = false;
-        // Detectado por Compat_Scan: XeUnshackle/ABadAvatar ya traen su parche.
-        const bool systemPatch = Compat_IsUsbdSecPatchActive();
 
         void* auth = ResolveModuleExport("xboxkrnl.exe", 745u); // UsbdIsDeviceAuthenticated
         if (auth && IsMemoryAddressValid(auth)) {
@@ -291,10 +294,10 @@ bool UsbdSec_EnsurePatch() {
             if (IsMemoryAddressValid(p) && IsMemoryAddressValid(p + 1)) {
                 if (p[0] == 0x38600001u && p[1] == 0x4E800020u) {
                     authActive = true;
-                    LogInfo("[USBD] UsbdIsDeviceAuthenticated already patched (system/XeUnshackle); using as-is.");
-                } else if (systemPatch) {
+                    LogInfo("[USBD] UsbdIsDeviceAuthenticated ya parcheado (canonico); se usa tal cual.");
+                } else if (HasForeignHookAt(auth)) {
                     authActive = true;
-                    LogInfo("[USBD] ABadAvatar/XeUnshackle detected: using system UsbdSecPatch.");
+                    LogInfo("[USBD] UsbdIsDeviceAuthenticated con hook ajeno (no canonico); no se toca (fail-closed).");
                 } else {
 #if ANYLINK_INCLUDE_USBDSEC
                     if (!g_usbdAuthPatchedByUs) {
@@ -317,38 +320,11 @@ bool UsbdSec_EnsurePatch() {
             LogInfo("[USBD] UsbdIsDeviceAuthenticated not resolved; skipping UsbdSecPatch.");
         }
 
-        // WgcAddDevice (retail 17559): allows third-party USB XInput controllers.
-        const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
-            ? XboxKrnlVersion->Build : 0u;
-        if (build == 17559u) {
-            u32* wgc = reinterpret_cast<u32*>(0x800F98E0u);
-            if (IsMemoryAddressValid(wgc)) {
-                const u32 op = *wgc;
-                if (op == 0x48000010u) {
-                    LogInfo("[USBD] WgcAddDevice already patched; untouched.");
-                } else if (op == 0x409A0010u) {
-#if ANYLINK_INCLUDE_USBDSEC
-                    if (systemPatch) {
-                        LogInfo("[USBD] ABadAvatar/XeUnshackle: WgcAddDevice managed by system; untouched.");
-                    } else {
-                        if (!g_wgcAddPatchedByUs) {
-                            g_wgcAddAddr = wgc;
-                            g_wgcAddOrig = op;
-                            g_wgcAddPatchedByUs = true;
-                        }
-                        *wgc = 0x48000010u; // b +0x10
-                        FlushPowerPCCache(wgc, 4u);
-                        LogInfo("[USBD] WgcAddDevice 17559 patched (RGH/JTAG, reversible).");
-                    }
-#else
-                    LogInfo("[USBD] XeUnshackle build: WgcAddDevice untouched.");
-#endif
-                } else {
-                    LogInfo("[USBD] WgcAddDevice unexpected opcode 0x%08X; skipped.",
-                            static_cast<unsigned>(op));
-                }
-            }
-        }
+        // NOTA: se elimino el parche de WgcAddDevice en direccion fija 0x800F98E0.
+        // Esa escritura a direccion hardcodeada causaba E71/corrupcion en kernels
+        // parcheados (J-Runner/XeUnshackle) y en builds distintas de la esperada.
+        // Las capabilities de mandos XInput de clase 2 se corrigen aparte con
+        // XInputCaps_EnsurePatch() (verificando el opcode original).
         return authActive;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogError("[USBD] Exception applying UsbdSecPatch: 0x%08X",
@@ -371,11 +347,90 @@ void UsbdSec_RestorePatch() {
             g_usbdAuthPatchedByUs = false;
             LogInfo("[USBD] UsbdSecPatch restored on shutdown.");
         }
-        if (g_wgcAddPatchedByUs && g_wgcAddAddr && IsMemoryAddressValid(g_wgcAddAddr)) {
-            *g_wgcAddAddr = g_wgcAddOrig;
-            FlushPowerPCCache(g_wgcAddAddr, 4u);
-            g_wgcAddPatchedByUs = false;
-            LogInfo("[USBD] WgcAddDevice restored on shutdown.");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+#endif
+}
+
+bool XInputCaps_EnsurePatch() {
+#ifdef _XBOX
+    __try {
+        const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
+            ? XboxKrnlVersion->Build : 0u;
+        if (build != 17559u) {
+            LogInfo("[XICAPS] Build %u != 17559; XInputCapsPatch omitido (solo 17559).",
+                    static_cast<unsigned>(build));
+            return false;
+        }
+
+        // Sitios del "class-2 capabilities filler" (0x800F9F68) en kernel 17559.
+        // Se verifica SIEMPRE el opcode original antes de escribir (fail-closed).
+        const u32 kBailAddr  = 0x800F9F98u;  // beq 0x800FA074 -> nop
+        const u32 kFlagsAddr = 0x800F9FC8u;  // lbz r11,0xA2(r10) -> li r11,0x0E
+
+        u32* pBail = reinterpret_cast<u32*>(kBailAddr);
+        if (IsMemoryAddressValid(pBail)) {
+            const u32 op = *pBail;
+            if (op == 0x418200DCu) {
+                if (!g_xicapsBailPatchedByUs) {
+                    g_xicapsBailAddr = pBail;
+                    g_xicapsBailOrig = op;
+                    g_xicapsBailPatchedByUs = true;
+                }
+                *pBail = 0x60000000u; // nop
+                FlushPowerPCCache(pBail, 4u);
+                LogInfo("[XICAPS] Caps filler: beq -> nop (clase 2 reportara GAMEPAD).");
+            } else if (op == 0x60000000u) {
+                LogInfo("[XICAPS] Caps filler ya en nop; sin cambios.");
+            } else {
+                LogInfo("[XICAPS] Opcode inesperado en 0x800F9F98 (0x%08X); omitido (fail-closed).",
+                        static_cast<unsigned>(op));
+            }
+        }
+
+        u32* pFlags = reinterpret_cast<u32*>(kFlagsAddr);
+        if (IsMemoryAddressValid(pFlags)) {
+            const u32 op = *pFlags;
+            if (op == 0x896A00A2u) {
+                if (!g_xicapsFlagsPatchedByUs) {
+                    g_xicapsFlagsAddr = pFlags;
+                    g_xicapsFlagsOrig = op;
+                    g_xicapsFlagsPatchedByUs = true;
+                }
+                *pFlags = 0x3960000Eu; // li r11, 0x0E (Flags WIRELESS|VOICE|PMD)
+                FlushPowerPCCache(pFlags, 4u);
+                LogInfo("[XICAPS] Caps Flags -> 0x000E aplicado.");
+            } else if (op == 0x3960000Eu) {
+                LogInfo("[XICAPS] Caps Flags ya en 0x000E; sin cambios.");
+            } else {
+                LogInfo("[XICAPS] Opcode inesperado en 0x800F9FC8 (0x%08X); omitido (fail-closed).",
+                        static_cast<unsigned>(op));
+            }
+        }
+        return g_xicapsBailPatchedByUs || g_xicapsFlagsPatchedByUs;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LogError("[XICAPS] Exception: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        return false;
+    }
+#else
+    return false;
+#endif
+}
+
+void XInputCaps_RestorePatch() {
+#ifdef _XBOX
+    __try {
+        if (g_xicapsBailPatchedByUs && g_xicapsBailAddr && IsMemoryAddressValid(g_xicapsBailAddr)) {
+            *g_xicapsBailAddr = g_xicapsBailOrig;
+            FlushPowerPCCache(g_xicapsBailAddr, 4u);
+            g_xicapsBailPatchedByUs = false;
+            LogInfo("[XICAPS] Caps filler restaurado.");
+        }
+        if (g_xicapsFlagsPatchedByUs && g_xicapsFlagsAddr && IsMemoryAddressValid(g_xicapsFlagsAddr)) {
+            *g_xicapsFlagsAddr = g_xicapsFlagsOrig;
+            FlushPowerPCCache(g_xicapsFlagsAddr, 4u);
+            g_xicapsFlagsPatchedByUs = false;
+            LogInfo("[XICAPS] Caps Flags restaurado.");
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

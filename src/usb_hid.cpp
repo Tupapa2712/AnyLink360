@@ -645,7 +645,20 @@ static void SendSwitchProHandshake(HidUsbSlot& s) {
 }
 
 static bool RunInitSequence(HidUsbSlot& s) {
-    if (!s.device || s.ep0 == 0) return false;
+    if (!s.device) return false;
+
+    // Abrir el endpoint de control (USBD_OpenDefaultEndpoint) AQUI, en hilo
+    // pasivo. En AddDevice correria a DISPATCH_LEVEL y este I/O congelaba la
+    // consola al conectar un mando (issues de freeze por cable).
+    if (s.ep0 == 0) {
+        if (!g_api.pOpenDefault ||
+            !NT_SUCCESS(g_api.pOpenDefault(s.device, &s.ctrlTrb.trb.endpoint)) ||
+            s.ctrlTrb.trb.endpoint == 0) {
+            SetError(s, "OpenDefaultEndpoint fallo");
+            return false;
+        }
+        s.ep0 = s.ctrlTrb.trb.endpoint;
+    }
 
     // 1) Descriptor de configuracion (cabecera + completo).
     memset(s.cfgBuf, 0, sizeof(s.cfgBuf));
@@ -1565,7 +1578,7 @@ bool HidUsb_Initialize() {
             0x02
         );
         if (g_workerThread) {
-            XSetThreadProcessor(g_workerThread, 4);
+            XSetThreadProcessor(g_workerThread, 3);
             ResumeThread(g_workerThread);
         } else {
             LogError("[HID-USB] No se pudo crear el hilo HID; se usara el bucle principal.");
@@ -1870,18 +1883,9 @@ void HidUsb_AddDevice(void* device) {
         ReleaseMatch(match);
         match = NULL;
 
-        if (!NT_SUCCESS(g_api.pOpenDefault(device, &slot->ctrlTrb.trb.endpoint)) ||
-            slot->ctrlTrb.trb.endpoint == 0) {
-            slot->device = NULL;
-            InterlockedExchange(&slot->used, 0);
-            InterlockedExchange(&g_addFailVid, vid);
-            InterlockedExchange(&g_addFailPid, pid);
-            InterlockedExchange(&g_addFailReason, 3);
-            InterlockedExchange(&g_addFailPending, 1);
-            g_api.pAddComplete(device, STATUS_UNSUCCESSFUL);
-            return;
-        }
-        slot->ep0 = slot->ctrlTrb.trb.endpoint;
+        // NO se hace I/O aqui: AddDevice corre a DISPATCH_LEVEL. El endpoint de
+        // control (USBD_OpenDefaultEndpoint) se abre en RunInitSequence (hilo
+        // pasivo). Si falla, ReleaseSlotOnFailure limpia el slot.
         InterlockedExchange(&slot->attached, 1);
         InterlockedExchange(&slot->needInit, 1);
         g_api.pAddComplete(device, STATUS_SUCCESS);

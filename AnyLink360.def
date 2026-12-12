@@ -47,3 +47,4 @@ EXPORTS
     AnyLink360_SetTitleException      @45
     AnyLink360_RemoveTitleException   @46
     AnyLink360_GetCurrentTitleId      @47
+    AnyLink360_SetGuideSuppress       @48

@@ -20,6 +20,12 @@ const BtAdapterProfile kKnownAdapters[] = {
     { 0x2357, 0x0604, CHIPSET_REALTEK, "TP-Link UB500 (Realtek RTL8761B)",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8761b_fw.bin" },
+    { 0x0BDA, 0x8761, CHIPSET_REALTEK, "Realtek RTL8761B BT 5.x (clon 0BDA:8761)",
+      BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
+      "rtl8761b_fw.bin" },
+    { 0x2550, 0x8761, CHIPSET_REALTEK, "Realtek RTL8761B BT 5.1 (0x2550:8761)",
+      BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
+      "rtl8761b_fw.bin" },
 
     // Broadcom BT 4.0
     { 0x0A5C, 0x21E8, CHIPSET_BROADCOM, "Broadcom BCM20702A0 BT 4.0",

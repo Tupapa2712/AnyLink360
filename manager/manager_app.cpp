@@ -24,8 +24,13 @@ void ManagerLog(const char* fmt, ...) {
             "Usb0:\\Apps\\AnyLink 360 Manager\\manager.log",
             "Hdd1:\\Apps\\AnyLink 360 Manager\\manager.log",
             "Usb1:\\Apps\\AnyLink 360 Manager\\manager.log",
+            "Usb2:\\Apps\\AnyLink 360 Manager\\manager.log",
+            "Usb3:\\Apps\\AnyLink 360 Manager\\manager.log",
             "Hdd1:\\Apps\\AnyLink 360\\manager.log",
-            "Usb0:\\Apps\\AnyLink 360\\manager.log"
+            "Usb0:\\Apps\\AnyLink 360\\manager.log",
+            "Usb1:\\Apps\\AnyLink 360\\manager.log",
+            "Usb2:\\Apps\\AnyLink 360\\manager.log",
+            "Usb3:\\Apps\\AnyLink 360\\manager.log"
         };
         for (size_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); ++i) {
             s_log = fopen(kPaths[i], "a");
@@ -126,13 +131,21 @@ static bool LoadBmpBGRA(const char* path, int& outW, int& outH, unsigned char*& 
 }
 
 static bool CheckPluginFileOnDisk() {
-    static const char* kPaths[4] = {
+    static const char* kPaths[] = {
         "Hdd:\\Plugins\\AnyLink360.xex",
         "Hdd1:\\Plugins\\AnyLink360.xex",
         "Usb0:\\Plugins\\AnyLink360.xex",
-        "Usb1:\\Plugins\\AnyLink360.xex"
+        "Usb1:\\Plugins\\AnyLink360.xex",
+        "Usb2:\\Plugins\\AnyLink360.xex",
+        "Usb3:\\Plugins\\AnyLink360.xex",
+        "Hdd:\\AnyLink360.xex",
+        "Hdd1:\\AnyLink360.xex",
+        "Usb0:\\AnyLink360.xex",
+        "Usb1:\\AnyLink360.xex",
+        "Usb2:\\AnyLink360.xex",
+        "Usb3:\\AnyLink360.xex"
     };
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < (int)(sizeof(kPaths) / sizeof(kPaths[0])); ++i) {
         DWORD attrs = GetFileAttributesA(kPaths[i]);
         if (attrs != 0xFFFFFFFFu && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0u) {
             return true;
@@ -355,6 +368,7 @@ public:
           m_captureTarget(0),
           m_captureBaseline(0),
           m_captureStart(0),
+          m_guideSuppressed(false),
           m_wizardActive(false),
           m_wizardCancelHold(0.0f),
           m_wizardStep(0),
@@ -465,6 +479,15 @@ public:
             PollInput(dt, in);
             HandleInput(in);
             UpdateTesterHolds(dt);
+            // Suprimir la Guia Xbox mientras se capturan botones de remapeo
+            // (para que el boton Home/Guide se capture, no abra la Guia).
+            {
+                const bool wantSuppress = (m_screen == SCREEN_REMAP && (m_wizardActive || m_captureActive));
+                if (wantSuppress != m_guideSuppressed) {
+                    m_guideSuppressed = wantSuppress;
+                    m_ipc.SetGuideSuppress(wantSuppress ? 1u : 0u);
+                }
+            }
             UpdateRemapCapture();
             UpdateKbmWizard();
             UpdateAnimations(dt);
@@ -1432,21 +1455,21 @@ private:
                 m_lang = (m_lang + dir + 5) % 5;
                 MSetLang(m_lang);
                 m_ipc.SetLanguage(static_cast<unsigned long>(m_lang));
-                m_ipc.SaveConfig();
-                ShowToast(MText(MT_TOAST_SAVED));
+                const bool ok = m_ipc.SaveConfig();
+                ShowToast(ok ? MText(MT_TOAST_SAVED) : MText(MT_TOAST_PLUGIN_MISSING));
             } else if (item == CFG_THEME && (in.left || in.right || in.pressA)) {
                 int dir = (in.left) ? -1 : 1;
                 m_theme = (m_theme + dir + 5) % 5;
                 ApplyTheme(m_theme);
                 m_ipc.SetTheme(static_cast<unsigned long>(m_theme));
-                m_ipc.SaveConfig();
-                ShowToast(MText(MT_TOAST_SAVED));
+                const bool ok = m_ipc.SaveConfig();
+                ShowToast(ok ? MText(MT_TOAST_SAVED) : MText(MT_TOAST_PLUGIN_MISSING));
             } else if (item == CFG_ADVANCED && (in.left || in.right || in.pressA || in.pressX)) {
                 ToggleAdvancedMode();
             } else if (in.pressA) {
                 if (item == CFG_SAVE) {
-                    m_ipc.SaveConfig();
-                    ShowToast(MText(MT_TOAST_CONFIG_SAVED));
+                    const bool ok = m_ipc.SaveConfig();
+                    ShowToast(ok ? MText(MT_TOAST_CONFIG_SAVED) : MText(MT_TOAST_PLUGIN_MISSING));
                 } else if (item == CFG_RECONNECT) {
                     if (m_status.lastTargetMac[0] != '\0') {
                         m_ipc.ConnectDevice(m_status.lastTargetMac);
@@ -5154,6 +5177,7 @@ private:
     unsigned char m_wizardAxisSrc[4];
     unsigned char m_wizardAxisInv[4];
     AnyLinkRemapExt m_remapExt;
+    bool m_guideSuppressed;
     // Emulacion por titulo.
     static const int TITLE_EXC_MAX = 32;
     static const int TITLE_SEEN_MAX = 64;

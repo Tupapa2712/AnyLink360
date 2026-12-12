@@ -56,6 +56,7 @@ public:
     bool SetTitleException(unsigned long titleId, unsigned long excluded);
     bool RemoveTitleException(unsigned long titleId);
     bool GetCurrentTitleId(unsigned long& outId);
+    bool SetGuideSuppress(unsigned long suppress);
 
     // Lee las últimas líneas del log sin bloquear (llamar solo al abrir Diagnóstico o refrescar).
     bool ReadLogTail(char lines[10][120], int& outLineCount);
@@ -120,4 +121,5 @@ private:
     FnUlongUlong m_pSetTitleException;
     FnUlong      m_pRemoveTitleException;
     FnNoArg      m_pGetCurrentTitleId;
+    FnUlong      m_pSetGuideSuppress;
 };

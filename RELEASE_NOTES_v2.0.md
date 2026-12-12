@@ -1,0 +1,73 @@
+# AnyLink 360 — version 2.0
+
+**Use almost any controller and headphones on your Xbox 360 — wired or Bluetooth.**
+
+AnyLink 360 lets you connect PlayStation, Xbox, Switch and generic controllers, plus Bluetooth or USB headphones, on an RGH/JTAG console or on ABadAvatar + XeUnshackle. It works in the dashboard, in Aurora and in games.
+
+It has two parts:
+
+- **AnyLink360.xex** — the plugin. It loads with the console and makes controllers and headphones appear as normal Xbox 360 devices.
+- **AnyLink 360 Manager** — the app. Open it from Aurora to see what is connected, pair devices, change volume and remap buttons with a guided wizard.
+
+---
+
+## How to install (super simple)
+
+1. **Download the right plugin:**
+   - RGH/JTAG → `AnyLink360_RGH.xex`
+   - ABadAvatar + XeUnshackle → `AnyLink360_XeUnshackle.xex`
+   - Also download `AnyLink360_Manager_v2.0.zip`.
+
+2. **Copy to the root of your console's drive** (HDD or USB):
+   - the `Apps` folder,
+   - the `Aurora` folder,
+   - the plugin, **renamed to `AnyLink360.xex`**.
+
+3. **Enable it in DashLaunch:** open DashLaunch → Plugins → add `AnyLink360.xex` in a free slot → save → **reboot**.
+
+4. **Open "AnyLink 360 Manager" from Aurora.** If the top bar is green, it's working. Press **Scan** and connect your controller.
+
+> Don't know what "root" means? It is the first level of the drive: put the folders next to `Content`, not inside another folder.
+
+---
+
+## Bugs fixed
+
+- **No more E71, red light or boot freezes.**
+- **No more freezing when plugging in a wired controller.**
+- **DualShock 3 over Bluetooth now works** (before, only the LEDs blinked).
+- **DualShock 4 over Bluetooth connects correctly.**
+- **Analog sticks work again in Aurora.**
+- **Player 1 is no longer stolen** when another controller connects.
+- **The selected language is saved** and no longer resets to English.
+- **The plugin is detected from any folder, USB port or drive** (`Usb0`–`Usb3`, HDD, memory unit).
+- **The Home button no longer opens the Guide during remapping.**
+- **The Manager reports failed saves** instead of always showing "Saved".
+
+## New features
+
+- **XInputCapsPatch built in** — controllers are recognized as real gamepads.
+- **Guided remapping** step by step + **factory reset**.
+- **Switch controller support.**
+- **Bluetooth audio toggle** in `config.ini` (`bt_audio_enabled`).
+- **Works from any DashLaunch plugin slot.**
+
+---
+
+## Compatibility (tested)
+
+| Console | Status |
+|---|---|
+| Xbox 360 Slim (Corona) + RGH | ✅ Tested |
+| Xbox 360 E (Winchester) + ABadAvatar + XeUnshackle | ✅ Tested |
+
+**Controllers:** PS3, PS4, PS5, Xbox One/Series, Switch, GameSir, 8BitDo and generic.
+**Audio:** Bluetooth and USB on both console types.
+
+---
+
+## Notes
+
+- Remapping on Switch and some GameSir controllers may have small details still under review.
+- If Bluetooth audio freezes your ABadAvatar/XeUnshackle console, set `bt_audio_enabled=0` in `Apps\AnyLink 360\config.ini` and use USB or TV audio.
+- The plugin creates `Apps\AnyLink 360\` on first run (with `config.ini` and `AnyLink360.log`).

@@ -579,10 +579,10 @@ static u32 BtHidCrc32Seed(u8 seed, const u8* data, u16 len) {
 }
 
 static void SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
-    if (!g_tr.sendL2capData || s.ctrlDcid == 0u) return;
+    if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
     u8 buf[50];
     memset(buf, 0, sizeof(buf));
-    buf[0] = 0x52u; // HIDP DATA | OUTPUT
+    buf[0] = 0xA2u; // HIDP DATA | OUTPUT (canal Interrupt, PSM 0x13)
     buf[1] = 0x01u; // Report ID 1
     buf[3] = (right > 0u) ? 0xFEu : 0x00u;
     buf[4] = (right > 0u) ? 0x01u : 0x00u;
@@ -594,7 +594,7 @@ static void SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx)
     memcpy(&buf[17], kLedCfg, 5);
     memcpy(&buf[22], kLedCfg, 5);
     memcpy(&buf[27], kLedCfg, 5);
-    g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, buf, sizeof(buf));
+    g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
 }
 
 // DualShock 4 por Bluetooth: Output Report 0x11 (78 bytes) + CRC32 semilla 0xA2.
@@ -654,7 +654,7 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
         buf[77] = static_cast<u8>((crc >> 16) & 0xFFu);
         buf[78] = static_cast<u8>((crc >> 24) & 0xFFu);
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
-    } else if (s.info.family == HID_FAMILY_PS3 && s.ctrlDcid != 0u) {
+    } else if (s.info.family == HID_FAMILY_PS3 && s.intrDcid != 0u) {
         SendPs3OutputReport(s, left, right, playerIdx);
     } else if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
         u8 buf[11];
@@ -708,17 +708,34 @@ static void SendSwitchProSubcmd(BtHidSlot& s, u8 subcmd, u8 arg) {
     g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
 }
 
+// True si el slot corresponde a un DualShock 3 real o a un mando generico
+// (CoD periferico/gamepad) que en conexion entrante aun no fue identificado
+// por nombre. El DS3 necesita el SET_REPORT Feature 0xF4 para activarse.
+static bool IsDs3Candidate(const BtHidSlot& s) {
+    if (s.info.family == HID_FAMILY_PS3) return true;
+    if (s.info.family != HID_FAMILY_GENERIC) return false;
+    const u32 major = (s.classOfDevice >> 8) & 0x1Fu;
+    const u32 minor = (s.classOfDevice >> 2) & 0x3Fu;
+    return major == 0x05u && (minor == 0x00u || minor == 0x01u || minor == 0x02u);
+}
+
 static void SendFamilyHandshake(BtHidSlot& s) {
     if (s.handshakeSent || !g_tr.sendL2capData) return;
     s.handshakeSent = true;
-    if (s.info.family == HID_FAMILY_PS3 && s.ctrlDcid != 0u) {
+    if (IsDs3Candidate(s) && s.ctrlDcid != 0u) {
+        // Activacion DualShock 3 (SET_REPORT Feature 0xF4) sobre canal de
+        // control. Tambien para mandos genericos con CoD periferico/gamepad
+        // en conexion entrante (donde el nombre aun no llega y family=GENERIC).
         static const u8 kDs3BtEnable[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3BtEnable, sizeof(kDs3BtEnable));
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS4) {
-        // Fix del fork BT360: NO enviar GET_REPORT Feature 0x02 a DS4/clones;
-        // se quedan en reporte 0x01 y no se cuelgan al conectar.
+        // Al conectar, emitir el Output Report 0x11 (lightbar verde + rumble)
+        // para "reclamar" el mando y evitar la luz azul parpadeante. No se
+        // envia GET_REPORT Feature 0x02 (cuelga en clones).
+        const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
+        SendPs4BtOutput(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS5 && s.ctrlDcid != 0u) {
         static const u8 kDs5Feat[2] = { 0x43u, 0x05u }; // GET_REPORT Feature 0x05
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs5Feat, sizeof(kDs5Feat));
@@ -1646,8 +1663,7 @@ void BtHid_Tick(u32 elapsedMs) {
                 !s.wakeProbeSent && s.readyElapsedMs >= 1200u) {
                 s.wakeProbeSent = true;
                 if (s.ctrlDcid != 0u && g_tr.sendL2capData) {
-                    if (s.info.family == HID_FAMILY_PS3 ||
-                        (s.info.family == HID_FAMILY_GENERIC && s.classOfDevice == 0x000508u)) {
+                    if (IsDs3Candidate(s)) {
                         static const u8 kDs3Wake[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
                         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3Wake, sizeof(kDs3Wake));
                         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(s.lastPlayer & 3u));
