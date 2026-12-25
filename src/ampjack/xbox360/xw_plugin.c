@@ -1736,7 +1736,9 @@ void pad_ready(struct gip_client *gc)
 		p->pad = i;
 		panel_pad_reset(i); /* a new controller in this slot */
 		xr_pad_reset(i);
-		xa_log("pad %d: ready (port %d, %04x:%04x)\n", i, gc->id, p->vid, p->pid);
+		xa_log("pad %d: ready (port %d, %04x:%04x)%s\n", i, gc->id, p->vid, p->pid,
+		       gc->guitar ? " as a guitar" : "");
+		xa_xinput_set_guitar(i, gc->guitar);
 		xa_xinput_bind(i);
 		xa_xinput_notify(XA_NOTIFY_PAD_ON);
 		return;

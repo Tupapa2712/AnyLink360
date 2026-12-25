@@ -669,6 +669,18 @@ static int handle_announce(struct gip_client *gc, const u8 *data, u32 len)
 	return send_cmd(gc, GIP_CMD_IDENTIFY, GIP_OPT_INTERNAL, NULL, 0);
 }
 
+/* "PDP.Xbox.Guitar.Jaguar" (Riffmaster, RB4 Jaguar), "MadCatz.Xbox.Guitar.Stratocaster" */
+static bool class_is_guitar(const u8 *name, u16 len)
+{
+	static const char tag[] = ".Xbox.Guitar.";
+	const u16 tag_len = sizeof(tag) - 1;
+
+	for (u16 i = 0; i + tag_len <= len; i++)
+		if (!memcmp(name + i, tag, tag_len))
+			return true;
+	return false;
+}
+
 static int handle_identify(struct gip_client *gc, const u8 *data, u32 len)
 {
 	const u8 *base = data + 16; /* offsets are relative to after the unknown header */
@@ -697,9 +709,13 @@ static int handle_identify(struct gip_client *gc, const u8 *data, u32 len)
 		xa_log("gip: client %d class %.*s\n", gc->id, str_len, (const char *)base + off);
 		if (str_len == 26 && !memcmp(base + off, "Windows.Xbox.Input.Gamepad", 26))
 			gc->gamepad = true;
+		if (class_is_guitar(base + off, str_len))
+			gc->guitar = gc->gamepad = true;
 		off += str_len;
 	}
 
+	if (gc->guitar)
+		xa_log("gip: client %d is a guitar: Xbox 360 guitar layout\n", gc->id);
 	gc->identified = true;
 	return gc->gamepad ? start_gamepad(gc) : 0;
 }
@@ -716,7 +732,7 @@ static void reset_session(struct gip_client *gc)
 	free_chunk(&gc->hin);
 	free_chunk(&gc->hout);
 	memset(&gc->hs, 0, sizeof(gc->hs));
-	gc->identified = gc->gamepad = gc->ready = gc->fallback = gc->asked_identify = false;
+	gc->identified = gc->gamepad = gc->guitar = gc->ready = gc->fallback = gc->asked_identify = false;
 	gc->vendor = gc->product = gc->version = 0;
 	memset(&gc->auth, 0, sizeof(gc->auth));
 	memset(&gc->state, 0, sizeof(gc->state));
@@ -826,8 +842,46 @@ static int handle_virtual_key(struct gip_client *gc, const u8 *data, u32 len)
 	return 0;
 }
 
+/* Rock Band 4 guitar input (10 bytes; the Riffmaster sends 28 with a joystick after them):
+ *   0-1 buttons: the fret flags sit on A/B/X/Y/LB (green/red/blue/yellow/orange), the solo
+ *       flag on the left stick click and strum on the d-pad, which is what an Xbox 360
+ *       guitar reports, so the word goes through as is
+ *   2 tilt (0 level .. about 0xe9 straight up), 3 whammy (0 .. 0xff), 4 pickup switch,
+ *   5 upper frets, 6 solo frets, 7-9 auto-calibration
+ * The analog parts go where an Xbox 360 guitar has them: whammy on the right stick X
+ * (released -32768), tilt on the right stick Y. Tilt is sent as a switch, like the Guitar
+ * Hero II X-plorer's: full up once the neck is raised, with a gap between the on and off
+ * points so a guitar held near the line does not flicker. The triggers stay 0: with the
+ * pickup switch on the left trigger Guitar Hero II ignored the whammy, so the switch (a
+ * Rock Band-only effect) is left out. Layout: PlasticBand docs; tested in Guitar Hero II */
+#define GIP_GUITAR_INPUT_LEN 10
+#define GIP_GUITAR_TILT_ON 0x30  /* tilt byte at which tilt turns on ... */
+#define GIP_GUITAR_TILT_OFF 0x18 /* ... and below which it turns off again */
+
+static int handle_guitar_input(struct gip_client *gc, const u8 *data, u32 len)
+{
+	bool tilted;
+
+	if (len < GIP_GUITAR_INPUT_LEN)
+		return -XA_EINVAL;
+
+	tilted = data[2] >= (gc->state.stick_right_y ? GIP_GUITAR_TILT_OFF : GIP_GUITAR_TILT_ON);
+
+	gc->state.buttons = get_le16(data);
+	gc->state.trigger_left = 0;
+	gc->state.trigger_right = 0;
+	gc->state.stick_left_x = 0;
+	gc->state.stick_left_y = 0;
+	gc->state.stick_right_x = (s16)(data[3] * 257 - 32768);
+	gc->state.stick_right_y = tilted ? 32767 : 0;
+	report(gc);
+	return 0;
+}
+
 static int handle_input(struct gip_client *gc, const u8 *data, u32 len)
 {
+	if (gc->guitar)
+		return handle_guitar_input(gc, data, len);
 	if (len < 14 || !gc->gamepad)
 		return -XA_EINVAL;
 

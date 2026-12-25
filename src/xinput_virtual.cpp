@@ -19,6 +19,9 @@
 #ifndef XINPUT_DEVSUBTYPE_GUITAR
 #define XINPUT_DEVSUBTYPE_GUITAR 0x06
 #endif
+#ifndef XINPUT_DEVSUBTYPE_GUITAR_ALTERNATE
+#define XINPUT_DEVSUBTYPE_GUITAR_ALTERNATE 0x07
+#endif
 
 typedef LONG NTSTATUS;
 #ifndef STATUS_SUCCESS
@@ -514,10 +517,22 @@ static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vi
     return result;
 }
 
-static void FillVirtualCapsEx(XInputCapsExK* caps) {
+// A GIP guitar (Riffmaster / RB4) reports subtype GuitarAlternate (a Guitar Hero guitar)
+// on its own slot, whatever the global guitar mode says, so a gamepad next to it stays a
+// gamepad. Guitar Hero II plays only a subtype-7 guitar as a guitar (on subtype 6 it keeps
+// its gamepad layout); Rock Band takes both.
+static bool SlotIsGuitar(int v) {
+    if (v < 0 || v >= kMaxXvSlots) return false;
+    if (InterlockedCompareExchange(&g_vslots[v].srcType, 0, 0) != static_cast<LONG>(XV_SRC_AMPJACK))
+        return false;
+    return AmpJack_IsSlotGuitar(static_cast<int>(InterlockedCompareExchange(&g_vslots[v].srcSlot, 0, 0)));
+}
+
+static void FillVirtualCapsEx(XInputCapsExK* caps, bool guitar) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
-    caps->SubType = Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
+    caps->SubType = guitar ? XINPUT_DEVSUBTYPE_GUITAR_ALTERNATE
+                  : Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
     caps->Flags   = 0x0001u; // XINPUT_CAPS_FFB_SUPPORTED
     caps->Gamepad.wButtons = 0xF3FFu;
     caps->Gamepad.bLeftTrigger = 0xFFu;
@@ -530,10 +545,11 @@ static void FillVirtualCapsEx(XInputCapsExK* caps) {
     caps->Vibration.wRightMotorSpeed = 0xFF00u;
 }
 
-static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps) {
+static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps, bool guitar) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
-    caps->SubType = Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
+    caps->SubType = guitar ? XINPUT_DEVSUBTYPE_GUITAR_ALTERNATE
+                  : Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
     caps->Flags   = XINPUT_CAPS_FFB_SUPPORTED;
     caps->Gamepad.wButtons        = 0xF3FFu;
     caps->Gamepad.bLeftTrigger    = 0xFFu;
@@ -561,7 +577,7 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
             __try {
-                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr));
+                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr), SlotIsGuitar(v));
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 r = ERROR_DEVICE_NOT_CONNECTED;
             }
@@ -580,9 +596,10 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
     }
     if (entered && allowPad && anyUser && result != ERROR_SUCCESS && capsPtr != NULL &&
         InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
-        if (FindSlotByUser(0xFFu) >= 0) {
+        const int va = FindSlotByUser(0xFFu);
+        if (va >= 0) {
             __try {
-                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr));
+                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr), SlotIsGuitar(va));
                 result = ERROR_SUCCESS;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 result = ERROR_DEVICE_NOT_CONNECTED;
@@ -608,7 +625,7 @@ static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABI
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
             __try {
-                FillVirtualCapsStd(caps);
+                FillVirtualCapsStd(caps, SlotIsGuitar(v));
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 r = ERROR_DEVICE_NOT_CONNECTED;
             }
@@ -627,9 +644,10 @@ static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABI
     }
     if (entered && allowPad && anyUser && result != ERROR_SUCCESS && caps != NULL &&
         InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
-        if (FindSlotByUser(0xFFu) >= 0) {
+        const int va = FindSlotByUser(0xFFu);
+        if (va >= 0) {
             __try {
-                FillVirtualCapsStd(caps);
+                FillVirtualCapsStd(caps, SlotIsGuitar(va));
                 result = ERROR_SUCCESS;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 result = ERROR_DEVICE_NOT_CONNECTED;

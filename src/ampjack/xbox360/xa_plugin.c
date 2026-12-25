@@ -456,7 +456,9 @@ static void pad_ready(struct gip_client *gc)
 		gc->user = p;
 		panel_pad_reset(slot);
 		xr_pad_reset(slot);
-		xa_log("pad %d (xa %d): ready (client %d)\n", slot, i, gc->xc->wcid);
+		xa_log("pad %d (xa %d): ready (client %d)%s\n", slot, i, gc->xc->wcid,
+		       gc->guitar ? " as a guitar" : "");
+		xa_xinput_set_guitar(slot, gc->guitar);
 		xa_xinput_bind(slot);
 		xa_xinput_notify(XA_NOTIFY_PAD_ON);
 		return;

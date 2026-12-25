@@ -47,6 +47,7 @@ bool AmpJack_GetWirelessStatus(AmpJackWirelessStatus& out);
 // Virtual XInput slot interface (slots 0..3)
 bool AmpJack_IsSlotReady(int slot);
 bool AmpJack_GetSlotPadState(int slot, HidPadState& out);
+bool AmpJack_IsSlotGuitar(int slot);   // GIP guitar (Riffmaster / RB4): XInput subtype Guitar
 void AmpJack_SetSlotRumble(int slot, u8 left, u8 right);
 bool AmpJack_ConsumeSlotGuide(int slot);
 void AmpJack_OnPadUnbinding(int slot);

@@ -156,6 +156,9 @@ struct gip_client {
 	u8 sequence;
 	u16 vendor, product, version;
 	bool identified, gamepad;
+	/* a Rock Band 4 style guitar (class *.Xbox.Guitar.*: PDP Riffmaster / Jaguar, Mad Catz
+	 * Stratocaster): started like a gamepad, its input report has its own layout */
+	bool guitar;
 	/* Algunos GIP de terceros (Razer Wolverine V2 1532:0A29) no aceptan
 	 * el intercambio ECDH de Microsoft y necesitan el auth-complete corto. */
 	bool simple_auth;

@@ -69,6 +69,7 @@ struct AjSlotState {
     DWORD boundAtMs;
     volatile LONG firstReportLogged;
     volatile LONG noReportWarned;
+    volatile LONG isGuitar;     // GIP guitar: XInput subtype GuitarAlternate for this slot
 };
 
 static AjSlotState g_ajSlots[kMaxAjPads];
@@ -403,6 +404,7 @@ int aj_pad_alloc_slot(int is_wireless, u16 vid, u16 pid) {
             AjSlotState& st = g_ajSlots[i];
             InterlockedExchange(&st.ready, 0);
             InterlockedExchange(&st.isWireless, is_wireless ? 1 : 0);
+            InterlockedExchange(&st.isGuitar, 0);
             st.vid = vid;
             st.pid = pid;
             InterlockedIncrement(&st.stateSeq);
@@ -488,6 +490,11 @@ int xa_xinput_bind(int slot) {
                 (user >= 0) ? (user + 1) : 0);
     }
     return 0;
+}
+
+void xa_xinput_set_guitar(int slot, bool guitar) {
+    if (slot < 0 || slot >= kMaxAjPads) return;
+    InterlockedExchange(&g_ajSlots[slot].isGuitar, guitar ? 1 : 0);
 }
 
 void xa_xinput_unbind(int slot) {
@@ -1028,6 +1035,11 @@ extern "C" int aj_has_any_device(void) {
 bool AmpJack_IsSlotReady(int slot) {
     if (slot < 0 || slot >= kMaxAjPads) return false;
     return InterlockedCompareExchange(&g_ajSlots[slot].ready, 0, 0) != 0;
+}
+
+bool AmpJack_IsSlotGuitar(int slot) {
+    if (slot < 0 || slot >= kMaxAjPads) return false;
+    return InterlockedCompareExchange(&g_ajSlots[slot].isGuitar, 0, 0) != 0;
 }
 
 bool AmpJack_GetSlotPadState(int slot, HidPadState& out) {

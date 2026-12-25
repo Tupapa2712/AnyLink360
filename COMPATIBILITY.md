@@ -13,6 +13,7 @@ This page lists what is confirmed, what was added in v5.0, and what is still wai
 | CSR 4.0 / clone Bluetooth dongles (`0A12:0001`) | Improved in v5.0 | Cold-boot recovery: if the USB reset does not re-enumerate the dongle, AnyLink closes the old node and retries. |
 | TP-Link UB500 / UB500 Plus / UB600 (`2357:0604`, RTL8761BU) | Improved in v5.0 | Firmware files already included. BLE now uses Extended Scan so the RTL8761BU does not fall into the legacy-scan timeout. |
 | Xbox 360 wireless receiver / wired controller | Supported | Native Xbox 360 controller path. |
+| PDP Riffmaster (Xbox, `0E6F:0248`) through its USB dongle | Reported working | Peer Pressure + pploader, Xbox 360 S Trinity. Started as a GIP guitar (class `*.Xbox.Guitar.*`) and reported to titles as an Xbox 360 Guitar Hero guitar (subtype GuitarAlternate). Guitar Hero II and III: frets, strum, whammy (right stick X) and tilt Star Power (right stick Y, sent as a switch) confirmed; Rock Band menus confirmed. The pickup switch is not passed on. Other RB4 Xbox One guitars (PDP Jaguar, Mad Catz Stratocaster) use the same class and report and should work the same way, untested. |
 
 ## Added or improved in v5.0 (please confirm on your hardware)
 
