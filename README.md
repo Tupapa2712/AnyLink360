@@ -8,7 +8,7 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 
 **[⬇ Download the latest version](https://github.com/Tupapa2712/AnyLink360/releases/latest)** · **[☕ Support the project on Ko-fi](https://ko-fi.com/tupapa2712)**
 
-> 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. [See which adapters are compatible](#compatible-wi-fi-adapters).
+> 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. It is still being tested and may have errors. [See which adapters are compatible](#compatible-wi-fi-adapters).
 
 ## What you can do with it
 
@@ -73,7 +73,9 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 
 ### 📶 5 GHz Wi-Fi (experimental)
 
-The big news in 6.0. It is still experimental, so it may not work with every adapter or network. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in the Manager, turn it on and choose your network. It works with 5 GHz and 2.4 GHz networks. Check that your adapter is in the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters).
+> ⚠️ **This feature is still experimental and subject to trial and error.** It may fail, disconnect or not work with your adapter or network. If something goes wrong, [tell us](#help): your report helps to improve it.
+
+The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in the Manager, turn it on and choose your network. It works with 5 GHz and 2.4 GHz networks. Check that your adapter is in the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters).
 
 ### Compared with earlier versions
 
@@ -108,7 +110,7 @@ The most common devices. "Testing" means that it is supported, but nobody has co
 
 ### Compatible Wi-Fi adapters
 
-**Wi-Fi is experimental.** What matters is the **chip inside**, not the brand. Look for it on the box or on the seller's page. All of these support 5 GHz and 2.4 GHz.
+**Wi-Fi is experimental: still being tested, and it may have errors.** What matters is the **chip inside**, not the brand. Look for it on the box or on the seller's page. All of these support 5 GHz and 2.4 GHz.
 
 | Chip | Status |
 |---|---|
