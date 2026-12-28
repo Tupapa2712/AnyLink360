@@ -24,6 +24,7 @@ You set everything up in the **Manager**, an app that is installed on the consol
 1. **A modded Xbox 360** with one of these: RGH / JTAG, ABadAvatar + XeUnshackle, or Peer Pressure (experimental). **It does not work on an unmodified console.**
 2. **The accessory you want to use.** Check [Compatibility](#compatibility) first.
 3. **A USB Bluetooth adapter**, only for Bluetooth accessories. The Xbox 360 has no Bluetooth of its own.
+4. **A compatible USB Wi-Fi adapter**, only if you want to connect to a 5 GHz or 2.4 GHz Wi-Fi network with AnyLink. Check the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters) before you buy one.
 
 ## Install
 
