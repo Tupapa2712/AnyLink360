@@ -8,14 +8,14 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 
 **[⬇ Download the latest version](https://github.com/Tupapa2712/AnyLink360/releases/latest)** · **[☕ Support the project on Ko-fi](https://ko-fi.com/tupapa2712)**
 
-> 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter.** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. [See which adapters are compatible](#compatible-wi-fi-adapters).
+> 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. [See which adapters are compatible](#compatible-wi-fi-adapters).
 
 ## What you can do with it
 
 - **Play with other controllers:** PlayStation, Xbox One / Series, Switch, Wii, GameCube, 8BitDo and more, by cable, Bluetooth or 2.4 GHz receiver.
 - **Use your own headset or speakers:** Bluetooth or USB.
 - **Use a keyboard and mouse.**
-- **Go online** with a USB network cable adapter or a USB Wi-Fi adapter, on **5 GHz** and 2.4 GHz networks.
+- **Go online** with a USB network cable adapter or a USB Wi-Fi adapter, on **5 GHz** and 2.4 GHz networks (experimental).
 
 You set everything up in the **Manager**, an app that is installed on the console. It is available in English, Spanish, Portuguese, French, Russian, Polish and German.
 
@@ -24,7 +24,7 @@ You set everything up in the **Manager**, an app that is installed on the consol
 1. **A modded Xbox 360** with one of these: RGH / JTAG, ABadAvatar + XeUnshackle, or Peer Pressure (experimental). **It does not work on an unmodified console.**
 2. **The accessory you want to use.** Check [Compatibility](#compatibility) first.
 3. **A USB Bluetooth adapter**, only for Bluetooth accessories. The Xbox 360 has no Bluetooth of its own.
-4. **A compatible USB Wi-Fi adapter**, only if you want to connect to a 5 GHz or 2.4 GHz Wi-Fi network with AnyLink. Check the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters) before you buy one.
+4. **A compatible USB Wi-Fi adapter** (experimental), only if you want to connect to a 5 GHz or 2.4 GHz Wi-Fi network with AnyLink. Check the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters) before you buy one.
 
 ## Install
 
@@ -71,15 +71,15 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 
 ## New in 6.0
 
-### 📶 5 GHz Wi-Fi
+### 📶 5 GHz Wi-Fi (experimental)
 
-The big news in 6.0: plug in a compatible USB Wi-Fi adapter, open **WI-FI** in the Manager, turn it on and choose your network. It works with 5 GHz and 2.4 GHz networks. Check that your adapter is in the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters).
+The big news in 6.0. It is still experimental, so it may not work with every adapter or network. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in the Manager, turn it on and choose your network. It works with 5 GHz and 2.4 GHz networks. Check that your adapter is in the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters).
 
 ### Compared with earlier versions
 
 | | 5.3 and earlier | 6.0 |
 |---|---|---|
-| **Internet** | USB network cable adapter | Also **5 GHz and 2.4 GHz Wi-Fi** by USB, and an Android phone by USB cable |
+| **Internet** | USB network cable adapter | Also **5 GHz and 2.4 GHz Wi-Fi** by USB (experimental), and an Android phone by USB cable |
 | **Controllers** | Known models | Automatic buttons for 381 more models, and an assistant for the rest |
 | **Nintendo** | One GameCube controller per adapter | Four GameCube controllers, Wii Classic Controller and Wii U Pro |
 | **Settings** | The same for every game | A profile for each game, and backup to a USB stick |
@@ -108,7 +108,7 @@ The most common devices. "Testing" means that it is supported, but nobody has co
 
 ### Compatible Wi-Fi adapters
 
-What matters is the **chip inside**, not the brand. Look for it on the box or on the seller's page. All of these support 5 GHz and 2.4 GHz.
+**Wi-Fi is experimental.** What matters is the **chip inside**, not the brand. Look for it on the box or on the seller's page. All of these support 5 GHz and 2.4 GHz.
 
 | Chip | Status |
 |---|---|
