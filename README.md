@@ -122,15 +122,31 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 
 ## Compatibility
 
-The most common devices. "Testing" means that it is supported, but nobody has confirmed it yet.
+### Controllers
+
+| Controller | Connects by | Status |
+|---|---|---|
+| **Xbox 360** | Cable, Xbox 360 wireless receiver | Works |
+| **Xbox One / Series X\|S** | Cable, Bluetooth, Xbox Wireless Adapter for Windows | Works |
+| **PlayStation 3** (DualShock 3, Sixaxis) | Cable, Bluetooth | Works. Plug it in by cable once to pair it |
+| **PlayStation 4** (DualShock 4) | Cable, Bluetooth | Works |
+| **PlayStation 5** (DualSense, DualSense Edge) | Cable, Bluetooth | Works |
+| **Nintendo Switch Pro** | Cable, Bluetooth | Works |
+| **Wii Remote**, with Nunchuk or Classic Controller, and **Wii U Pro** | Bluetooth | Works. No pointer and no MotionPlus |
+| **GameCube**, with the Wii U / Switch adapter | USB | Works, up to 4 players |
+| **Original Xbox**, with an adapter | USB | Works |
+| **8BitDo** | Cable, 2.4 GHz, Bluetooth | Works |
+| **GameSir** | Cable, 2.4 GHz, Bluetooth | Works |
+| **Flydigi, EasySMX, Razer, GuliKit, iPega** and other brands | Cable, 2.4 GHz, Bluetooth | Works. The connection depends on the model |
+
+There are many models and firmware versions. If yours gives you trouble, [open an issue](https://github.com/Tupapa2712/AnyLink360/issues) so it can be looked at. Known reports for specific models are in the [full list](COMPATIBILITY.md).
+
+### Other devices
+
+"Testing" means that it is supported, but nobody has confirmed it yet.
 
 | Device | Status |
 |---|---|
-| Xbox 360 controllers | Works |
-| Xbox One / Series controllers | Cable: works, but some Series models froze the console. Bluetooth: testing |
-| PlayStation 4 controller | Works, with PS button problems in some menus |
-| PlayStation 5 controller | Cable: works, but some disconnect. Bluetooth: testing |
-| PlayStation 3, Switch Pro, Wii and GameCube controllers | Testing |
 | Bluetooth and USB headsets, keyboards and mice | Testing |
 | TP-Link UB500 and UB5A Bluetooth adapters | Works |
 | Realtek RTL8153 network cable adapter | Works, but can hang behind a USB hub |
