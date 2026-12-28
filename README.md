@@ -28,6 +28,8 @@ You set everything up in the **Manager**, an app that is installed on the consol
 
 ## Install
 
+**Already have AnyLink 360?** Go to [Update from 5.3 or earlier](#update-from-53-or-earlier).
+
 Copy your `launch.ini` (or `pploader.ini`) to your PC first. Then choose **one** way.
 
 ### From a Windows PC (recommended)
@@ -69,6 +71,32 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 
 </details>
 
+## Update from 5.3 or earlier
+
+**Already have AnyLink 360 on your console?** You do not need a clean install, and your settings stay.
+
+**First**, copy these to your PC: `launch.ini` (or `pploader.ini`), `AnyLink360.xex` and the `Apps\AnyLink 360` folder. If Cloud Gaming Mode is on, turn it off and restart.
+
+### From the Manager on your console
+
+The console needs internet. **The update has two parts: do not stop after the first one.**
+
+1. Open your current **AnyLink 360 Manager** and go to **Settings → ACTUALIZAR (GITHUB)**. That line is in Spanish in every language. Press **A**.
+2. Wait. The plugin and the Manager are updated, and the 6.0 Manager opens.
+3. **Restart the console** and open the Manager again.
+4. Install the remaining files:
+   - If it says **ANYLINK 360 IS INCOMPLETE**, press **A**.
+   - If it does not, go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING**.
+5. **Restart the console** once more. The Manager should say **PLUGIN ACTIVE**, and **Settings → UPDATE (GITHUB)** should show **v6.0.0**.
+
+The first part does not save a version to go back to, so keep the copy you made.
+
+These steps are for the 5.3 Manager. If yours is older and something looks different, use the Windows installer.
+
+### From a Windows PC
+
+Run `AnyLink360_Installer.exe` 6.0 and follow the [installation steps](#from-a-windows-pc-recommended). It updates everything at once and can go back to the previous version.
+
 ## New in 6.0
 
 ### 📶 5 GHz Wi-Fi (experimental)
@@ -90,7 +118,7 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 
 **6.0 is new.** So far it has been tested on one console: an RGH with an AIC8800D80 Wi-Fi adapter. Most new features still need confirmation. If you prefer the previous version, use [5.3.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v5.3.0).
 
-**Coming from 5.3?** No clean install needed: run the 6.0 Windows installer and your settings stay. [Full list of changes and update steps](RELEASE_NOTES_v6.0.md).
+[Full list of changes](RELEASE_NOTES_v6.0.md).
 
 ## Compatibility
 
