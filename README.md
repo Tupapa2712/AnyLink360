@@ -144,7 +144,7 @@ I am not a professional programmer. The Xbox 360 was my first console as a kid, 
 
 Created by `Tupapa2712` and `Roasted-Codes`. Maintained by `Tupapa2712`.
 
-AnyLink is built on the work of many projects, among them [AmpJack](https://github.com/Roasted-Codes/AmpJack), [CUsbEnet](https://github.com/proferabg/CUsbEnet), [NetUsb360](https://github.com/marcusisdahl/NetUsb360), [UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch), [XInputCapsPatch](https://github.com/dispew/XInputCapsPatch), [X360Remap](https://github.com/HB-Agadir/x360remap), [rtw88](https://github.com/lwfinger/rtw88), [mt76](https://github.com/openwrt/mt76) and [240p Dream](https://github.com/Tupapa2712/xbox360-240p-plugin). Thanks also to everyone who tested it and sent logs. **[Full credits](CREDITS.md)**.
+AnyLink is built on the work of many projects, among them [AmpJack](https://github.com/Roasted-Codes/AmpJack), [CUsbEnet](https://github.com/proferabg/CUsbEnet), [NetUsb360](https://github.com/marcusisdahl/NetUsb360), [UsbdSecPatch](https://github.com/InvoxiPlayGames/UsbdSecPatch), [XInputCapsPatch](https://github.com/dispew/XInputCapsPatch), [X360Remap](https://github.com/HB-Agadir/x360remap), [rtw88](https://github.com/lwfinger/rtw88) and [mt76](https://github.com/openwrt/mt76). Thanks also to everyone who tested it and sent logs. **[Full credits](CREDITS.md)**.
 
 ## License and disclaimer
 
