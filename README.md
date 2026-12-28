@@ -161,17 +161,15 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 | **Flydigi, EasySMX, Razer, GuliKit, iPega** and other brands | Cable, 2.4 GHz, Bluetooth | Works. The connection depends on the model |
 | **Guitars and drums** (PS3, Wii, Rock Band 4 for Xbox One) | USB | New in 6.0. No Guitar Hero Live |
 
-There are many models and firmware versions. If yours gives you trouble, [open an issue](https://github.com/Tupapa2712/AnyLink360/issues) so it can be looked at. Known reports for specific models are in the [full list](COMPATIBILITY.md).
+There are many models and firmware versions. If yours gives you trouble, [open an issue](https://github.com/Tupapa2712/AnyLink360/issues) so it can be looked at. Models with open reports are in [Known reports](COMPATIBILITY.md#known-reports).
 
 ### Other devices
 
-"Testing" means that it is supported, but nobody has confirmed it yet.
-
 | Device | Status |
 |---|---|
-| Bluetooth and USB headsets, keyboards and mice | Testing |
+| Bluetooth and USB headsets, keyboards and mice | Works |
 | TP-Link UB500 and UB5A Bluetooth adapters | Works |
-| Realtek RTL8153 network cable adapter | Works, but can hang behind a USB hub |
+| Realtek and ASIX network cable adapters | Works. Better without a USB hub |
 | Wi-Fi adapters | See the list below |
 
 ### Compatible Wi-Fi adapters

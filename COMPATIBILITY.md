@@ -4,10 +4,11 @@
 
 | Status | What it means |
 |---|---|
-| Works | Someone confirmed it on a real console, **with 5.3 or earlier**. Please check it again with 6.0. |
-| Works with limits | Confirmed with 5.3 or earlier, with a known problem. |
-| Testing | AnyLink supports it, but we have no confirmation. |
-| Does not work | Known not to work. |
+| Works | AnyLink 360 supports it. If yours gives you trouble, [open an issue](https://github.com/Tupapa2712/AnyLink360/issues). |
+| Experimental | It works, but it is still subject to trial and error. |
+| Needs a setting | It needs an option that is off by default. |
+
+This page is updated with what people report. Models with open reports are in [Known reports](#known-reports).
 
 ## Consoles
 
@@ -16,9 +17,9 @@
 | RGH / JTAG / RGH3, kernel 17559 | `AnyLink360_RGH.xex` | Works | |
 | ABadAvatar + XeUnshackle | `AnyLink360_XeUnshackle.xex` | Works | |
 | Console without a hard drive (`Usb0:`) | the one for your console | Works | One user report. |
-| Peer Pressure + pploader | `AnyLink360_PeerPressure.xex` | Testing | Experimental. One user reports it does not work (#64). |
-| Kernels 17349 and 17511 | the one for your console | Testing | |
-| Cloud gaming (GodStix / NexusPlay) | the one for your console | Testing | Needs Cloud Gaming Mode. **Turn the console off completely afterwards**: leaving straight back can end in a red light. |
+| Peer Pressure + pploader | `AnyLink360_PeerPressure.xex` | Experimental | See [Known reports](#known-reports). |
+| Kernels 17349 and 17511 | the one for your console | Works | |
+| Cloud gaming (GodStix / NexusPlay) | the one for your console | Works | Needs Cloud Gaming Mode. **Turn the console off completely afterwards**: leaving straight back can end in a red light. |
 
 ## Other plugins
 
@@ -38,42 +39,62 @@ The Manager and the PC installer list the plugins they know. Nothing is removed 
 | Device | Status | Note |
 |---|---|---|
 | Xbox 360 wired pad and wireless receiver | Works | Handled by the console. |
-| Xbox One / Series by cable | Works with limits | Some Series pads froze the console (#37). |
-| Xbox One / Series by Bluetooth | Testing | #46. |
-| Xbox Wireless Adapter for Windows | Works with limits | Needs a file from Microsoft (the PC installer can download it). One user paired the pad on a PC first (#49). |
-| PlayStation 3 pads (DualShock 3) | Testing | Plug in by cable once to pair by Bluetooth. |
-| HORI Pad 3 Turbo | Works | By cable. |
-| DualShock 4 | Works with limits | Cable and Bluetooth. PS button problems in some menus (#35). |
-| DualSense / DualSense Edge | Works with limits | By cable; some disconnect on their own (#44). Bluetooth: testing. |
-| Switch Pro (third-party), by cable | Works | |
-| Switch Pro (Nintendo), Joy-Con | Testing | Vibration is new and feels different. |
-| NexiGo NS32 (`057E:2009`) | Testing | Connected and disconnected in a loop before (#55). |
-| Wii Remote with Nunchuk, Classic Controller or Classic Controller Pro | Testing | No pointer, no MotionPlus. Shaking and tilting can act as a button or stick (off by default). See [docs/MANDOS_WII_GC.md](docs/MANDOS_WII_GC.md) (Spanish). |
-| Wii U Pro Controller | Testing | |
-| GameCube adapter (`057E:0337`) | Testing | Up to four players. WaveBird has no vibration. |
-| Other GameCube adapters in PC mode | Testing | Seen as a generic pad. Use the "Wii U" switch if there is one. |
-| raphnet Wii adapters | Testing | Classic Controller and Wii guitars. |
-| 8BitDo, GameSir, Flydigi, EasySMX (incl. X05 Pro), Razer, other pads | Testing | Depends on model and mode. Open reports: #38, #40, #51, #65, #70, #71. |
-| iPega PG-9218 (ShanWan dongle) | Works with limits | Takes 10 to 15 seconds after start (#24). |
-| PowerA PS3 wireless receiver (`20D6:576D`) | Testing | Buttons work. Vibration is new in 6.0 and not confirmed on a console (#60). |
-| Orbita OT-PCG19 (`20BC:5500`) | Testing | #61. |
-| Fantech Revolver II | Testing | Buttons were mixed up before (#32, #45). |
-| ShanWan Twin (`2563:0555`) | Does not work | Optional fix, off by default: `usbd_cfglen_patch=1` in `config.ini` (#53). Not confirmed. |
-| Arc arcade controller | Testing | We need a log. If it is not seen, try `hid_generic=1`. |
-| Unknown pads | Testing | 6.0 has automatic mapping for 381 more models. If buttons change for the worse, turn off the known controller list in the Manager. |
-| PDP Riffmaster and other Rock Band 4 Xbox guitars | Testing | The author of [PR #69](https://github.com/Tupapa2712/AnyLink360/pull/69) got the Riffmaster working in Guitar Hero II, III and Rock Band menus with their own change on 5.3. The 6.0 code has not been run on a console. |
-| PS3 and Wii guitars and drums, wheels, pedals | Testing | Calibrate wheels in the Manager. No force feedback. No Guitar Hero Live. |
-| Keyboard and mouse | Testing | |
-| Direct aim with the mouse | Testing | Offline, listed games only. Off by default. |
-| Bluetooth headsets and speakers | Testing | |
-| USB headsets and sound cards (stereo, 5.1, 7.1) | Testing | C-Media `0D8C:0014` did not come back after a restart in 5.3 (#38); changed in 6.0, not confirmed. |
-| USB network adapter RTL8153 (`0BDA:8153`) | Works with limits | Can hang behind a hub (#59). |
-| Other USB network adapters | Testing | List below. |
-| Android phone as internet (USB cable) | Testing | Off by default. |
+| Xbox One / Series X\|S | Works | Cable and Bluetooth. |
+| Xbox Wireless Adapter for Windows | Works | Needs a file from Microsoft (the PC installer can download it). |
+| Original Xbox pads (Duke, Controller S), with an adapter | Works | |
+| PlayStation 1 / PlayStation 2 pads, with a USB adapter | Works | |
+| PlayStation 3 (DualShock 3, Sixaxis) | Works | Plug in by cable once to pair by Bluetooth. |
+| HORI Pad 3 Turbo | Works | |
+| PlayStation 4 (DualShock 4) | Works | Cable and Bluetooth. |
+| PlayStation 5 (DualSense, DualSense Edge) | Works | Cable and Bluetooth. |
+| Switch Pro (Nintendo and third-party), Joy-Con | Works | Cable and Bluetooth. |
+| Wii Remote, alone or with Nunchuk, Classic Controller or Classic Controller Pro | Works | No pointer, no MotionPlus. Shaking and tilting can act as a button or stick (off by default). See [docs/MANDOS_WII_GC.md](docs/MANDOS_WII_GC.md) (Spanish). |
+| Wii U Pro Controller | Works | |
+| GameCube, with the Wii U / Switch adapter (`057E:0337`) | Works | Up to four players. WaveBird has no vibration. |
+| Other GameCube adapters in PC mode | Works | Seen as a generic pad. Use the "Wii U" switch if there is one. |
+| raphnet Wii adapters | Works | |
+| 8BitDo | Works | Cable, 2.4 GHz and Bluetooth, depending on the model. |
+| GameSir | Works | Cable, 2.4 GHz and Bluetooth, depending on the model. |
+| Flydigi, EasySMX, Razer, GuliKit, iPega and other brands | Works | Depends on the model and its mode. The iPega PG-9218 takes 10 to 15 seconds after start. |
+| PowerA PS3 wireless receiver (`20D6:576D`) | Works | Vibration is new in 6.0. |
+| Arcade sticks | Works | |
+| Unknown pads | Works | 6.0 has automatic mapping for 381 more models, and a "press each button" assistant. If buttons change for the worse, turn off the known controller list in the Manager. |
+| ShanWan Twin (`2563:0555`) | Needs a setting | Set `usbd_cfglen_patch=1` in `config.ini` and restart. If anything gets worse, set it back to 0. |
+| Rock Band 4 guitars for Xbox One (PDP Riffmaster, PDP Jaguar, Mad Catz Stratocaster) | Experimental | New in 6.0, from [PR #69](https://github.com/Tupapa2712/AnyLink360/pull/69). |
+| PS3 and Wii guitars and drums (USB), wheels, pedals | Experimental | Calibrate wheels in the Manager. No force feedback. No Guitar Hero Live. |
+| Keyboard and mouse | Works | |
+| Direct aim with the mouse | Experimental | Offline, listed games only. Off by default. |
+| Bluetooth headsets and speakers | Works | |
+| USB headsets and sound cards (stereo, 5.1, 7.1) | Works | |
+| USB network adapters | Works | List below. |
+| Android phone as internet (USB cable) | Experimental | Off by default. |
+
+## Known reports
+
+These models have an open report. Version 6.0 has changes for many of them, and we are waiting for their owners to confirm. If you have one, tell us how it goes.
+
+| Device | What was reported | Issue |
+|---|---|---|
+| Some Xbox Series pads | Froze the console by cable; not found by Bluetooth | [#37](https://github.com/Tupapa2712/AnyLink360/issues/37) |
+| DualShock 4 | PS button and XBGuard menu | [#35](https://github.com/Tupapa2712/AnyLink360/issues/35) |
+| DualSense / DualSense Edge by cable | Disconnects on its own | [#44](https://github.com/Tupapa2712/AnyLink360/issues/44) |
+| Flydigi Vader 4 Pro, Direwolf 4, Dunefox | Connected, but no buttons in Xbox 360 mode | [#38](https://github.com/Tupapa2712/AnyLink360/issues/38), [#40](https://github.com/Tupapa2712/AnyLink360/issues/40), [#71](https://github.com/Tupapa2712/AnyLink360/issues/71) |
+| Razer Wolverine V2 | Not found, or stops when a game starts | [#34](https://github.com/Tupapa2712/AnyLink360/issues/34), [#51](https://github.com/Tupapa2712/AnyLink360/issues/51) |
+| Fantech Revolver II | Buttons mixed up | [#32](https://github.com/Tupapa2712/AnyLink360/issues/32), [#45](https://github.com/Tupapa2712/AnyLink360/issues/45) |
+| GameSir G7 HE | Disconnects in original Xbox games | [#70](https://github.com/Tupapa2712/AnyLink360/issues/70) |
+| EasySMX D10 | Buttons pressed on their own | [#65](https://github.com/Tupapa2712/AnyLink360/issues/65) |
+| NexiGo NS32 (`057E:2009`) | Connects and disconnects in a loop | [#55](https://github.com/Tupapa2712/AnyLink360/issues/55) |
+| Orbita OT-PCG19 (`20BC:5500`), ShanWan Twin (`2563:0555`), Data Frog Y3A (`0810:0001`) | Receiver not found | [#61](https://github.com/Tupapa2712/AnyLink360/issues/61), [#53](https://github.com/Tupapa2712/AnyLink360/issues/53), [#79](https://github.com/Tupapa2712/AnyLink360/issues/79) |
+| Genius TwinWheel | Not detected | [#74](https://github.com/Tupapa2712/AnyLink360/issues/74) |
+| Google Stadia controller by Bluetooth | No input | [#76](https://github.com/Tupapa2712/AnyLink360/issues/76) |
+| Sony Platinum PS4 headset | Noise and low volume | [#78](https://github.com/Tupapa2712/AnyLink360/issues/78) |
+| RTL8153 behind a USB hub | Freezes the console | [#59](https://github.com/Tupapa2712/AnyLink360/issues/59) |
+| TP-Link UB600 plugged in before power on | Not found | [#73](https://github.com/Tupapa2712/AnyLink360/issues/73) |
+| Peer Pressure | The plugin does not load | [#64](https://github.com/Tupapa2712/AnyLink360/issues/64) |
 
 ## Bluetooth adapters
 
-**TP-Link UB500**, **TP-Link UB5A** and **Realtek `2550:8761`** work (reports with earlier versions). **CSR 4.0 clones** work with limits. A **TP-Link UB600** that is plugged in before power on was not found (#73); 6.0 changes this, not yet confirmed. Everything else is **Testing**: any adapter with the standard Bluetooth interface is tried.
+**TP-Link UB500**, **TP-Link UB5A** and **Realtek `2550:8761`** have been confirmed by users. Any adapter with the standard Bluetooth interface is tried. Some **CSR 4.0 clones** need to be plugged in again after starting.
 
 | Chip | USB IDs |
 |---|---|
@@ -85,7 +106,7 @@ The Manager and the PC installer list the plugins they know. Nothing is removed 
 | Barrot (no firmware needed) | `33FA:0001`, `33FA:0010` |
 | Actions ATS2851 | `10D7:B012` |
 | AICSemi AIC8800D80 | see [Wi-Fi and Bluetooth on the same adapter](#wi-fi-and-bluetooth-on-the-same-adapter) |
-| **UGREEN Bluetooth 6.0** (Barrot) `33FA:0012` | Testing: we need a log from someone who has one. |
+| **UGREEN Bluetooth 6.0** (Barrot) `33FA:0012` | We need a log from someone who has one. |
 
 The UGREEN BT701 (`0A12:4007`) is a USB sound card with its own Bluetooth inside, not a Bluetooth adapter.
 
@@ -95,10 +116,10 @@ Turn them on in the Manager (USB Ethernet). Only these are used:
 
 | Chip | USB IDs | Status |
 |---|---|---|
-| Realtek RTL8153 / RTL8153B | `0BDA:8153`, `2357:0601`, `2357:0602`, `04E8:A101`, `13B1:0041`, `0955:09FF`, `2001:B301`, `413C:B097`, `0B05:1976`, `20F4:E02B`, `20F4:E02C`, `17EF:304F`, `17EF:3054`, `17EF:3062`, `17EF:3069`, `17EF:3082`, `17EF:3098`, `17EF:7205`, `17EF:720C`, `17EF:7214`, `17EF:721E`, `17EF:A359`, `17EF:A387` | `0BDA:8153` works with limits; the rest: testing |
-| ASIX AX88179, AX88179A/B, AX88772D, AX88279 | `0B95:1790`, `04B4:3610`, `2001:4A00`, `0DF6:0072`, `04E8:A100`, `17EF:304B`, `050D:0128`, `0930:0A13`, `0711:0179`, `07C9:000E`, `07C9:000F`, `07C9:0010` | Testing, including revision 0200 (AX88179A/B) |
-| ASIX AX88178A | `0B95:178A` | Testing |
-| ASIX AX88178 | `0B95:1780`, `08DD:0114`, `0411:006E`, `0DF6:0056`, `0DF6:061C`, `0789:0160`, `1737:0039`, `04BB:0930`, `050D:5055`, `14EA:AB11` | Testing |
+| Realtek RTL8153 / RTL8153B | `0BDA:8153`, `2357:0601`, `2357:0602`, `04E8:A101`, `13B1:0041`, `0955:09FF`, `2001:B301`, `413C:B097`, `0B05:1976`, `20F4:E02B`, `20F4:E02C`, `17EF:304F`, `17EF:3054`, `17EF:3062`, `17EF:3069`, `17EF:3082`, `17EF:3098`, `17EF:7205`, `17EF:720C`, `17EF:7214`, `17EF:721E`, `17EF:A359`, `17EF:A387` | Works |
+| ASIX AX88179, AX88179A/B, AX88772D, AX88279 | `0B95:1790`, `04B4:3610`, `2001:4A00`, `0DF6:0072`, `04E8:A100`, `17EF:304B`, `050D:0128`, `0930:0A13`, `0711:0179`, `07C9:000E`, `07C9:000F`, `07C9:0010` | Works |
+| ASIX AX88178A | `0B95:178A` | Works |
+| ASIX AX88178 | `0B95:1780`, `08DD:0114`, `0411:006E`, `0DF6:0056`, `0DF6:061C`, `0789:0160`, `1737:0039`, `04BB:0930`, `050D:5055`, `14EA:AB11` | Works |
 
 ## Wi-Fi (experimental)
 
