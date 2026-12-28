@@ -45,7 +45,15 @@ Copy your `launch.ini` (or `pploader.ini`) to your PC first. Then choose **one**
 3. Keep the suggested plugin slot and finish the installation.
 4. Restart the console.
 
-### From the console, without a PC installer
+### Without internet, from the console
+
+`AnyLink360_Manager_v6.0.zip` has everything: the Manager, the plugins for every console type and the firmware.
+
+1. Download it from the [latest release](https://github.com/Tupapa2712/AnyLink360/releases/latest) and extract it to the root of the console's drive (`Hdd1:\`, or `Usb0:\` without a hard drive). Keep the folders as they are.
+2. On the console, open **AnyLink 360 Manager** (`Apps\AnyLink 360 Manager\default.xex`) and choose **Install**, with **LOCAL FILES (OFFLINE)** as the source.
+3. Pick your console type and the drive, install and restart the console.
+
+### With internet, from the console
 
 1. Download `AnyLink360_Manager.xex` and copy it to the console. The console needs internet.
 2. Open it, follow the assistant and choose **Install**.
@@ -58,20 +66,20 @@ Open **AnyLink 360 Manager** on the console. It should say **PLUGIN ACTIVE**. Co
 If you use other controller, Bluetooth, USB audio or USB network plugins, remove them: they can conflict with AnyLink. The installer and the Manager can do it for you.
 
 <details>
-<summary><b>Install by hand</b></summary>
+<summary><b>Install by hand (no internet needed)</b></summary>
 
-1. Take the file for your console and rename it to `AnyLink360.xex`:
+1. Extract `AnyLink360_Manager_v6.0.zip` to the root of your drive (`Hdd1:\`, or `Usb0:\` without a hard drive). It has all the files, firmware included.
+2. In `Apps\AnyLink 360 Manager`, take the plugin for your console:
    - RGH / JTAG: `AnyLink360_RGH.xex`
    - XeUnshackle: `AnyLink360_XeUnshackle.xex`
    - Peer Pressure: `AnyLink360_PeerPressure.xex`
-2. Copy it to the root of your drive (`Hdd1:\`, or `Usb0:\` without a hard drive). For Peer Pressure, use `Hdd1:\PeerPressure\`.
-3. Extract `AnyLink360_Manager_v6.0.zip` to the root of the same drive.
+3. Copy it to the root of the same drive with the name `AnyLink360.xex`. For Peer Pressure, copy it to `Hdd1:\PeerPressure\`.
 4. Add it to a free plugin line:
    - RGH / JTAG, in `launch.ini`: `plugin1 = Hdd:\AnyLink360.xex`
    - XeUnshackle: the same, in the `launch.ini` of the exploit USB stick.
    - Peer Pressure, in `pploader.ini`: `Plugin1 = Hdd:\PeerPressure\AnyLink360.xex`
    - If AnyLink is on a USB drive, write `Usb:` instead of `Hdd:`.
-5. Restart, open the Manager and go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING**.
+5. Restart the console.
 
 </details>
 

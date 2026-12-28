@@ -67,9 +67,12 @@ function Replace-ZipEntry([string]$zipPath,[string]$entryName,[string]$filePath)
 $managerZip = Join-Path $work "AnyLink360_Manager_v$shortVersion.zip"
 $payload = if ($OutDir) { Join-Path $work "payload.zip" } else { Join-Path $root "installer\payload.zip" }
 foreach ($z in @($managerZip, $payload)) { if (Test-Path -LiteralPath $z) { Remove-Item -LiteralPath $z -Force } }
-Replace-ZipEntry $managerZip "Apps\AnyLink 360\xw.presets" (Join-Path $root "xw.presets")
-Replace-ZipEntry $managerZip "Apps\AnyLink 360\pads.db" (Join-Path $root "pads.db")
-Replace-ZipEntry $managerZip "Apps\AnyLink 360 Manager\default.xex" $mgrSrc
+# El del Manager lleva todo para instalar sin red, con el Manager o a mano. Rutas con "/": con "\"
+# algunos programas de Mac, Linux y Android no crean las carpetas.
+Replace-ZipEntry $managerZip "README_AnyLink360.txt" (Join-Path $root "docs\MANAGER_ZIP_README.txt")
+Replace-ZipEntry $managerZip "Apps/AnyLink 360/xw.presets" (Join-Path $root "xw.presets")
+Replace-ZipEntry $managerZip "Apps/AnyLink 360/pads.db" (Join-Path $root "pads.db")
+Replace-ZipEntry $managerZip "Apps/AnyLink 360 Manager/default.xex" $mgrSrc
 
 Replace-ZipEntry $payload "Apps\AnyLink 360 Manager\default.xex" $mgrSrc
 Replace-ZipEntry $payload "Apps\AnyLink 360\xw.presets" (Join-Path $root "xw.presets")
@@ -83,7 +86,7 @@ foreach ($pair in $licenses) {
     $licPath = Join-Path $root $pair[0]
     if (-not (Test-Path -LiteralPath $licPath)) { throw "Falta $licPath (licencia)" }
     Replace-ZipEntry $payload ("Apps\AnyLink 360\licenses\" + $pair[1]) $licPath
-    Replace-ZipEntry $managerZip ("Apps\AnyLink 360\licenses\" + $pair[1]) $licPath
+    Replace-ZipEntry $managerZip ("Apps/AnyLink 360/licenses/" + $pair[1].Replace("\", "/")) $licPath
 }
 
 # Sincronizar los firmwares vigentes en el payload (excluye xone_dongle/FW_ACC). Los de
@@ -101,6 +104,7 @@ if (Test-Path -LiteralPath $fwDir) {
     $fwFiles += @(Get-AicFirmware -Root $root)
     foreach ($f in $fwFiles) {
         Replace-ZipEntry $payload ("firmware\" + $f.Name) $f.FullName
+        Replace-ZipEntry $managerZip ("Apps/AnyLink 360/firmware/" + $f.Name) $f.FullName
     }
 }
 
@@ -111,13 +115,13 @@ foreach ($fn in $assetNames) {
     if (Test-Path -LiteralPath $assetPath) {
         $entry = "Apps\AnyLink 360 Manager\aurora_assets\$fn"
         Replace-ZipEntry $payload $entry $assetPath
-        Replace-ZipEntry $managerZip $entry $assetPath
+        Replace-ZipEntry $managerZip $entry.Replace("\", "/") $assetPath
     }
 }
 $nxeartPath = Join-Path $root "aurora_assets\nxeart"
 if (Test-Path -LiteralPath $nxeartPath) {
     Replace-ZipEntry $payload "Apps\AnyLink 360 Manager\nxeart" $nxeartPath
-    Replace-ZipEntry $managerZip "Apps\AnyLink 360 Manager\nxeart" $nxeartPath
+    Replace-ZipEntry $managerZip "Apps/AnyLink 360 Manager/nxeart" $nxeartPath
 }
 $rghBuild = Join-Path $root "build\AnyLink360_RGH.xex"
 $xeBuild  = Join-Path $root "build\AnyLink360_XeUnshackle.xex"
@@ -125,6 +129,10 @@ $ppBuild  = Join-Path $root "build\AnyLink360_PeerPressure.xex"
 Replace-ZipEntry $payload "AnyLink360_RGH.xex" $rghBuild
 Replace-ZipEntry $payload "AnyLink360_XeUnshackle.xex" $xeBuild
 Replace-ZipEntry $payload "AnyLink360_PeerPressure.xex" $ppBuild
+# Junto al Manager: ahi los busca primero la instalacion con archivos locales.
+foreach ($x in @($rghBuild, $xeBuild, $ppBuild)) {
+    Replace-ZipEntry $managerZip ("Apps/AnyLink 360 Manager/" + (Split-Path -Leaf $x)) $x
+}
 
 $publish = if ($OutDir) { Join-Path $work "publish" } else { Join-Path $root "installer\publish" }
 $extra = @()

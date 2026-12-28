@@ -427,11 +427,18 @@ def main():
         payload_expected[n] = files.get(n)
     for n, data in fw_dir.items():
         payload_expected["firmware\\" + n] = data
+    # El ZIP del Manager instala sin red: plugins, firmware y guia incluidos.
+    manager_expected = dict(common)
+    manager_expected["README_AnyLink360.txt"] = read(ROOT / "docs" / "MANAGER_ZIP_README.txt")
+    for n in (PLUGINS[0], PLUGINS[2], PLUGINS[3]):
+        manager_expected["Apps\\AnyLink 360 Manager\\" + n] = files.get(n)
+    for n, data in fw_dir.items():
+        manager_expected["Apps\\AnyLink 360\\firmware\\" + n] = data
 
     work = Path(args.work).resolve() if args.work else None
     payload_bytes = read(work / "payload.zip" if work else ROOT / "installer" / "payload.zip") or blank
     contents = {}
-    for label, data, expected in (("ZIP del Manager", files.get(MANAGER_ZIP, blank), common),
+    for label, data, expected in (("ZIP del Manager", files.get(MANAGER_ZIP, blank), manager_expected),
                                   ("payload.zip", payload_bytes, payload_expected)):
         try:
             zf = zipfile.ZipFile(io.BytesIO(data))
@@ -443,6 +450,10 @@ def main():
         check(bad is None, label + " integro (CRC)", str(bad))
         # orig_filename conserva las barras tal como estan en el ZIP
         names = [i.orig_filename.replace("/", "\\") for i in infos]
+        if label == "ZIP del Manager":
+            check(not [i for i in infos if "\\" in i.orig_filename], label + " con rutas con /")
+            long_names = [p for n in names for p in n.split("\\") if len(p) > FATX_NAME_MAX]
+            check(not long_names, label + ": nombres validos en la consola", str(long_names))
         check(len(names) == len(set(n.lower() for n in names)), label + " sin entradas repetidas")
         check(set(names) == set(expected), label + " con exactamente %d entradas" % len(expected),
               "faltan %s; sobran %s" % (sorted(set(expected) - set(names)), sorted(set(names) - set(expected))))

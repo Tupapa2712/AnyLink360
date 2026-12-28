@@ -14,16 +14,33 @@ from GitHub" to download the newest version.
 This file is for manual installation, including consoles with no internal
 hard drive.
 
-If you update manually, use the plugin and AnyLink360_Manager_v6.0.zip
-from the same build.
+AnyLink360_Manager_v6.0.zip has everything, so no internet is needed: the
+Manager, the plugins for every console type and the firmware. The easiest
+way is to extract it (step 1), open the Manager on the console and choose
+Install with LOCAL FILES (OFFLINE). The steps below do it by hand.
 
-1. CHOOSE THE RIGHT PLUGIN FILE
+1. EXTRACT THE PACKAGE
+   Extract AnyLink360_Manager_v6.0.zip to the root of the drive:
+   - Hdd1:\ for an internal hard drive
+   - Usb0:\ for a USB-only setup
+
+   You should end up with:
+   Hdd1:\Apps\AnyLink 360 Manager\default.xex
+   Hdd1:\Apps\AnyLink 360 Manager\AnyLink360_RGH.xex (and the others)
+   Hdd1:\Apps\AnyLink 360 Manager\aurora_assets\...
+   Hdd1:\Apps\AnyLink 360\firmware\...
+   Hdd1:\Apps\AnyLink 360\xw.presets
+   Hdd1:\Apps\AnyLink 360\pads.db
+   (Use Usb0:\ instead of Hdd1:\ when you have no internal hard drive.)
+
+2. CHOOSE THE RIGHT PLUGIN FILE
+   They are in Apps\AnyLink 360 Manager:
    - RGH / JTAG / RGH3: AnyLink360_RGH.xex
      (AnyLink360_RGH_JTAG.xex is the same build and also works.)
    - ABadAvatar + XeUnshackle: AnyLink360_XeUnshackle.xex
    - Peer Pressure + pploader (EXPERIMENTAL): AnyLink360_PeerPressure.xex
 
-2. COPY THE PLUGIN
+3. COPY THE PLUGIN
    For RGH/JTAG and XeUnshackle, rename the file to AnyLink360.xex and
    copy it to the root of the storage you will use:
    - Internal hard drive: Hdd1:\AnyLink360.xex
@@ -41,24 +58,12 @@ from the same build.
    before copying. With an internal HDD, a fresh install defaults to Hdd1:.
    You can still use this manual method if you prefer.
 
-3. COPY THE MANAGER AND ARTWORK
-   Extract AnyLink360_Manager_v6.0.zip to the same drive:
-   - Hdd1:\ for an internal hard drive
-   - Usb0:\ for a USB-only setup
-
-   You should end up with:
-   Hdd1:\Apps\AnyLink 360 Manager\default.xex
-   Hdd1:\Apps\AnyLink 360 Manager\aurora_assets\...
-   Hdd1:\Apps\AnyLink 360\xw.presets
-   Hdd1:\Apps\AnyLink 360\pads.db
-   (Use Usb0:\ instead of Hdd1:\ when you have no internal hard drive.)
-
 4. ADD THE PLUGIN TO DASHLAUNCH OR PPLOADER
    For RGH/JTAG and XeUnshackle, open launch.ini and add AnyLink in a
    free place. Put it first if you can:
    plugin1 = Hdd:\AnyLink360.xex
    or, for a USB-only console:
-   plugin1 = Usb0:\AnyLink360.xex
+   plugin1 = Usb:\AnyLink360.xex
 
    Remove any older controller, Bluetooth, or USB audio plugins.
    On ABadAvatar + XeUnshackle, launch.ini must be saved on the
