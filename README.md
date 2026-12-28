@@ -190,7 +190,7 @@ Your network must be open or use WPA2 or WPA3. WEP, WPA and TKIP do not work. [E
 
 ## Good to know
 
-- **Cloud gaming (GodStix / NexusPlay):** turn on **Cloud Gaming Mode** in the Manager and restart. When you finish, **turn the console off completely**. Going straight back to the dashboard can end in a red light.
+- **Cloud gaming (GodStix / NexusPlay):** turn on **Cloud Gaming Mode** in the Manager and restart. Leaving this mode can cause crashes, so when you finish, **turn the console off completely** and then on again.
 - **Wi-Fi password:** it is saved on the console without encryption.
 - **The console does not start well?** Hold **LB + RB** while it starts. If that is not enough, remove the AnyLink line from `launch.ini` (or `pploader.ini`) on your PC.
 - **Go back:** both the Windows installer and the Manager have **Go back to the previous version**.

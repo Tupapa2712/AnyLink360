@@ -19,7 +19,7 @@ This page is updated with what people report. Models with open reports are in [K
 | Console without a hard drive (`Usb0:`) | the one for your console | Works | One user report. |
 | Peer Pressure + pploader | `AnyLink360_PeerPressure.xex` | Experimental | See [Known reports](#known-reports). |
 | Kernels 17349 and 17511 | the one for your console | Works | |
-| Cloud gaming (GodStix / NexusPlay) | the one for your console | Works | Needs Cloud Gaming Mode. **Turn the console off completely afterwards**: leaving straight back can end in a red light. |
+| Cloud gaming (GodStix / NexusPlay) | the one for your console | Works | Needs Cloud Gaming Mode. Leaving it can cause crashes: **turn the console off completely afterwards**. |
 
 ## Other plugins
 
