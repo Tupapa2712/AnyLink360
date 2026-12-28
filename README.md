@@ -12,8 +12,10 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 
 ## What you can do with it
 
-- **Play with other controllers:** PlayStation, Xbox One / Series, Switch, Wii, GameCube, 8BitDo and more, by cable, Bluetooth or 2.4 GHz receiver.
+- **Play with other controllers:** PlayStation (from PS2 to PS5), Xbox One / Series, Switch, Wii, GameCube, 8BitDo, GameSir and more, by cable, Bluetooth or 2.4 GHz receiver.
 - **Use your own headset or speakers:** Bluetooth or USB.
+- **Play GameCube and Wii games with their own controllers** in the [HarissaCube](https://github.com/kernel64/HarissaCube) emulator.
+- **Use guitars and drums** in Guitar Hero and Rock Band.
 - **Use a keyboard and mouse.**
 - **Go online** with a USB network cable adapter or a USB Wi-Fi adapter, on **5 GHz** and 2.4 GHz networks (experimental).
 
@@ -105,6 +107,21 @@ Run `AnyLink360_Installer.exe` 6.0 and follow the [installation steps](#from-a-w
 
 The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in the Manager, turn it on and choose your network. It works with 5 GHz and 2.4 GHz networks. Check that your adapter is in the [list of compatible Wi-Fi adapters](#compatible-wi-fi-adapters).
 
+### 🎮 Wii and GameCube controllers for the HarissaCube emulator
+
+- Play in [HarissaCube](https://github.com/kernel64/HarissaCube), the GameCube and Wii emulator for the Xbox 360, with a **Wii Remote** (alone, with Nunchuk or with Classic Controller), a **Wii U Pro Controller** or **GameCube controllers**.
+- AnyLink recognizes the emulator and sets the buttons by itself. Shaking the Wii Remote also counts as a button.
+- Up to **four GameCube controllers** with one Wii U / Switch adapter.
+- You can hold the Wii Remote upright or sideways, and choose it in the Manager.
+- The Wii Remote pointer and MotionPlus do not work yet.
+
+### 🎸 Guitars, drums and wheels
+
+- **Rock Band 4 guitars for Xbox One:** PDP Riffmaster, PDP Jaguar and Mad Catz Stratocaster, with solo frets, whammy and tilt.
+- **PlayStation 3 and Wii guitars and drums** with a USB receiver: the game now sees them as a guitar or drums, not as a normal controller.
+- **Wheels and pedals:** they are recognized as a wheel, and you can calibrate them in the Manager.
+- Guitar Hero Live guitars are not supported.
+
 ### Compared with earlier versions
 
 | | 5.3 and earlier | 6.0 |
@@ -112,6 +129,8 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 | **Internet** | USB network cable adapter | Also **5 GHz and 2.4 GHz Wi-Fi** by USB (experimental), and an Android phone by USB cable |
 | **Controllers** | Known models | Automatic buttons for 381 more models, and an assistant for the rest |
 | **Nintendo** | One GameCube controller per adapter | Four GameCube controllers, Wii Classic Controller and Wii U Pro |
+| **HarissaCube emulator** | No special support | Automatic buttons for Wii and GameCube controllers |
+| **Guitars and drums** | Seen as a normal controller | Seen as a guitar or drums, plus Rock Band 4 guitars for Xbox One |
 | **Settings** | The same for every game | A profile for each game, and backup to a USB stick |
 | **Updates** | Plugin and Manager | Everything at once, and you can go back |
 | **If the console does not start** | Remove the plugin from a PC | Safe start after two failed starts |
@@ -128,16 +147,19 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 |---|---|---|
 | **Xbox 360** | Cable, Xbox 360 wireless receiver | Works |
 | **Xbox One / Series X\|S** | Cable, Bluetooth, Xbox Wireless Adapter for Windows | Works |
+| **PlayStation 2** (DualShock 2), with a PS2 to USB adapter | USB | Works |
 | **PlayStation 3** (DualShock 3, Sixaxis) | Cable, Bluetooth | Works. Plug it in by cable once to pair it |
 | **PlayStation 4** (DualShock 4) | Cable, Bluetooth | Works |
 | **PlayStation 5** (DualSense, DualSense Edge) | Cable, Bluetooth | Works |
 | **Nintendo Switch Pro** | Cable, Bluetooth | Works |
-| **Wii Remote**, with Nunchuk or Classic Controller, and **Wii U Pro** | Bluetooth | Works. No pointer and no MotionPlus |
+| **Wii Remote**, alone or with Nunchuk or Classic Controller | Bluetooth | Works. No pointer and no MotionPlus |
+| **Wii U Pro Controller** | Bluetooth | Works |
 | **GameCube**, with the Wii U / Switch adapter | USB | Works, up to 4 players |
 | **Original Xbox**, with an adapter | USB | Works |
 | **8BitDo** | Cable, 2.4 GHz, Bluetooth | Works |
 | **GameSir** | Cable, 2.4 GHz, Bluetooth | Works |
 | **Flydigi, EasySMX, Razer, GuliKit, iPega** and other brands | Cable, 2.4 GHz, Bluetooth | Works. The connection depends on the model |
+| **Guitars and drums** (PS3, Wii, Rock Band 4 for Xbox One) | USB | New in 6.0. No Guitar Hero Live |
 
 There are many models and firmware versions. If yours gives you trouble, [open an issue](https://github.com/Tupapa2712/AnyLink360/issues) so it can be looked at. Known reports for specific models are in the [full list](COMPATIBILITY.md).
 
