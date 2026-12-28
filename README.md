@@ -2,8 +2,6 @@
 
 <p align="center"><img src="aurora_assets/banner_1024x256.png" alt="AnyLink 360: controllers, headphones, keyboard and mouse" width="100%"></p>
 
-<img width="2720" height="1530" alt="AnyLink 360" src="https://github.com/user-attachments/assets/0f303d99-6baa-4a81-a53d-0f3ac74b238a" />
-
 **Use modern controllers, headsets, keyboards, mice and network adapters on a modded Xbox 360.**
 
 An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free plugin that starts with the console and adds support for many others.
