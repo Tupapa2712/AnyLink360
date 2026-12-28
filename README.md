@@ -1,5 +1,7 @@
 # AnyLink 360
 
+<p align="center"><img src="aurora_assets/banner_1024x256.png" alt="AnyLink 360: controllers, headphones, keyboard and mouse" width="100%"></p>
+
 <img width="2720" height="1530" alt="AnyLink 360" src="https://github.com/user-attachments/assets/0f303d99-6baa-4a81-a53d-0f3ac74b238a" />
 
 **Use modern controllers, headsets, keyboards, mice and network adapters on a modded Xbox 360.**
@@ -11,6 +13,8 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 > 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. It is still being tested and may have errors. [See which adapters are compatible](#compatible-wi-fi-adapters).
 
 ## What you can do with it
+
+<img src="aurora_assets/cover_front_600x849.png" alt="AnyLink 360 cover" width="240" align="right">
 
 - **Play with other controllers:** PlayStation (from PS2 to PS5), Xbox One / Series, Switch, Wii, GameCube, 8BitDo, GameSir and more, by cable, Bluetooth or 2.4 GHz receiver.
 - **Use your own headset or speakers:** Bluetooth or USB.
