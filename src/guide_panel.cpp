@@ -1,13 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "guide_panel.h"
+#include "guide_tabs.h"
 #include "anylink_time.h"
 #include "anylink_ipc.h"
 #include "config_store.h"
+#include "health.h"
 #include "logger.h"
 #include "xbox_hooks.h"
 #include "xinput_virtual.h"
 #include "guide_open_policy.h"
 #include "guide_hook_policy.h"
 #include "lang.h"
+#include "utf8_wide.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -19,6 +23,7 @@ volatile long g_inAnyLinkUi = 0;
 #include <xtl.h>
 #include "ampjack/xbox360/hud_360.h"
 #include "ampjack/xbox360/hud_visibility_policy.h"
+#pragma optimize("s", on) // interfaz: que ocupe poco
 
 extern "C" {
     DWORD __stdcall KeGetCurrentProcessType(VOID);
@@ -137,6 +142,9 @@ enum HookIdx {
 
 static IatHookRecord g_hooks[H_COUNT];
 static u32            g_origAddr[H_COUNT];
+// Otro plugin engancho encima del nuestro: no se reinstala (haria un bucle) y su cadena
+// sigue necesitando g_origAddr.
+static bool           g_stranded[H_COUNT];
 static bool           g_hooksInstalled = false;
 static bool           g_lastInstallFailedLogged = false;
 static bool           g_iatHooksLogged = false;
@@ -157,6 +165,38 @@ static __declspec(naked) void Stub_GuideXuiSceneCreate() {
     __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
     __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
     __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
+}
+
+// #66: stub de entrada del detour 855. El XDK no trae <intrin.h>, asi que LR se
+// copia a r7 (5.o parametro) antes de saltar a Hook_XuiSceneCreate. Se genera en
+// BuildSceneCreateEntry; primer opcode distinto de los otros stubs (ICF).
+static __declspec(naked) void Stub_GuideSceneCreateEntry() {
+    __emit(0x60000053); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
+    __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
+}
+
+// mflr r7; lis r12,hi; ori r12,r12,lo; mtctr r12; bctr. No toca r3-r6 ni LR.
+// Devuelve false si no se pudo escribir o verificar: entonces no se instala el
+// trampolin de 855 (fail-closed) y la Guide sigue por 714/745.
+static bool BuildSceneCreateEntry(u32 hookAddress) {
+    u32* code = reinterpret_cast<u32*>(Stub_GuideSceneCreateEntry);
+    if (hookAddress == 0u || !IsMemoryAddressValid(code) || !IsMemoryAddressValid(code + 4)) {
+        return false;
+    }
+    __try {
+        code[0] = 0x7CE802A6u;
+        code[1] = 0x3D800000u | (hookAddress >> 16);
+        code[2] = 0x618C0000u | (hookAddress & 0xFFFFu);
+        code[3] = 0x7D8903A6u;
+        code[4] = 0x4E800420u;
+        FlushPowerPCCache(code, 5u * sizeof(u32));
+        return code[0] == 0x7CE802A6u && code[4] == 0x4E800420u &&
+               ((code[1] & 0xFFFFu) << 16 | (code[2] & 0xFFFFu)) == hookAddress;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LogError("[GUIDE] Excepcion al generar el stub de entrada de 855: 0x%08X",
+                 static_cast<unsigned>(GetExceptionCode()));
+        return false;
+    }
 }
 
 // #62: red de seguridad para XeUnShackle/XB Guard: si el clic de WMC no pasa
@@ -217,75 +257,53 @@ static void*         g_wmcListObj = NULL;
 static int           g_wmcItemIndex = -1;
 static int           g_wmcCurrentSel = -1;
 
-// Publica el estado de la barra verde Xbox (HUD_ANYLINK_VOL) en hud_360.c.
-static void PublishGreenVolHud(int row, int btVol, int usbVol, int micVol,
-                               bool btMuted, bool usbMuted, bool micMuted) {
-    struct hud_state hs;
-    memset(&hs, 0, sizeof(hs));
-    hs.visible   = HUD_ANYLINK_VOL;
-    hs.flash     = static_cast<u8>(Lang_Get());
-    hs.cursor    = static_cast<u8>(row < 0 ? 0 : (row > 2 ? 2 : row));
-    hs.volume    = static_cast<u8>(btVol < 0 ? 0 : (btVol > 100 ? 100 : btVol));
-    hs.sidetone  = static_cast<u8>(usbVol < 0 ? 0 : (usbVol > 100 ? 100 : usbVol));
-    hs.mic_level = static_cast<u8>(micVol < 0 ? 0 : (micVol > 100 ? 100 : micVol));
-    hs.muted     = static_cast<u8>((btMuted ? 1u : 0u) |
-                                   (usbMuted ? 2u : 0u) |
-                                   (micMuted ? 4u : 0u));
-    hud_publish_overlay(&hs);
-}
+enum TabPanelResult { TABS_UNAVAILABLE = 0, TABS_CLOSED, TABS_OPEN_MANAGER };
 
-static bool RunGreenVolumeOverlay(int initialRow) {
+// Abre el panel de pestanas (guide_tabs.cpp) en la ultima pestana, o en tab si no es -1. Se
+// dibuja con el HUD de siempre; si no se confirma que se ve, los dialogos clasicos.
+static TabPanelResult RunTabPanel(int tab) {
     if (!hud_is_ready()) {
         struct hud_diag hd;
         memset(&hd, 0, sizeof(hd));
         hud_get_diag(&hd);
-        LogInfo("[GUIDE] Overlay HUD verde Xbox no listo; usando dialogo clasico de respaldo "
+        LogInfo("[GUIDE] Overlay HUD verde Xbox no listo; usando los dialogos clasicos "
                 "(inited=%u mem=%u stage=%u hooked=%u sig_ok=%u draws=%u vis=%u ens=%u src=%u).",
                 static_cast<unsigned>(hd.inited), static_cast<unsigned>(hd.mem),
                 static_cast<unsigned>(hd.stage), static_cast<unsigned>(hd.hooked),
                 static_cast<unsigned>(hd.sig_ok), static_cast<unsigned>(hd.draws),
                 static_cast<unsigned>(hd.vis_draws), static_cast<unsigned>(hd.ens_draws),
                 static_cast<unsigned>(hd.src_control));
-        return false;
+        return TABS_UNAVAILABLE;
     }
 
     // Dejar ~160 ms para que el dialogo de la Guia se cierre antes de dibujar.
     Sleep(160);
     if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0 ||
         InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
-        return true;
+        return TABS_CLOSED;
     }
 
-    AnyLinkIpcStatus st;
-    memset(&st, 0, sizeof(st));
-    AnyLinkUsbAudioStatus ust;
-    memset(&ust, 0, sizeof(ust));
-    AnyLink360_GetStatus(&st);
-    AnyLink360_GetUsbAudioStatus(&ust);
-
-    int row = (initialRow < 0) ? 0 : ((initialRow > 2) ? 2 : initialRow);
-    int btVol = static_cast<int>(st.volumePercent > 100u ? 100u : st.volumePercent);
-    int usbVol = static_cast<int>(ust.volumePercent > 100u ? 100u : ust.volumePercent);
-    int micVol = static_cast<int>(st.micVolumePercent > 100u ? 100u : st.micVolumePercent);
-    bool btMuted = (st.muted != 0u);
-    bool usbMuted = (ust.muted != 0u);
-    bool micMuted = (st.micMuted != 0u);
     struct hud_diag diagBefore;
     memset(&diagBefore, 0, sizeof(diagBefore));
     hud_get_diag(&diagBefore);
 
+    GuideTabs tabs;
+    struct hud_state shown, next;
+    tabs.Open(AnyLink_NowMs(), tab);
+    tabs.Compose(&shown);
     Xv_SetOverlayInputCapture(true);
-    PublishGreenVolHud(row, btVol, usbVol, micVol, btMuted, usbMuted, micMuted);
-    LogInfo("[GUIDE] Barra verde Xbox abierta (fila=%d, BT=%d%%, USB=%d%%, MIC=%d%%, draws=%u, "
+    hud_publish_overlay(&shown);
+    LogInfo("[GUIDE] Panel de pestanas abierto (pestana=%u, fila=%u, dispositivos=%d, draws=%u, "
             "vis=%u, ens=%u, scan=%u/%u, src=%u).",
-            row, btVol, usbVol, micVol, static_cast<unsigned>(diagBefore.draws),
+            static_cast<unsigned>(shown.al.tab), static_cast<unsigned>(shown.al.sel), tabs.devCount,
+            static_cast<unsigned>(diagBefore.draws),
             static_cast<unsigned>(diagBefore.vis_draws), static_cast<unsigned>(diagBefore.ens_draws),
             static_cast<unsigned>(diagBefore.scan_agree), static_cast<unsigned>(diagBefore.scan_differ),
             static_cast<unsigned>(diagBefore.src_control));
 
     // No confiar en que "draws" signifique visible: verificar que el HUD haya
-    // pintado o reconocido la superficie de scan-out. Si no lo confirma, el
-    // dialogo nativo de volumen mantiene las opciones de sonido funcionales.
+    // pintado o reconocido la superficie de scan-out. Si no lo confirma, los
+    // dialogos nativos mantienen las mismas opciones.
     Sleep(280);
     struct hud_diag diagProbe;
     memset(&diagProbe, 0, sizeof(diagProbe));
@@ -293,8 +311,8 @@ static bool RunGreenVolumeOverlay(int initialRow) {
     if (!HudVisibilityPolicy_Confirmed(
             diagBefore.pres_yes, diagBefore.pres_no, diagBefore.ens_draws, diagBefore.scan_agree,
             diagProbe.pres_yes, diagProbe.pres_no, diagProbe.ens_draws, diagProbe.scan_agree)) {
-        LogInfo("[GUIDE] Overlay verde no confirmado en scan-out (vis=%u->%u, ens=%u->%u, "
-                "pres=%u/%u, scan=%u/%u, skips=%u, spitch=%u); usando dialogo clasico de respaldo.",
+        LogInfo("[GUIDE] Panel de pestanas no confirmado en scan-out (vis=%u->%u, ens=%u->%u, "
+                "pres=%u/%u, scan=%u/%u, skips=%u, spitch=%u); usando los dialogos clasicos.",
                 static_cast<unsigned>(diagBefore.vis_draws), static_cast<unsigned>(diagProbe.vis_draws),
                 static_cast<unsigned>(diagBefore.ens_draws), static_cast<unsigned>(diagProbe.ens_draws),
                 static_cast<unsigned>(diagProbe.pres_yes), static_cast<unsigned>(diagProbe.pres_no),
@@ -302,181 +320,46 @@ static bool RunGreenVolumeOverlay(int initialRow) {
                 static_cast<unsigned>(diagProbe.ens_skips), static_cast<unsigned>(diagProbe.scan_pitch));
         hud_publish_overlay(NULL);
         Xv_SetOverlayInputCapture(false);
-        return false;
+        return TABS_UNAVAILABLE;
     }
-    LogInfo("[GUIDE] Overlay verde confirmado visible (vis=%u, ens=%u, pres=%u/%u, scan=%u/%u).",
+    LogInfo("[GUIDE] Panel de pestanas confirmado visible (vis=%u, ens=%u, pres=%u/%u, scan=%u/%u).",
             static_cast<unsigned>(diagProbe.vis_draws), static_cast<unsigned>(diagProbe.ens_draws),
             static_cast<unsigned>(diagProbe.pres_yes), static_cast<unsigned>(diagProbe.pres_no),
             static_cast<unsigned>(diagProbe.scan_agree), static_cast<unsigned>(diagProbe.scan_differ));
 
-    const DWORD startMs = AnyLink_NowMs();
-    DWORD lastActivityMs = startMs;
-    bool exitArmed = false;
-
-    int prevDirX = 0;
-    DWORD dirXHoldStartMs = 0u;
-    DWORD dirXLastStepMs = 0u;
-
-    int prevDirY = 0;
-    DWORD dirYLastStepMs = 0u;
-
-    int prevBumper = 0;
-    DWORD bumperLastStepMs = 0u;
-
-    bool prevX = false;
-    bool prevExit = false;
-
+    GpResult result = GP_STAY;
     __try {
-        for (;;) {
-            if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0 ||
-                InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
-                break;
-            }
-            const DWORD now = AnyLink_NowMs();
-            if ((now - lastActivityMs) >= 15000u) {
-                break;
-            }
-
+        while (result == GP_STAY &&
+               InterlockedCompareExchange(&g_enabled, 0, 0) != 0 &&
+               InterlockedCompareExchange(&g_shuttingDown, 0, 0) == 0) {
             u16 btns = 0u;
             short lx = 0;
             Xv_PollOverlayInput(btns, lx);
-
-            const bool exitDown = ((btns & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)) != 0u);
-            if (!exitArmed) {
-                if (!exitDown || (now - startMs) >= 400u) {
-                    exitArmed = true;
-                    prevExit = exitDown;
-                }
-            } else if (exitDown && !prevExit) {
-                break;
+            result = tabs.Frame(btns, lx, AnyLink_NowMs());
+            tabs.Compose(&next);
+            if (memcmp(&next, &shown, sizeof(shown)) != 0) {
+                shown = next;
+                hud_publish_overlay(&shown);
             }
-            prevExit = exitDown;
-
-            bool dirty = false;
-
-            // Arriba / Abajo: cambiar fila (BT AUDIO / USB AUDIO / MIC)
-            int dirY = 0;
-            if ((btns & XINPUT_GAMEPAD_DPAD_UP) != 0u) dirY = -1;
-            else if ((btns & XINPUT_GAMEPAD_DPAD_DOWN) != 0u) dirY = 1;
-            if (dirY != 0) {
-                if (dirY != prevDirY || (now - dirYLastStepMs) >= 210u) {
-                    row = (row + dirY + 3) % 3;
-                    dirYLastStepMs = now;
-                    dirty = true;
-                }
-            }
-            prevDirY = dirY;
-
-            // Izquierda / Derecha (cruceta o stick izquierdo): +/-5% en vivo
-            int dirX = 0;
-            if ((btns & XINPUT_GAMEPAD_DPAD_LEFT) != 0u || lx < -16000) dirX = -1;
-            else if ((btns & XINPUT_GAMEPAD_DPAD_RIGHT) != 0u || lx > 16000) dirX = 1;
-
-            int delta = 0;
-            if (dirX != 0) {
-                if (dirX != prevDirX) {
-                    dirXHoldStartMs = now;
-                    dirXLastStepMs = now;
-                    delta = dirX * 5;
-                } else if ((now - dirXHoldStartMs) >= 240u && (now - dirXLastStepMs) >= 90u) {
-                    dirXLastStepMs = now;
-                    delta = dirX * 5;
-                }
-            }
-            prevDirX = dirX;
-
-            // LB / RB: +/-10% rapido
-            int bumper = 0;
-            if ((btns & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0u) bumper = -1;
-            else if ((btns & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0u) bumper = 1;
-            if (bumper != 0 && delta == 0) {
-                if (bumper != prevBumper || (now - bumperLastStepMs) >= 150u) {
-                    bumperLastStepMs = now;
-                    delta = bumper * 10;
-                }
-            }
-            prevBumper = bumper;
-
-            if (delta != 0) {
-                if (row == 0) {
-                    const int nv = static_cast<int>(GuideVolumeBarPolicy::ApplyDelta(
-                        static_cast<unsigned int>(btVol), delta));
-                    if (nv != btVol || btMuted) {
-                        btVol = nv;
-                        if (btMuted && delta > 0) {
-                            btMuted = false;
-                            AnyLink360_SetMute(0u);
-                        }
-                        AnyLink360_SetVolume(static_cast<unsigned long>(btVol));
-                        dirty = true;
-                    }
-                } else if (row == 1) {
-                    const int nv = static_cast<int>(GuideVolumeBarPolicy::ApplyDelta(
-                        static_cast<unsigned int>(usbVol), delta));
-                    if (nv != usbVol || usbMuted) {
-                        usbVol = nv;
-                        if (usbMuted && delta > 0) {
-                            usbMuted = false;
-                            AnyLink360_SetUsbAudioMute(0u);
-                        }
-                        AnyLink360_SetUsbAudioVolume(static_cast<unsigned long>(usbVol));
-                        dirty = true;
-                    }
-                } else {
-                    const int nv = static_cast<int>(GuideVolumeBarPolicy::ApplyDelta(
-                        static_cast<unsigned int>(micVol), delta));
-                    if (nv != micVol || micMuted) {
-                        micVol = nv;
-                        if (micMuted && delta > 0) micMuted = false;
-                        AnyLink360_SetMicControl(static_cast<unsigned long>(micVol),
-                                                 micMuted ? 1u : 0u);
-                        dirty = true;
-                    }
-                }
-            }
-
-            // Boton X: alternar silencio en la fila activa
-            const bool xDown = ((btns & XINPUT_GAMEPAD_X) != 0u);
-            if (xDown && !prevX) {
-                if (row == 0) {
-                    btMuted = !btMuted;
-                    AnyLink360_SetMute(btMuted ? 1u : 0u);
-                } else if (row == 1) {
-                    usbMuted = !usbMuted;
-                    AnyLink360_SetUsbAudioMute(usbMuted ? 1u : 0u);
-                } else {
-                    micMuted = !micMuted;
-                    AnyLink360_SetMicControl(static_cast<unsigned long>(micVol),
-                                             micMuted ? 1u : 0u);
-                }
-                dirty = true;
-            }
-            prevX = xDown;
-
-            if (dirty) {
-                lastActivityMs = now;
-                PublishGreenVolHud(row, btVol, usbVol, micVol, btMuted, usbMuted, micMuted);
-            }
-
             Sleep(16);
         }
     } __finally {
         hud_publish_overlay(NULL);
         Xv_SetOverlayInputCapture(false);
+        tabs.Close();
     }
 
     struct hud_diag diagAfter;
     memset(&diagAfter, 0, sizeof(diagAfter));
     hud_get_diag(&diagAfter);
-    LogInfo("[GUIDE] Barra verde Xbox cerrada (BT=%d%%, USB=%d%%, MIC=%d%%, draws=%u->%u, delta=%u, "
-            "vis=%u->%u, ens=%u->%u, src=%u).",
-            btVol, usbVol, micVol,
+    LogInfo("[GUIDE] Panel de pestanas cerrado (pestana=%u, manager=%d, draws=%u->%u, vis=%u->%u, "
+            "ens=%u->%u, src=%u).",
+            static_cast<unsigned>(shown.al.tab), result == GP_MANAGER ? 1 : 0,
             static_cast<unsigned>(diagBefore.draws), static_cast<unsigned>(diagAfter.draws),
-            static_cast<unsigned>(diagAfter.draws - diagBefore.draws),
             static_cast<unsigned>(diagBefore.vis_draws), static_cast<unsigned>(diagAfter.vis_draws),
             static_cast<unsigned>(diagBefore.ens_draws), static_cast<unsigned>(diagAfter.ens_draws),
             static_cast<unsigned>(diagAfter.src_control));
-    return true;
+    return result == GP_MANAGER ? TABS_OPEN_MANAGER : TABS_CLOSED;
 }
 
 static bool ContainsCaseInsensitiveA(LPCSTR haystack, LPCSTR needle) {
@@ -1011,17 +894,69 @@ static DWORD Hook_XamShowMessageBox(
     return static_cast<DWORD>(0x800704C7u);
 }
 
-static HRESULT Hook_XuiSceneCreate(LPCWSTR szBasePath, LPCWSTR szScenePath, void* pvInitData, void** phScene) {
+// #66: clasifica quien llamo a XuiSceneCreate (export global xam@855).
+// El trampolin entra con bctr (sin link), asi que la direccion de retorno de
+// este hook es la del llamador real, salvo que otro plugin encadenado delante
+// llame con bl (entonces sale UNKNOWN y decide la ruta de la escena).
+static GuideSceneCaller ClassifySceneCaller(u32 retAddr) {
+    u32 base = 0u, size = 0u;
+    if (retAddr != 0u && GetModuleImageRange("hud.xex", &base, &size) &&
+        retAddr >= base && retAddr - base < size) {
+        return GUIDE_SCENE_CALLER_HUD;
+    }
+    if (retAddr != 0u && GetModuleImageRange("vk.xex", &base, &size) &&
+        retAddr >= base && retAddr - base < size) {
+        return GUIDE_SCENE_CALLER_DENY;
+    }
+    return GUIDE_SCENE_CALLER_UNKNOWN;
+}
+
+static void LogSceneSkipOnce(LPCWSTR szBasePath, GuideSceneCaller caller, u32 retAddr) {
+    static LONG s_logged = 0;
+    if (InterlockedCompareExchange(&s_logged, 0, 0) >= 8) return;
+    InterlockedIncrement(&s_logged);
+    char base[96];
+    base[0] = '\0';
+    __try {
+        if (szBasePath && IsMemoryAddressValid(szBasePath)) {
+            int i = 0;
+            for (; i < 95 && szBasePath[i] != 0; ++i)
+                base[i] = (szBasePath[i] < 0x80) ? static_cast<char>(szBasePath[i]) : '?';
+            base[i] = '\0';
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        base[0] = '\0';
+    }
+    LogInfo("[GUIDE] SceneCreate ajena sin recorrer (#66): caller=%d ret=0x%08X base=%s",
+            static_cast<int>(caller), static_cast<unsigned>(retAddr), base);
+}
+
+// retAddr llega en r7 desde Stub_GuideSceneCreateEntry (#66).
+static HRESULT Hook_XuiSceneCreate(LPCWSTR szBasePath, LPCWSTR szScenePath, void* pvInitData, void** phScene,
+                                   u32 retAddr) {
     HRESULT hr = E_FAIL;
     if (g_origAddr[H_SCENE_CREATE] != 0u &&
         IsMemoryAddressValid(reinterpret_cast<void*>(g_origAddr[H_SCENE_CREATE]))) {
         XuiSceneCreate_t origFn = reinterpret_cast<XuiSceneCreate_t>(g_origAddr[H_SCENE_CREATE]);
         hr = origFn(szBasePath, szScenePath, pvInitData, phScene);
     }
-    if (InterlockedCompareExchange(&g_enabled, 0, 0) != 0 &&
-        SUCCEEDED(hr) && KeGetCurrentProcessType() != 1u &&
-        phScene && IsMemoryAddressValid(phScene) && *phScene != NULL) {
+    if (!SUCCEEDED(hr) || !phScene || !IsMemoryAddressValid(phScene) || *phScene == NULL) {
+        return hr;
+    }
+    const GuideSceneCaller caller = ClassifySceneCaller(retAddr);
+    bool walk = false;
+    __try {
+        walk = GuideScene_ShouldWalk(caller, szBasePath, szScenePath,
+                                     InterlockedCompareExchange(&g_enabled, 0, 0) != 0,
+                                     Config_GetCloudGamingMode(),
+                                     KeGetCurrentProcessType());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        walk = false;
+    }
+    if (walk) {
         WalkSceneForWmc(*phScene);
+    } else if (Config_GetDiagVerbose()) {
+        LogSceneSkipOnce(szBasePath, caller, retAddr);
     }
     return hr;
 }
@@ -1230,7 +1165,7 @@ static LONG Hook_XamLoaderLaunchTitleEx(LPCSTR szLaunchPath, LPCSTR szMountPath,
 
 static void* DetourForIndex(int idx) {
     switch (idx) {
-        case H_SCENE_CREATE:    return reinterpret_cast<void*>(Hook_XuiSceneCreate);
+        case H_SCENE_CREATE:    return reinterpret_cast<void*>(Stub_GuideSceneCreateEntry);
         case H_SCENE_NAV_FIRST: return reinterpret_cast<void*>(Hook_XuiSceneNavigateFirst);
         case H_SCENE_NAV_FWD:   return reinterpret_cast<void*>(Hook_XuiSceneNavigateForward);
         case H_XUI_SET_TEXT:    return reinterpret_cast<void*>(Hook_XuiTextElementSetText);
@@ -1266,7 +1201,7 @@ static void TryInstallHooks() {
     for (u32 i = 0; i < kGuideHudIatOrdinalCount; ++i) {
         const u32 ordinal = kGuideHudIatOrdinals[i];
         const int idx = (ordinal == 714u) ? H_MSGBOX : H_MSGBOX_XUI;
-        if (g_hooks[idx].active) continue;
+        if (g_hooks[idx].active || g_stranded[idx]) continue;
         void* detour = DetourForIndex(idx);
         if (!detour) continue;
         if (InstallChainedIatHook("hud.xex", "xam.xex", ordinal, detour, g_hooks[idx])) {
@@ -1301,9 +1236,10 @@ static void TryInstallHooks() {
         if (target) {
             g_sceneTrampolineTried = true;
             g_origAddr[H_SCENE_CREATE] = reinterpret_cast<u32>(Stub_GuideXuiSceneCreate);
-            if (InstallChainedTrampoline(
+            const bool entryOk = BuildSceneCreateEntry(reinterpret_cast<u32>(Hook_XuiSceneCreate));
+            if (entryOk && InstallChainedTrampoline(
                     target,
-                    reinterpret_cast<void*>(Hook_XuiSceneCreate),
+                    reinterpret_cast<void*>(Stub_GuideSceneCreateEntry),
                     reinterpret_cast<void*>(Stub_GuideXuiSceneCreate),
                     32u,
                     g_sceneCreateTrampoline)) {
@@ -1346,16 +1282,16 @@ static void TryInstallHooks() {
 }
 
 static void UninstallHooks() {
-    if (g_launchTitleTrampoline.active) RestoreChainedTrampoline(g_launchTitleTrampoline);
+    if (!RestoreChainedTrampoline(g_launchTitleTrampoline)) g_stranded[H_LAUNCH_TITLE_EX] = true;
     memset(&g_launchTitleTrampoline, 0, sizeof(g_launchTitleTrampoline));
-    g_launchTrampolineTried = false;
-    if (g_sceneCreateTrampoline.active) RestoreChainedTrampoline(g_sceneCreateTrampoline);
+    g_launchTrampolineTried = g_stranded[H_LAUNCH_TITLE_EX];
+    if (!RestoreChainedTrampoline(g_sceneCreateTrampoline)) g_stranded[H_SCENE_CREATE] = true;
     memset(&g_sceneCreateTrampoline, 0, sizeof(g_sceneCreateTrampoline));
-    g_sceneTrampolineTried = false;
+    g_sceneTrampolineTried = g_stranded[H_SCENE_CREATE];
     for (int i = 0; i < H_COUNT; ++i) {
-        if (g_hooks[i].active) RestoreChainedIatHook(g_hooks[i]);
+        if (!RestoreChainedIatHook(g_hooks[i])) g_stranded[i] = true;
         memset(&g_hooks[i], 0, sizeof(g_hooks[i]));
-        g_origAddr[i] = 0u;
+        if (!g_stranded[i]) g_origAddr[i] = 0u;
     }
     g_hooksInstalled = false;
     g_lastInstallFailedLogged = false;
@@ -1396,39 +1332,9 @@ static void CopyWide(wchar_t* dst, size_t cap, const wchar_t* src) {
     dst[n] = L'\0';
 }
 
-// Convierte texto UTF-8/ASCII (nombres de dispositivo y MAC del IPC, tipo char)
-// a UTF-16 para mostrarlo en el dialogo. Antes se pasaba un char* a un %s de
-// _snwprintf (que espera wchar_t*), lo que mostraba texto ilegible en el panel
-// Bluetooth. Solo BMP; secuencias invalidas o caracteres de control -> '?'.
-static void Utf8ToWideSafe(wchar_t* dst, size_t cap, const char* src) {
-    if (!dst || cap == 0u) return;
-    size_t o = 0u;
-    if (src) {
-        const unsigned char* p = reinterpret_cast<const unsigned char*>(src);
-        while (*p != 0u && o + 1u < cap) {
-            unsigned long cp = 0xFFFDu;
-            unsigned len = 1u;
-            const unsigned char c = *p;
-            if (c < 0x80u) {
-                cp = c;
-            } else if ((c & 0xE0u) == 0xC0u && (p[1] & 0xC0u) == 0x80u) {
-                cp = ((c & 0x1Fu) << 6) | (p[1] & 0x3Fu);
-                len = 2u;
-            } else if ((c & 0xF0u) == 0xE0u && (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u) {
-                cp = ((c & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
-                len = 3u;
-            } else if ((c & 0xF8u) == 0xF0u && (p[1] & 0xC0u) == 0x80u &&
-                       (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
-                cp = 0xFFFDu; // fuera del BMP: no representable en un wchar_t
-                len = 4u;
-            }
-            if (cp < 0x20u || cp == 0xFFFDu || cp > 0xFFFFu) cp = L'?';
-            dst[o++] = static_cast<wchar_t>(cp);
-            p += len;
-        }
-    }
-    dst[o] = L'\0';
-}
+// Los nombres de dispositivo y las MAC del IPC (tipo char) pasan por
+// Utf8ToWideSafe (utf8_wide.h): un char* en un %s de _snwprintf (que espera
+// wchar_t*) mostraba texto ilegible en el panel Bluetooth.
 
 static const char* PanelRcName(int rc) {
     if (rc >= 0) return "boton";
@@ -1617,6 +1523,8 @@ static bool IsHidSavedDevice(const AnyLinkIpcDevice& d) {
     return d.deviceKind == BT_KIND_UNKNOWN;
 }
 
+// Los tres flujos siguientes son el respaldo con dialogos de la consola, por si el HUD no se
+// puede dibujar.
 static bool RunBluetoothFlow() {
     static const wchar_t* const kTitle = L"Bluetooth";
     AnyLinkIpcStatus st;
@@ -1687,11 +1595,11 @@ static bool RunBluetoothFlow() {
         int r = ShowPanelDialog(kTitle, body, buttons, btnCount);
         if (r == 0) {
             if (d.isConnected != 0u) {
-                if (IsHidSavedDevice(d)) {
-                    AnyLink360_DisconnectControllerMac(d.macStr);
-                } else {
-                    AnyLink360_DisconnectDevice();
-                }
+                AnyLinkBtDevice off;
+                memset(&off, 0, sizeof(off));
+                off.cbSize = sizeof(off);
+                memcpy(off.mac, d.macStr, sizeof(off.mac));
+                AnyLink360_BtDevice(ANYLINK_BT_DISCONNECT, 0u, &off);
             } else {
                 AnyLink360_ConnectDevice(d.macStr);
             }
@@ -1710,10 +1618,6 @@ static bool RunBluetoothFlow() {
 }
 
 static bool RunSoundFlow() {
-    if (RunGreenVolumeOverlay(0)) {
-        return false;
-    }
-    // Respaldo automatico si el HUD VdSwap no esta disponible en esta consola.
     for (;;) {
         if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0 ||
             InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
@@ -1762,10 +1666,6 @@ static bool RunSoundFlow() {
 }
 
 static bool RunMicFlow() {
-    if (RunGreenVolumeOverlay(2)) {
-        return false;
-    }
-    // Respaldo automatico si el HUD VdSwap no esta disponible en esta consola.
     for (;;) {
         if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0 ||
             InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
@@ -1803,10 +1703,6 @@ static bool RunMicFlow() {
 }
 
 static bool RunAudioAndMicFlow() {
-    if (RunGreenVolumeOverlay(0)) {
-        return false;
-    }
-    // Respaldo automatico si el HUD VdSwap no esta disponible en esta consola.
     const wchar_t* pickButtons[2] = { LT(LT_GP_SOUND), LT(LT_GP_MIC) };
     const int pick = ShowPanelDialog(LT(LT_GP_AUDIO_MIC), LT(LT_GP_VOL_TITLE), pickButtons, 2);
     if (pick == 0) return RunSoundFlow();
@@ -1895,6 +1791,7 @@ static bool LaunchAnyLinkManager() {
 static int RunPanelSession() {
     int firstResult = kPanelError;
     bool firstDialog = true;
+    bool tabsFailed = false; // no se pudo dibujar: en esta apertura, los dialogos clasicos
     for (;;) {
         if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0 ||
             InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
@@ -1924,7 +1821,12 @@ static int RunPanelSession() {
                    muteSuffix);
         body[511] = L'\0';
 
+        const bool tabs = !tabsFailed && hud_is_ready() != 0;
         const wchar_t* buttons[3] = { L"Bluetooth", LT(LT_GP_AUDIO_MIC), LT(LT_GP_OPEN_MANAGER) };
+        if (tabs) {
+            buttons[0] = LT(LT_PN_PANEL);
+            buttons[1] = L"Bluetooth";
+        }
         const int r = ShowPanelDialog(L"AnyLink 360", body, buttons, 3, true);
         if (firstDialog) {
             firstResult = r;
@@ -1932,6 +1834,15 @@ static int RunPanelSession() {
         }
         if (r == kPanelAccessDenied || r == kPanelBusy || r == kPanelError) {
             return r;
+        }
+        if (tabs && (r == 0 || r == 1)) {
+            const TabPanelResult shown = RunTabPanel(r == 1 ? GP_TAB_BT : -1);
+            if (shown != TABS_UNAVAILABLE) {
+                if (shown == TABS_OPEN_MANAGER) (void)LaunchAnyLinkManager();
+                return (InterlockedCompareExchange(&g_panelOpened, 0, 0) != 0) ? 0 : firstResult;
+            }
+            tabsFailed = true;
+            continue;
         }
         if (r == 0) {
             if (!RunBluetoothFlow()) return (InterlockedCompareExchange(&g_panelOpened, 0, 0) != 0) ? 0 : firstResult;
@@ -1948,6 +1859,7 @@ static int RunPanelSession() {
 static DWORD WINAPI GuidePanelThreadProc(LPVOID) {
     while (InterlockedCompareExchange(&g_workerRunning, 0, 0) != 0 &&
            InterlockedCompareExchange(&g_shuttingDown, 0, 0) == 0) {
+        Health_StackMark(HS_GUIDE);
         if (InterlockedCompareExchange(&g_openRequest, 0, 0) != 0) {
             if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0) {
                 InterlockedExchange(&g_openRequest, 0);
@@ -2039,6 +1951,7 @@ static DWORD WINAPI GuidePanelThreadProc(LPVOID) {
         }
         Sleep(20);
     }
+    Health_StackLeave(HS_GUIDE);
     InterlockedExchange(&g_inAnyLinkUi, 0);
     InterlockedExchange(&g_workerRunning, 0);
     return 0u;
@@ -2143,6 +2056,10 @@ void GuidePanel_Tick() {
     }
 }
 
+bool GuidePanel_HasHooks() {
+    return g_hooksInstalled || g_sceneCreateTrampoline.active;
+}
+
 void GuidePanel_SetEnabled(bool enabled) {
     InterlockedExchange(&g_enabled, enabled ? 1 : 0);
     if (!enabled) {
@@ -2165,7 +2082,21 @@ bool GuidePanel_IsOpen() {
     return g_inAnyLinkUi != 0;
 }
 
+int GuidePanel_HookUses(HookUse* out, int cap, int* iat) {
+    *iat = (g_hooks[H_MSGBOX].active ? 1 : 0) + (g_hooks[H_MSGBOX_XUI].active ? 1 : 0);
+    if (cap < 2 || InterlockedCompareExchange(&g_inited, 0, 0) == 0 || !GuidePanel_IsEnabled()) return 0;
+    out[0].module = "xam.xex";
+    out[0].target = ResolveModuleExport("xam.xex", GUIDE_SCENE_CREATE_ORDINAL);
+    out[0].record = &g_sceneCreateTrampoline;
+    out[1].module = "xam.xex";
+    out[1].target = ResolveModuleExport("xam.xex", 421u);
+    out[1].record = &g_launchTitleTrampoline;
+    return 2;
+}
+
 #else // !_XBOX
+
+int GuidePanel_HookUses(HookUse*, int, int* iat) { *iat = 0; return 0; }
 
 bool GuidePanel_Initialize() { return false; }
 void GuidePanel_Shutdown() {}

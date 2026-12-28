@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // ---------------------------------------------------------------------------
@@ -16,6 +17,10 @@ void GuidePanel_Shutdown();
 void GuidePanel_Tick();          // PASSIVE, llamado desde el bucle principal
 void GuidePanel_SetEnabled(bool enabled);
 bool GuidePanel_IsEnabled();
+bool GuidePanel_HasHooks();
 bool GuidePanel_IsOpen();
+struct HookUse;
+// Ganchos de xam para compat.cpp. 0: panel apagado o en pausa. iat: cuantos de hud.xex tiene.
+int  GuidePanel_HookUses(HookUse* out, int cap, int* iat);
 
 extern volatile long g_inAnyLinkUi;

@@ -1,4 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "firmware_store.h"
+#include "firmware_paths.h"
 #include "logger.h"
 
 #include <stdio.h>
@@ -67,61 +69,6 @@ extern "C" {
 
 namespace {
 
-// Raices conocidas; Hdd1:/Hdd:/Usb0..3: se traducen a \Device\... dentro de
-// FwStore_Open, por lo que funciona aunque los hilos de sistema no resuelvan
-// letras de unidad.
-const char* const kFwRoots[] = {
-    "Hdd1:\\Apps\\AnyLink 360",
-    "Hdd:\\Apps\\AnyLink 360",
-    "Usb0:\\Apps\\AnyLink 360",
-    "Usb1:\\Apps\\AnyLink 360",
-    "Usb2:\\Apps\\AnyLink 360",
-    "Usb3:\\Apps\\AnyLink 360",
-    "Usb:\\Apps\\AnyLink 360",
-    "IntMu:\\Apps\\AnyLink 360",
-    "\\Device\\BuiltInMuSfc\\Apps\\AnyLink 360",
-    "\\Device\\BuiltInMuMmcStorage\\Apps\\AnyLink 360"
-};
-
-bool MapPathToNt(const char* path, char* out, size_t outSize, bool useMmcForIntMu = false) {
-    if (!path || path[0] == '\0' || !out || outSize < 8u) return false;
-    if (_strnicmp(path, "\\Device\\", 8) == 0 || _strnicmp(path, "\\??\\", 4) == 0) {
-        _snprintf(out, outSize, "%s", path);
-        out[outSize - 1] = '\0';
-        return true;
-    }
-    static const struct { const char* prefix; const char* dev; } kMap[] = {
-        { "Hdd1:", "\\Device\\Harddisk0\\Partition1" },
-        { "Hdd:",  "\\Device\\Harddisk0\\Partition1" },
-        { "Usb0:", "\\Device\\Mass0" },
-        { "Usb1:", "\\Device\\Mass1" },
-        { "Usb2:", "\\Device\\Mass2" },
-        { "Usb3:", "\\Device\\Mass3" },
-        { "Usb:",  "\\Device\\Mass0" },
-        { "IntMu:", "\\Device\\BuiltInMuSfc" }
-    };
-    for (unsigned int i = 0; i < sizeof(kMap) / sizeof(kMap[0]); ++i) {
-        const size_t plen = strlen(kMap[i].prefix);
-        if (_strnicmp(path, kMap[i].prefix, plen) == 0) {
-            const char* dev = (useMmcForIntMu && _stricmp(kMap[i].prefix, "IntMu:") == 0)
-                ? "\\Device\\BuiltInMuMmcStorage" : kMap[i].dev;
-            const char* rest = path + plen;
-            while (*rest == '\\' || *rest == '/') ++rest;
-            if (*rest == '\0') {
-                _snprintf(out, outSize, "%s", dev);
-            } else {
-                _snprintf(out, outSize, "%s\\%s", dev, rest);
-            }
-            out[outSize - 1] = '\0';
-            for (size_t j = 0; out[j] != '\0'; ++j) {
-                if (out[j] == '/') out[j] = '\\';
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 #ifdef _XBOX
 u32 NtSizeByReads(HANDLE h) {
     u32 total = 0u;
@@ -158,22 +105,15 @@ static bool IsSmallConfigFileName(const char* name) {
            EndsWithIgnoreCase(name, ".ddc");
 }
 
-static bool IsRootDuplicate(const char* root, const char* const* seen, int seenCount) {
-    for (int i = 0; i < seenCount; ++i) {
-        if (seen[i] && _stricmp(seen[i], root) == 0) return true;
-    }
-    return false;
-}
-
 #ifdef _XBOX
 static LONG OpenFileNtStatus(const char* rawPath, bool asDirectory, HANDLE* outHandle) {
     if (outHandle) *outHandle = NULL;
     if (!rawPath || rawPath[0] == '\0') return static_cast<LONG>(0xC000000DL);
-    const int ntPasses = (_strnicmp(rawPath, "IntMu:", 6) == 0) ? 2 : 1;
+    const int ntPasses = FwPaths_NtPassCount(rawPath);
     LONG lastSt = static_cast<LONG>(0xC0000034L);
     for (int pass = 0; pass < ntPasses; ++pass) {
         char ntPath[320];
-        if (!MapPathToNt(rawPath, ntPath, sizeof(ntPath), pass == 1)) break;
+        if (!FwPaths_MapToNt(rawPath, ntPath, sizeof(ntPath), pass)) break;
         __try {
             FWSTORE_ANSI_STRING objName;
             objName.Length        = static_cast<USHORT>(strlen(ntPath));
@@ -342,15 +282,7 @@ size_t FwStore_ReadAt(FwFile* f, u32 offset, u8* dst, size_t len) {
 
 static void LogFirmwareSearchDiagnostics(const char* appsDir, const char* const* names, int count) {
     const char* roots[16];
-    int rootCount = 0;
-    if (appsDir && appsDir[0] != '\0') {
-        roots[rootCount++] = appsDir;
-    }
-    for (int i = 0; i < static_cast<int>(sizeof(kFwRoots) / sizeof(kFwRoots[0])) && rootCount < 16; ++i) {
-        if (!IsRootDuplicate(kFwRoots[i], roots, rootCount)) {
-            roots[rootCount++] = kFwRoots[i];
-        }
-    }
+    const int rootCount = FwPaths_BuildRoots(appsDir, roots, 16);
     LogInfo("[BT-FW-STORE] Diagnostico de busqueda (%d candidatos, appsDir='%s'):",
             count, (appsDir && appsDir[0]) ? appsDir : "(vacio)");
     for (int r = 0; r < rootCount; ++r) {
@@ -406,15 +338,7 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
                              char* outRoot, size_t rootCap) {
     if (!names || count <= 0 || !outPath || outCap == 0u) return false;
     const char* roots[16];
-    int rootCount = 0;
-    if (appsDir && appsDir[0] != '\0') {
-        roots[rootCount++] = appsDir;
-    }
-    for (int i = 0; i < static_cast<int>(sizeof(kFwRoots) / sizeof(kFwRoots[0])) && rootCount < 16; ++i) {
-        if (!IsRootDuplicate(kFwRoots[i], roots, rootCount)) {
-            roots[rootCount++] = kFwRoots[i];
-        }
-    }
+    const int rootCount = FwPaths_BuildRoots(appsDir, roots, 16);
 
     for (int c = 0; c < count; ++c) {
         const char* name = names[c];
@@ -445,6 +369,10 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
         }
     }
 
+    char rootList[384];
+    FwPaths_RootList(roots, rootCount, rootList, sizeof(rootList));
+    LogError("[BT-FW-STORE] No encontrado '%s' (%d nombre(s)); probado <raiz>\\firmware en: %s",
+             (names[0] && names[0][0]) ? names[0] : "?", count, rootList);
     LogFirmwareSearchDiagnostics(appsDir, names, count);
     outPath[0] = '\0';
     return false;
@@ -461,7 +389,7 @@ bool FwStore_FindFirmware(const char* appsDir, const char* name,
 bool FwStore_FindFileInApps(const char* appsDir, const char* name,
                             char* outPath, size_t outCap) {
     if (!name || name[0] == '\0' || !outPath || outCap == 0u) return false;
-    for (int i = -1; i < static_cast<int>(sizeof(kFwRoots) / sizeof(kFwRoots[0])); ++i) {
+    for (int i = -1; i < kFwRootCount; ++i) {
         const char* root = (i < 0)
             ? ((appsDir && appsDir[0] != '\0') ? appsDir : NULL)
             : kFwRoots[i];

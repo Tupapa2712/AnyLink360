@@ -463,6 +463,7 @@ void xw_bridge_add_device(void *node)
 	p->in_wait = 0; /* a new device: nothing of an adoption applies to it */
 	p->in_src = NULL;
 
+	memset(&p->park, 0, sizeof(p->park));
 	memset(p->in, 0, sizeof(p->in));
 	memset(&p->out, 0, sizeof(p->out));
 	memset(&p->ctrl, 0, sizeof(p->ctrl));
@@ -674,8 +675,12 @@ long XwInDone(struct usbd_transfer *t, long status)
 	 * Not busy any more first: queue_in refuses a block that is (in_double) */
 	x->busy = 0;
 	BARRIER();
-	if ((u32)status != STATUS_CANCELLED && p->node && !p->gone && g_xw.go >= 5)
-		queue_in(p, i);
+	if ((u32)status != STATUS_CANCELLED && p->node && !p->gone && g_xw.go >= 5) {
+		if (in_park_requeue(&p->park, status))
+			queue_in(p, i);
+		else
+			p->park.parked = 1; /* service_port puts it back */
+	}
 	g_xw.in_returning++;
 	xa_usbd_drain();
 	g_xw.in_returned++;
@@ -1736,7 +1741,9 @@ void pad_ready(struct gip_client *gc)
 		p->pad = i;
 		panel_pad_reset(i); /* a new controller in this slot */
 		xr_pad_reset(i);
-		xa_log("pad %d: ready (port %d, %04x:%04x)\n", i, gc->id, p->vid, p->pid);
+		xa_log("pad %d: ready (port %d, %04x:%04x)%s\n", i, gc->id, p->vid, p->pid,
+		       gc->guitar ? " as a guitar" : "");
+		xa_xinput_set_guitar(i, gc->guitar);
 		xa_xinput_bind(i);
 		xa_xinput_notify(XA_NOTIFY_PAD_ON);
 		return;
@@ -1880,6 +1887,8 @@ static void service_port(struct xw_port *p)
 		}
 		/* Quirk solo para Razer Wolverine V2; los demas GIP conservan ECDH. */
 		p->gc->simple_auth = (p->vid == 0x1532 && p->pid == 0x0A29);
+		p->gc->usb_vid = p->vid;
+		p->gc->usb_pid = p->pid;
 		ps->connected = 1;
 		p->probe_at = 0;
 		p->adopt_pending = 0;
@@ -1910,6 +1919,8 @@ static void service_port(struct xw_port *p)
 		xa_log("xw: port %d: IN continuous\n", idx);
 		xa_usbd_run(start_port, p); /* re-queues it if the one-shot transfer has finished */
 	}
+	if (in_park_due(&p->park, (u32)xa_now_ms()))
+		xa_usbd_run(start_port, p); /* errors took it out (in_park.h) */
 	if (p->adopt_pending) {
 		/* taken over: it is switched on and silent, so ask who it is now */
 		ho_gate('T', 6, "ask the adopted controller to identify itself (gip_adopt)");
@@ -2246,6 +2257,11 @@ int xw_bridge_audio_active(void)
 	return g_audio.streaming ? 1 : 0;
 }
 
+int xw_bridge_port_used(void)
+{
+	return g_ports && any_port_used() ? 1 : 0;
+}
+
 void xw_bridge_tick(void)
 {
 	if (!g_xw_ready || !g_ports)
@@ -2371,11 +2387,14 @@ int xw_bridge_init(void)
 		xa_usbd_calls_init();
 	} else {
 		/* Kernel compatible (17349/17489/...): no tenemos la direccion del
-		 * DPC de Usbd de 17559. El hilo del driver llama a Usbd directamente,
-		 * igual que el resto de AnyLink en modo directo. */
-		ke_dpc.usbd_processor = 0;
-		xa_usbd_set_direct(1);
-		xa_log("xw: modo directo compatible activo (sin DPC de 17559)\n");
+		 * DPC de Usbd de 17559, pero Usbd tampoco tiene cerrojos alli: las
+		 * llamadas van por nuestro DPC, en la CPU que AnyLink ve en sus
+		 * propios callbacks. */
+		ke_dpc.usbd_processor = Aj_UsbdProcessor();
+		xa_usbd_calls_init();
+		xa_usbd_follow_cpu(1);
+		xa_log("xw: modo compatible: llamadas a Usbd por DPC (procesador %u)\n",
+		       ke_dpc.usbd_processor);
 	}
 	BARRIER();
 	g_xw_ready = 1;
@@ -2406,6 +2425,11 @@ void xw_bridge_shutdown(void)
 		} else {
 			xa_log("xw: keeping g_ports allocated during shutdown (active USB transfers)\n");
 		}
+	}
+	if (aud_queued()) {
+		/* audio that did not close ("broken"): Usbd still writes to these buffers */
+		xa_log("xw: keeping the audio buffers during shutdown (blocks still queued)\n");
+		return;
 	}
 	if (g_audio.rx_flat) {
 		aj_free(g_audio.rx_flat);

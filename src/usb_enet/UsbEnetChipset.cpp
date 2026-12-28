@@ -28,6 +28,14 @@ BOOL CUsbEnetChipset::UsesInterruptLinkStatus() const {
     return FALSE;
 }
 
+BOOL CUsbEnetChipset::RecoversTransmit() const {
+    return FALSE;
+}
+
+BOOL CUsbEnetChipset::RefillsParkedRequests() const {
+    return FALSE;
+}
+
 BOOL CUsbEnetChipset::ProcessInterruptLinkStatus(CUsbEnet* Device, const BYTE* Data, DWORD Length) {
     UNREFERENCED_PARAMETER(Device);
     UNREFERENCED_PARAMETER(Data);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politica pura para los puntos auditados de la capa NIC de #59.
@@ -16,5 +17,20 @@ struct EnetNicPolicy {
     // nativo o en una ruta no inicializada.
     static bool ShouldContinueExistingUserScan(unsigned int visited, unsigned int limit) {
         return visited < limit;
+    }
+};
+
+// #59: entre nuestro desacople y el NicDetach original, el CNicUser sigue en la
+// lista del kernel y el escaneo del worker podia volver a adjuntarlo justo antes
+// de que se liberase. El escaneo toma la generacion antes de leer la lista y solo
+// adjunta si desde entonces no ha empezado ningun NicDetach.
+struct EnetDetachGate {
+    unsigned int generation;
+    unsigned int active;
+
+    void Begin() { ++generation; ++active; }
+    void End() { if (active != 0u) --active; }
+    bool AllowsScanAttach(unsigned int scanGeneration) const {
+        return active == 0u && generation == scanGeneration;
     }
 };

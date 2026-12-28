@@ -95,6 +95,7 @@ static __declspec(align(16)) struct xf_kevent g_wake;
 /* ---- the worker -------------------------------------------------------------------------- */
 
 u32 XfWorker(void *context);
+void Aj_StackMark(int which, int running); /* ampjack_bridge.cpp; 0: AJ_STACK_FILES */
 
 /* one job, or false if there is none (or the module is quiesced) */
 static bool run_one(void)
@@ -134,7 +135,9 @@ u32 XfWorker(void *context)
 		KeWaitForSingleObject((KEVENT *)&g_wake, 0, 0, 0, &timeout);
 		while (run_one())
 			;
+		Aj_StackMark(0, 1);
 	}
+	Aj_StackMark(0, 0);
 	return 0;
 }
 

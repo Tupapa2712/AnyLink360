@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -15,6 +16,9 @@
 // la inyeccion queda deshabilitada (fail-closed) sin afectar al resto.
 // ---------------------------------------------------------------------------
 
+// Zona muerta por eje que lleva siempre el mando virtual (volantes aparte).
+static const int XV_STICK_DEADZONE = 3000;
+
 bool Xv_Initialize();
 void Xv_Shutdown();
 
@@ -24,6 +28,8 @@ void Xv_Tick();
 bool Xv_IsActive();
 bool Xv_IsAvailable();      // hooks + bind localizados correctamente
 bool Xv_IsEnabled();
+struct HookUse;
+int  Xv_HookUses(HookUse* out, int cap);     // para compat.cpp; 0: apagado
 void Xv_SetEnabled(bool enabled);
 // Compatibilidad Stealth: si true (por defecto) no se encadena sobre hooks
 // ajenos. Si false, se permite el encadenado antiguo (solo diagnostico).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "hid_parse.h"
 #include "usb_hci_core.h"
 #include "dongle_ini.h"
@@ -800,6 +801,47 @@ static void TestSharedMecIndependentCursors() {
        "sin captura activa no se escribe el anillo");
 }
 
+static void TestA2dpDelayAndBitpool() {
+    // En vuelo: los adaptadores normales no notan el tope; uno de 64 buffers, si.
+    ck(A2dpInFlightPolicy::MaxPackets(13333u) == 18u && A2dpInFlightPolicy::MaxPackets(18666u) == 13u,
+       "A2DP: tope de 250 ms en vuelo por encima de los 6 paquetes del UB500");
+    ck(A2dpInFlightPolicy::MaxPackets(0u) == 0xFFFFu && A2dpInFlightPolicy::MaxPackets(200000u) == 4u,
+       "A2DP: sin duracion conocida no limita, y nunca baja de 4 paquetes");
+    ck(64u * 13333u > 850000u && A2dpInFlightPolicy::MaxPackets(13333u) * 13333u <= A2DP_MAX_IN_FLIGHT_US,
+       "A2DP: 64 buffers eran mas de 0,8 s; ahora 250 ms como mucho");
+
+    A2dpBitpoolPolicy p;
+    p.Start(1000u, 53u, 2u);
+    ck(!p.Step(5999u, 500u) && !p.Step(6000u, 500u) && p.current == 53u, "bitpool: una ventana mala no basta");
+    ck(!p.Step(11000u, 520u) && p.current == 53u, "bitpool: una ventana buena borra la mala");
+    ck(!p.Step(16000u, 600u) && p.Step(21000u, 700u) && p.current == 47u, "bitpool: dos seguidas bajan un paso");
+    u32 now = 21000u, stalls = 700u;
+    for (int i = 0; i < 40; ++i) { now += 5000u; stalls += 60u; p.Step(now, stalls); }
+    ck(p.current == 24u, "bitpool: no baja de 24");
+    for (int i = 0; i < 40; ++i) { now += 5000u; p.Step(now, stalls); }
+    ck(p.current == 24u, "bitpool: no sube en la misma conexion");
+    p.Start(0u, 53u, 48u);
+    now = stalls = 0u;
+    for (int i = 0; i < 10; ++i) { now += 5000u; stalls += 60u; p.Step(now, stalls); }
+    ck(p.current == 48u, "bitpool: respeta el minimo del receptor");
+    p.Start(0u, 20u, 2u);
+    now = stalls = 0u;
+    for (int i = 0; i < 10; ++i) { now += 5000u; stalls += 60u; p.Step(now, stalls); }
+    ck(p.current == 20u, "bitpool: un negociado por debajo del suelo no se toca");
+
+    A2dpDiag a, b;
+    memset(&a, 0, sizeof(a));
+    a.bitpool = 47u; a.negotiated = 53u; a.minimum = 2u; a.mtu = 895u; a.maxAcl = 1021u; a.framesPerPacket = 5u;
+    a.creditsFree = 1u; a.creditsMax = 6u; a.credStalls = 30u; a.captureFrames = 2048u; a.stageShorts = 1280u; a.rate = 48000u;
+    b = a;
+    b.credStalls = 10u;
+    char line[320];
+    A2dpDiag_Format(a, b, line, sizeof(line));
+    ck(strcmp(line, "[DIAG-A2DP] bitpool=47 (negociado=53 minimo=2) mtu=895 acl=1021 tramas=5 creditos=1/6 | esperas=20 "
+              "sinPcm=0 recortes=0 deriva=0 fallos=0 | retraso ms: captura=42 mezcla=13 adaptador=66 total=121") == 0,
+       "[DIAG-A2DP] con el retraso de cada buffer");
+}
+
 static void TestA2dpTransitionAndDuplicateGuard() {
     ck(A2dpDuplicateConnectPolicy::ShouldBlock(true, false, false, false),
        "bloquea HCI_Create_Connection a MAC con ACL/AVDTP activo");
@@ -924,6 +966,39 @@ static void TestGuideSubmenuRetryAndBtColdUnrecAndBleDuty() {
        !BtColdReenumPolicy::ShouldSkipEp0ProbeOnUnrecognized(true, false, true) &&
        !BtColdReenumPolicy::ShouldSkipEp0ProbeOnUnrecognized(true, true, false),
        "BT-COLD no omite EP0 fuera de UnrecognizedPort o sin descriptor/clase BT validos");
+    // #73: tabla con mask=0x10 en c=3; p=0 contesta (045E:02A9) y p=4 no.
+    {
+        BtColdUnknownPorts unk = { { 0u, 0u, 0u, 0u } };
+        ck(!unk.ShouldReoffer(3u, 0, 0u, false, true) && unk.ShouldReoffer(3u, 0, 4u, true, false),
+           "#73: solo se reoferta el puerto aparcado que no contesta");
+        ck(!unk.ShouldReoffer(3u, 0, 4u, true, true) && !unk.ShouldReoffer(3u, 0, 4u, false, false),
+           "#73: ni el que contesta por EP0 ni el que no esta en la tabla");
+        unk.MarkTried(3u, 0, 4u);
+        ck(!unk.ShouldReoffer(3u, 0, 4u, true, false), "#73: una sola vez por puerto");
+        ck(unk.ShouldReoffer(2u, 0, 4u, true, false) && unk.ShouldReoffer(3u, 1, 4u, true, false) &&
+           unk.ShouldReoffer(3u, 0, 5u, true, false), "#73: los demas puertos siguen pendientes");
+        unk.MarkTried(3u, 3, 7u);
+        ck(!unk.ShouldReoffer(3u, 3, 7u, true, false) && !unk.ShouldReoffer(4u, 0, 0u, true, false) &&
+           !unk.ShouldReoffer(0u, 4, 0u, true, false) && !unk.ShouldReoffer(0u, 0, 8u, true, false), "#73: limites");
+    }
+
+    ck(BtNodeVerify_IsParkedUnclaimed(true, true, true, 0u) && !BtNodeVerify_IsParkedUnclaimed(false, true, true, 0u) &&
+       !BtNodeVerify_IsParkedUnclaimed(true, false, true, 0u) && !BtNodeVerify_IsParkedUnclaimed(true, true, false, 0u) &&
+       !BtNodeVerify_IsParkedUnclaimed(true, true, true, 1u),
+       "USB-COLD: aparcado sin interfaces ni driver propio cuenta como libre");
+    // El bit del puerto sigue puesto despues de que un driver reclame el aparato.
+    ck(BtNodeVerify_ColdPortAction(true, false, false, false, true) == BT_COLD_PORT_SKIP &&
+       BtNodeVerify_ColdPortAction(false, false, false, false, true) == BT_COLD_PORT_SKIP,
+       "USB-COLD: un aparato con driver no se vuelve a ofrecer aunque su puerto siga aparcado");
+    ck(BtNodeVerify_ColdPortAction(true, false, true, false, false) == BT_COLD_PORT_REPORT &&
+       BtNodeVerify_ColdPortAction(true, false, true, true, true) != BT_COLD_PORT_REPORT,
+       "USB-COLD: aparcado y libre se ofrece una sola vez");
+    ck(BtNodeVerify_ColdPortAction(false, false, true, false, true) == BT_COLD_PORT_RESET &&
+       BtNodeVerify_ColdPortAction(false, false, true, false, false) == BT_COLD_PORT_SKIP,
+       "USB-COLD: sin aparcar, solo se reinicia lo que AnyLink maneja");
+    ck(BtNodeVerify_ColdPortAction(true, true, false, false, false) == BT_COLD_PORT_DESCEND &&
+       BtNodeVerify_ColdPortAction(false, true, true, false, false) == BT_COLD_PORT_DESCEND,
+       "USB-COLD: en los hubs se miran sus puertos");
 
     // 3) Ciclo de trabajo BLE en reposo (4 s ON / 5 s OFF):
     ck(BT_BLE_IDLE_SCAN_WINDOW_MS == 4000u, "ventana BLE en reposo es de 4000 ms");
@@ -1054,6 +1129,7 @@ int main() {
     TestBtRecoverResetRelocation();
     TestSharedMecIndependentCursors();
     TestA2dpTransitionAndDuplicateGuard();
+    TestA2dpDelayAndBitpool();
     TestColdEp0OwnershipAndWarmRebootPolicy();
     TestGuideSubmenuRetryAndBtColdUnrecAndBleDuty();
     TestAudioDriftPolicy();

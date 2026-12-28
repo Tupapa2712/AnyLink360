@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
 LIBRARY AnyLink360
 EXPORTS
     AnyLink360_GetVersion         @1
@@ -75,3 +76,25 @@ EXPORTS
     AnyLink360_SetGuitarMode           @73
     AnyLink360_SetCloudGamingMode      @74
     AnyLink360_GetCloudGamingMode      @75
+    AnyLink360_SetKbmInvertX            @76
+    AnyLink360_SetKbmMouseToStick       @77
+    AnyLink360_SetCloudExitFixes      @78
+    AnyLink360_GetCloudExitFixes      @79
+    AnyLink360_SetKbmMousehook       @80
+    AnyLink360_GetMousehookStatus   @81
+    AnyLink360_DeviceReport         @82
+    AnyLink360_SetMousehookOption   @83
+    AnyLink360_Periph               @84
+    AnyLink360_ConfigFlag           @85
+    AnyLink360_GuitarOption         @86
+    AnyLink360_WifiGet              @87
+    AnyLink360_WifiInfo             @88
+    AnyLink360_WifiList             @89
+    AnyLink360_WifiDo               @90
+    AnyLink360_SafeBoot             @91
+    AnyLink360_PadMap               @92
+    AnyLink360_GetEmuPads           @93
+    AnyLink360_NewDevice            @94
+    AnyLink360_Cloud                @95
+    AnyLink360_BtDevice             @96
+    AnyLink360_DevRestart           @97

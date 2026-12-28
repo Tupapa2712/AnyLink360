@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -16,6 +17,7 @@ struct BleAdvInfo {
     bool hasName;
     char name[32];
     bool hasHidService; // UUID 0x1812
+    bool heard;         // anunciado desde la ultima BleLink_TakeHeard
 };
 
 // Parsea los AD structures de un advertising report (sin cabecera HCI).
@@ -71,12 +73,16 @@ public:
     void Reset();
     void SetCallbacks(SendFn send, ReportMapFn mapFn, ReportFn reportFn);
     void Start();
+    // MTU que se ofrece si el periferico envia su propio Exchange MTU Request.
+    void SetRxMtu(u16 mtu) { m_rxMtu = mtu; }
 
     void OnPdu(const u8* pdu, u16 len);
 
     bool IsReady() const { return m_ready; }
     u16  ReportHandle() const { return m_reportValue; }
     u16  ReportMapHandle() const { return m_reportMapValue; }
+    // Handle legible para el keep-alive: Battery Level o, si no, Report Map.
+    u16  ReadableHandle() const { return m_batteryValue ? m_batteryValue : m_reportMapValue; }
     u16  OutputHandle() const { return m_outputValue; }
     bool OutputWriteNoRsp() const { return m_outputWriteNoRsp; }
     u16  HidStart() const { return m_hidStart; }
@@ -110,6 +116,8 @@ private:
     u16 m_hidEnd;
     u16 m_reportValue;
     u16 m_reportMapValue;
+    u16 m_batteryValue;
+    u16 m_rxMtu;
     u16 m_outputValue;
     bool m_outputWriteNoRsp;
     u16 m_cccdHandle;

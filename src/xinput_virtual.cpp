@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "xinput_virtual.h"
 #include "anylink_time.h"
 #include "bt_hid.h"
@@ -9,7 +10,11 @@
 #include "ampjack_bridge.h"
 #include "config_store.h"
 #include "remap.h"
+#include "periph.h"
+#include "title_profile.h"
+#include "hid_device_class_policy.h"
 #include "hid_stability_policy.h"
+#include "input_probe_policy.h"
 
 #include <string.h>
 
@@ -98,6 +103,9 @@ static XamUserBindDeviceCallback_t g_bind = NULL;
 static XamInputSendXenonButtonPress_t g_pfnSendXenon = NULL;
 static volatile LONG g_suppressGuide = 0;
 static volatile LONG g_overlayCapture = 0;
+// #35 (diag_verbose=1): llamadas a los hooks existentes, ver input_probe_policy.h.
+static volatile LONG g_probeCalls[INPUT_PROBE_COUNTERS];
+static InputProbe g_inputProbe;
 static volatile LONG g_overlayButtons = 0;
 static volatile LONG g_overlayThumbLX = 0;
 static volatile LONG g_overlaySeenMs  = 0;
@@ -115,6 +123,7 @@ struct XvSlot {
     volatile LONG guidePending;
     volatile LONG srcType;
     volatile LONG srcSlot;
+    volatile LONG devClass;   // HidDevClass: subtipo XInput de este jugador
     DWORD ctx;
     DWORD uid;
     DWORD lastGuideMs;
@@ -260,7 +269,7 @@ static int FindSlotByUser(DWORD reqUser, int skipSlot = -1) {
     return -1;
 }
 
-static bool GetSourcePadState(int v, HidPadState& out) {
+static bool ReadSourcePad(int v, HidPadState& out) {
     if (v < 0 || v >= kMaxXvSlots) {
         memset(&out, 0, sizeof(out));
         return false;
@@ -274,6 +283,12 @@ static bool GetSourcePadState(int v, HidPadState& out) {
     if (st == static_cast<LONG>(XV_SRC_AMPJACK)) return AmpJack_GetSlotPadState(static_cast<int>(sl), out);
     memset(&out, 0, sizeof(out));
     return false;
+}
+
+static bool GetSourcePadState(int v, HidPadState& out) {
+    if (!ReadSourcePad(v, out)) return false;
+    TitleProfile_Fresh(out);
+    return true;
 }
 
 static TrampolineHookRecord g_hookRead;
@@ -357,9 +372,11 @@ static short ApplyDeadzone(short v, short dz) {
     return 0;
 }
 
-static const short kStickDeadzone = 3000;
+static const short kStickDeadzone = XV_STICK_DEADZONE;
 
-static void FillGamepadFromPad(XINPUT_GAMEPAD& dst, const HidPadState& st, int /*slotIdx*/) {
+static void FillGamepadFromPad(XINPUT_GAMEPAD& dst, const HidPadState& st, int slotIdx) {
+    // Un volante no lleva la zona muerta de stick: tiene la de su calibracion.
+    const bool wheel = InterlockedCompareExchange(&g_vslots[slotIdx].devClass, 0, 0) == HID_CLASS_WHEEL;
     memset(&dst, 0, sizeof(dst));
     // Mantener 0x0400 (Guide) en el estado que ve XAM: permite que el HUD
     // detecte pulsacion prolongada (menu de apagado/reinicio) ademas del
@@ -367,7 +384,7 @@ static void FillGamepadFromPad(XINPUT_GAMEPAD& dst, const HidPadState& st, int /
     dst.wButtons      = static_cast<WORD>(st.buttons & 0xFFFFu);
     dst.bLeftTrigger  = st.leftTrigger;
     dst.bRightTrigger = st.rightTrigger;
-    dst.sThumbLX      = ApplyDeadzone(st.leftX, kStickDeadzone);
+    dst.sThumbLX      = ApplyDeadzone(st.leftX, wheel ? 0 : kStickDeadzone);
     dst.sThumbLY      = ApplyDeadzone(st.leftY, kStickDeadzone);
     dst.sThumbRX      = ApplyDeadzone(st.rightX, kStickDeadzone);
     dst.sThumbRY      = ApplyDeadzone(st.rightY, kStickDeadzone);
@@ -407,6 +424,7 @@ static LONG Hook_XInputdReadState(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DW
         (ctx >= kCtxBase && ctx < kCtxBase + static_cast<DWORD>(kMaxXvSlots));
 
     if (virtualCtx) {
+        InterlockedIncrement(&g_probeCalls[INPUT_PROBE_KERNEL486]);
         if (pad == NULL) return static_cast<LONG>(0xC000000DL);
         if (InterlockedCompareExchange(&g_titleBlocked, 0, 0) != 0) {
             return STATUS_DEVICE_NOT_CONNECTED;
@@ -514,10 +532,23 @@ static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vi
     return result;
 }
 
-static void FillVirtualCapsEx(XInputCapsExK* caps) {
+// A GIP guitar (Riffmaster / RB4) has its own subtype on its own slot, so a gamepad next to
+// it stays a gamepad. Guitar Hero II plays only a subtype-7 guitar as a guitar (on subtype 6
+// it keeps its gamepad layout). The global guitar mode still wins (gip_guitar_policy.h).
+static BYTE VirtualSubType(int v) {
+    if (InterlockedCompareExchange(&g_vslots[v].srcType, 0, 0) == static_cast<LONG>(XV_SRC_AMPJACK)) {
+        const u8 guitar = AmpJack_GetSlotGuitarSubtype(
+            static_cast<int>(InterlockedCompareExchange(&g_vslots[v].srcSlot, 0, 0)), Remap_GetGuitarMode());
+        if (guitar != 0u) return guitar;
+    }
+    const LONG cls = InterlockedCompareExchange(&g_vslots[v].devClass, 0, 0);
+    return HidClass_XinputSubtype(static_cast<u8>(cls), Remap_GetGuitarMode());
+}
+
+static void FillVirtualCapsEx(XInputCapsExK* caps, int v) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
-    caps->SubType = Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
+    caps->SubType = VirtualSubType(v);
     caps->Flags   = 0x0001u; // XINPUT_CAPS_FFB_SUPPORTED
     caps->Gamepad.wButtons = 0xF3FFu;
     caps->Gamepad.bLeftTrigger = 0xFFu;
@@ -530,10 +561,10 @@ static void FillVirtualCapsEx(XInputCapsExK* caps) {
     caps->Vibration.wRightMotorSpeed = 0xFF00u;
 }
 
-static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps) {
+static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps, int v) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
-    caps->SubType = Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
+    caps->SubType = VirtualSubType(v);
     caps->Flags   = XINPUT_CAPS_FFB_SUPPORTED;
     caps->Gamepad.wButtons        = 0xF3FFu;
     caps->Gamepad.bLeftTrigger    = 0xFFu;
@@ -548,6 +579,7 @@ static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps) {
 
 // CapabilitiesEx (xam@685): intercepts BEFORE XAM for virtual players.
 static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, void* capsPtr) {
+    InterlockedIncrement(&g_probeCalls[INPUT_PROBE_CAPS]);
     if (capsPtr && !MmIsAddressValid(capsPtr)) return ERROR_DEVICE_NOT_CONNECTED;
 
     int reentSlot = -1;
@@ -561,7 +593,7 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
             __try {
-                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr));
+                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr), v);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 r = ERROR_DEVICE_NOT_CONNECTED;
             }
@@ -580,9 +612,10 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
     }
     if (entered && allowPad && anyUser && result != ERROR_SUCCESS && capsPtr != NULL &&
         InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
-        if (FindSlotByUser(0xFFu) >= 0) {
+        const int anyV = FindSlotByUser(0xFFu);
+        if (anyV >= 0) {
             __try {
-                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr));
+                FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr), anyV);
                 result = ERROR_SUCCESS;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 result = ERROR_DEVICE_NOT_CONNECTED;
@@ -595,6 +628,7 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
 
 // Standard XInput capabilities (XamInputGetCapabilities, xam@400).
 static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* caps) {
+    InterlockedIncrement(&g_probeCalls[INPUT_PROBE_CAPS]);
     if (caps && !MmIsAddressValid(caps)) return ERROR_DEVICE_NOT_CONNECTED;
 
     int reentSlot = -1;
@@ -608,7 +642,7 @@ static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABI
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
             __try {
-                FillVirtualCapsStd(caps);
+                FillVirtualCapsStd(caps, v);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 r = ERROR_DEVICE_NOT_CONNECTED;
             }
@@ -627,9 +661,10 @@ static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABI
     }
     if (entered && allowPad && anyUser && result != ERROR_SUCCESS && caps != NULL &&
         InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
-        if (FindSlotByUser(0xFFu) >= 0) {
+        const int anyV = FindSlotByUser(0xFFu);
+        if (anyV >= 0) {
             __try {
-                FillVirtualCapsStd(caps);
+                FillVirtualCapsStd(caps, anyV);
                 result = ERROR_SUCCESS;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 result = ERROR_DEVICE_NOT_CONNECTED;
@@ -693,6 +728,7 @@ static bool StateLooksInactive(const XINPUT_STATE& st) {
 }
 
 static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state) {
+    InterlockedIncrement(&g_probeCalls[state ? INPUT_PROBE_XAM401 : INPUT_PROBE_XAM401_NULL]);
     // XAM usa state == NULL como consulta de conexion. Si el original no
     // conoce el pad virtual (bind no disponible / bind soltado al cambiar de
     // titulo), sintetizamos ERROR_SUCCESS para que menus como XBGuard y los
@@ -812,7 +848,7 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
             const WORD kOverlayMask =
                 XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN |
                 XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT |
-                XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X |
+                XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y |
                 XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
             const bool hasOverlayInput =
                 ((btns & kOverlayMask) != 0u) || (lx < -12000) || (lx > 12000);
@@ -901,6 +937,7 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     vs.lastPushedUser = 0xFFu;
     InterlockedExchange(&vs.srcType, static_cast<LONG>(srcType));
     InterlockedExchange(&vs.srcSlot, static_cast<LONG>(srcSlot));
+    InterlockedExchange(&vs.devClass, Periph_GetClass(srcType, srcSlot));
     InterlockedExchange(&vs.packet, 0);
     InterlockedExchange(&vs.leftMotor, 0);
     InterlockedExchange(&vs.rightMotor, 0);
@@ -1026,6 +1063,16 @@ static void UnbindAllVirtualPads() {
 }
 
 } // namespace
+
+// El puntero al original solo se borra si el gancho se quito: con otro plugin encima, su
+// cadena sigue entrando en nuestro detour y tiene que llegar a la funcion del sistema.
+static void RemoveInputHooks() {
+    if (RestoreChainedTrampoline(g_hookRead)) g_origRead = NULL;
+    if (RestoreChainedTrampoline(g_hookSetState)) g_origSetState = NULL;
+    if (RestoreChainedTrampoline(g_hookGetCaps)) g_origGetCaps = NULL;
+    if (RestoreChainedTrampoline(g_hookGetCapsStd)) g_origGetCapsStd = NULL;
+    if (RestoreChainedTrampoline(g_hookGetState)) g_origGetState = NULL;
+}
 
 bool Xv_Initialize() {
     // States: 0 = uninit, 1 = initializing, 2 = ready, -1 = failed.
@@ -1213,16 +1260,7 @@ bool Xv_Initialize() {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogInfo("[XV] Excepcion al inicializar: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
-        if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
-        if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
-        if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
-        if (g_hookGetCapsStd.active) RestoreChainedTrampoline(g_hookGetCapsStd);
-        if (g_hookGetState.active) RestoreChainedTrampoline(g_hookGetState);
-        g_origRead = NULL;
-        g_origSetState = NULL;
-        g_origGetCaps = NULL;
-        g_origGetCapsStd = NULL;
-        g_origGetState = NULL;
+        RemoveInputHooks();
         g_bind = NULL;
         InterlockedExchange(&g_available, -1);
         return false;
@@ -1232,16 +1270,7 @@ bool Xv_Initialize() {
 void Xv_Shutdown() {
     __try {
         UnbindAllVirtualPads();
-        if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
-        if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
-        if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
-        if (g_hookGetCapsStd.active) RestoreChainedTrampoline(g_hookGetCapsStd);
-        if (g_hookGetState.active) RestoreChainedTrampoline(g_hookGetState);
-        g_origRead = NULL;
-        g_origSetState = NULL;
-        g_origGetCaps = NULL;
-        g_origGetCapsStd = NULL;
-        g_origGetState = NULL;
+        RemoveInputHooks();
         g_bind = NULL;
         g_pfnSendXenon = NULL;
         InterlockedExchange(&g_available, 0);
@@ -1272,6 +1301,29 @@ void Xv_Tick() {
                 InterlockedCompareExchange(&g_ogSetStateStored, 0, 0),
                 InterlockedCompareExchange(&g_ogLastLeft, 0, 0),
                 InterlockedCompareExchange(&g_ogLastRight, 0, 0));
+    }
+
+    if (Config_GetDiagVerbose()) {
+        bool combo = false;
+        for (int v = 0; v < kMaxXvSlots; ++v) {
+            HidPadState st;
+            if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) != 0 &&
+                GetSourcePadState(v, st) && InputProbe_ComboHeld(st.buttons)) {
+                combo = true;
+            }
+        }
+        long calls[INPUT_PROBE_COUNTERS];
+        for (int i = 0; i < INPUT_PROBE_COUNTERS; ++i) {
+            calls[i] = InterlockedCompareExchange(&g_probeCalls[i], 0, 0);
+        }
+        InputProbeReport rep;
+        if (InputProbe_Step(g_inputProbe, AnyLink_NowMs(), combo, calls, rep)) {
+            LogInfo("[XV-PROBE] cruceta abajo+R3, llamadas antes/10s despues: xam401=%ld/%ld xam401null=%ld/%ld kernel486=%ld/%ld caps=%ld/%ld.",
+                    rep.before[INPUT_PROBE_XAM401], rep.after[INPUT_PROBE_XAM401],
+                    rep.before[INPUT_PROBE_XAM401_NULL], rep.after[INPUT_PROBE_XAM401_NULL],
+                    rep.before[INPUT_PROBE_KERNEL486], rep.after[INPUT_PROBE_KERNEL486],
+                    rep.before[INPUT_PROBE_CAPS], rep.after[INPUT_PROBE_CAPS]);
+        }
     }
 
     // Calcular estado del mapeador teclado/raton en el hilo pasivo.
@@ -1311,7 +1363,7 @@ void Xv_Tick() {
     }
 
     // 2) Vincular nuevos mandos USB listos en slots libres.
-    for (u32 ui = 0u; ui < static_cast<u32>(HID_USB_MAX_SLOTS); ++ui) {
+    for (u32 ui = 0u; ui < static_cast<u32>(HID_USB_SOURCES); ++ui) {
         if (!HidUsb_IsSlotGamepadReady(ui)) continue;
         if (FindSlotBySource(XV_SRC_USB, static_cast<u8>(ui)) >= 0) continue;
         for (int v = 0; v < kMaxXvSlots; ++v) {
@@ -1368,6 +1420,8 @@ void Xv_Tick() {
         const u8 playerIdx = static_cast<u8>(u);
         const LONG st = InterlockedCompareExchange(&vs.srcType, 0, 0);
         const u32  sl = static_cast<u32>(InterlockedCompareExchange(&vs.srcSlot, 0, 0));
+        // La clase puede cambiar en caliente (perfil del Manager o del juego).
+        InterlockedExchange(&vs.devClass, Periph_GetClass(static_cast<u8>(st), sl));
 
         if (InterlockedExchange(&vs.rumbleDirty, 0) != 0 || vs.lastPushedUser != playerIdx) {
             vs.lastPushedUser = playerIdx;
@@ -1667,8 +1721,22 @@ bool Xv_PollOverlayInput(u16& outButtons, short& outThumbLX) {
     return gotAny;
 }
 
+int Xv_HookUses(HookUse* out, int cap) {
+    if (cap < 5 || !Xv_IsEnabled() || InterlockedCompareExchange(&g_available, 0, 0) == 0) return 0;
+    static const u32 kOrdinals[5] = { 486u, 401u, 402u, 685u, 400u };
+    const TrampolineHookRecord* const records[5] = { &g_hookRead, &g_hookGetState, &g_hookSetState, &g_hookGetCaps,
+                                                     &g_hookGetCapsStd };
+    for (int i = 0; i < 5; ++i) {
+        out[i].module = i == 0 ? "xboxkrnl.exe" : "xam.xex";
+        out[i].target = ResolveModuleExport(out[i].module, kOrdinals[i]);
+        out[i].record = records[i];
+    }
+    return 5;
+}
+
 #else // !_XBOX
 
+int Xv_HookUses(HookUse*, int) { return 0; }
 bool Xv_Initialize() { return false; }
 void Xv_Shutdown() {}
 void Xv_Tick() {}

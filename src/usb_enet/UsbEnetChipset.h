@@ -50,6 +50,11 @@ public:
     virtual VOID HandleTransportSubmission(CUsbEnet* Device, USBENET_TRANSPORT_PIPE Pipe);
     virtual VOID HandleTransportCompletion(CUsbEnet* Device, USBENET_TRANSPORT_PIPE Pipe, NTSTATUS Status);
     virtual BOOL UsesInterruptLinkStatus() const;
+    // TRUE si RunTimer repone las peticiones RX/interrupcion aparcadas tras
+    // errores seguidos (UsbEnetErrorResubmitPolicy).
+    virtual BOOL RefillsParkedRequests() const;
+    // TRUE si RunTimer ya se recupera solo de un envio que no termina.
+    virtual BOOL RecoversTransmit() const;
     virtual BOOL ProcessInterruptLinkStatus(CUsbEnet* Device, const BYTE* Data, DWORD Length);
     virtual VOID RunTimer(CUsbEnet* Device) = 0;
     virtual NTSTATUS BeginReadPhy(CUsbEnet* Device, USHORT Register) = 0;

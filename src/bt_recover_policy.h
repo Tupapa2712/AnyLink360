@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politica pura del contador de ciclos de recuperacion BT (compartida con
@@ -129,4 +130,18 @@ struct BtColdReenumPolicy {
                                                  bool isDirectHciOrAllowlist) {
         return inUnrecognizedTable && cachedDescValid && isDirectHciOrAllowlist;
     }
+};
+
+// Puerto aparcado en UnrecognizedPort cuyo EP0 no contesta (#73): no se sabe que hay, porque la
+// cache de USBD puede ser de otro dispositivo. Se reoferta una sola vez por puerto y arranque.
+struct BtColdUnknownPorts {
+    uint32_t tried[4];   // por controlador: bit = nivel * 8 + puerto
+
+    static uint32_t Bit(int depth, uint32_t port) { return 1u << (static_cast<uint32_t>(depth) * 8u + port); }
+
+    bool ShouldReoffer(uint32_t ctrl, int depth, uint32_t port, bool inUnrecognizedTable, bool ep0Ok) const {
+        return inUnrecognizedTable && !ep0Ok && ctrl < 4u && depth >= 0 && depth < 4 && port < 8u &&
+               (tried[ctrl] & Bit(depth, port)) == 0u;
+    }
+    void MarkTried(uint32_t ctrl, int depth, uint32_t port) { tried[ctrl] |= Bit(depth, port); }
 };

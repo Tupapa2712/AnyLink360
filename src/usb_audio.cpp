@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "usb_audio.h"
 #include "anylink_time.h"
 #include "usb_bt_driver.h"
@@ -6,6 +7,8 @@
 #include "logger.h"
 #include "lang.h"
 #include "xbox_hooks.h"
+#include "once_buffer.h"
+#include "health.h"
 
 #include <string.h>
 #include <math.h>
@@ -273,17 +276,14 @@ struct UsbAudioState {
     u16           micFrameLens[kIsochSlots][kMicIsochFrames];
     UsbIsochTrb   micTrb[kIsochSlots];
     volatile LONG micBusy[kIsochSlots];
-    short         micRing[kMicRingShorts];
     volatile LONG micHead;
     volatile LONG micTail;
     volatile LONG micPeak;
     DWORD         micPeakTick;
 
-    __declspec(align(32)) u8 cfgBuf[4096];
     u16 cfgLen;
 
-    // Ring SPSC (productor MEC -> consumidor isoch).
-    u8 ring[kRingBytes];
+    // Anillo g_ringMem, SPSC (productor MEC -> consumidor isoch).
     volatile LONG head;
     volatile LONG tail;
 
@@ -305,6 +305,14 @@ static UsbAudioState g_ua;
 static volatile LONG g_uaParkedDevice = 0;
 __declspec(align(128)) static u8 g_isoDma[kIsochSlots][kMaxBytesPerMs * kIsochFrames];
 __declspec(align(128)) static u8 g_micDma[kIsochSlots][kMicMaxPacket * kMicIsochFrames];
+// Los pide el hilo principal al iniciar un dispositivo, antes de poner ready / micReady.
+static OnceBuffer g_ringMem = NULL;     // u8[kRingBytes]
+static OnceBuffer g_micRingMem = NULL;  // short[kMicRingShorts]
+// Descriptor de configuracion: se lee y se interpreta antes de abrir ningun endpoint
+// isochronous, asi que el bufer de salida esta libre.
+static const u32 kCfgBytes = 4096u;
+static u8* const g_cfgBuf = &g_isoDma[0][0];
+typedef char assert_cfg_fits_in_iso_dma[(sizeof(g_isoDma) >= 4096u) ? 1 : -1];
 static volatile LONG g_usbAudioEnabled = 1; // Activo por defecto; main/config lo ajustan
 static volatile LONG g_dsAudioEnabled = 0;  // Audio UAC1 en DualSense/Edge (opt-in via ds4_audio_enabled; #44)
 
@@ -367,7 +375,10 @@ static bool CtrlTransfer(u8 bmReq, u8 req, u16 wValue, u16 wIndex, u16 wLen, voi
     InterlockedExchange(&g_ua.ctrlStatus, 0);
     InterlockedExchange(&g_ua.ctrlPending, 1);
     __lwsync();
-    UsbdDpc_QueueAsync(g_ua.device, &g_ua.ctrlTrb);
+    if (!UsbdDpc_QueueAsync(g_ua.device, &g_ua.ctrlTrb)) {
+        InterlockedExchange(&g_ua.ctrlPending, 0);
+        return false;
+    }
 
     DWORD elapsed = 0;
     while (InterlockedCompareExchange(&g_ua.ctrlPending, 0, 0) != 0 && elapsed < timeoutMs) {
@@ -412,6 +423,8 @@ static void PumpIsochSlot(int slot) {
     if (InterlockedCompareExchange(&g_ua.ready, 0, 0) == 0 ||
         InterlockedCompareExchange(&g_ua.removing, 0, 0) != 0 ||
         g_ua.isochHandle == 0 || g_ua.device == NULL || !g_ua.pQueueIsoch) return;
+    const u8* const ring = static_cast<const u8*>(OnceBuffer_Get(g_ringMem));
+    if (!ring) return;
     if (InterlockedCompareExchange(&g_ua.isochBusy[slot], 1, 0) != 0) return;
 
     const u32 bytesPerMs = static_cast<u32>(g_ua.channels) * (g_ua.bitDepth / 8u) * 48u;
@@ -445,7 +458,7 @@ static void PumpIsochSlot(int slot) {
         while (remaining > 0) {
             u32 chunk = kRingBytes - pos;
             if (chunk > remaining) chunk = remaining;
-            memcpy(dst + out, &g_ua.ring[pos], chunk);
+            memcpy(dst + out, &ring[pos], chunk);
             pos = (pos + chunk) & (kRingBytes - 1u);
             out += chunk;
             remaining -= chunk;
@@ -541,7 +554,8 @@ static void OnMicIsochCompleteImpl(UsbIsochTrb* trb, LONG status,
         if (InterlockedCompareExchange(&g_ua.removing, 0, 0) != 0) {
             return;
         }
-        if (status == 0 && InterlockedCompareExchange(&g_ua.micReady, 0, 0) != 0) {
+        short* const micRing = static_cast<short*>(OnceBuffer_Get(g_micRingMem));
+        if (micRing && status == 0 && InterlockedCompareExchange(&g_ua.micReady, 0, 0) != 0) {
             const u32 bps = static_cast<u32>(g_ua.micBitDepth / 8u);
             const u32 ch  = static_cast<u32>(g_ua.micChannels ? g_ua.micChannels : 1u);
             if ((bps == 2u || bps == 3u || bps == 4u) && ch >= 1u) {
@@ -570,7 +584,7 @@ static void OnMicIsochCompleteImpl(UsbIsochTrb* trb, LONG status,
                         const u32 w = static_cast<u32>(InterlockedCompareExchange(&g_ua.micHead, 0, 0));
                         const u32 r = static_cast<u32>(g_ua.micTail);
                         if ((w - r) < kMicRingShorts) {
-                            g_ua.micRing[w & (kMicRingShorts - 1u)] = static_cast<short>(v);
+                            micRing[w & (kMicRingShorts - 1u)] = static_cast<short>(v);
                             __lwsync();
                             InterlockedExchange(&g_ua.micHead, static_cast<LONG>(w + 1u));
                         }
@@ -630,13 +644,15 @@ static void PumpMicSlot(int slot) {
 
 static size_t ReadMicSamples(short* dst, u32 maxSamples) {
     if (!dst || maxSamples == 0u) return 0;
+    const short* const micRing = static_cast<const short*>(OnceBuffer_Get(g_micRingMem));
+    if (!micRing) return 0;
     const u32 w = static_cast<u32>(InterlockedCompareExchange(&g_ua.micHead, 0, 0));
     __lwsync();
     const u32 r = static_cast<u32>(g_ua.micTail);
     u32 n = w - r;
     if (n > maxSamples) n = maxSamples;
     for (u32 i = 0; i < n; ++i) {
-        dst[i] = g_ua.micRing[(r + i) & (kMicRingShorts - 1u)];
+        dst[i] = micRing[(r + i) & (kMicRingShorts - 1u)];
     }
     if (n) {
         __lwsync();
@@ -763,7 +779,7 @@ static void ParseConfigurationDescriptor() {
     g_ua.featUnitId = 0u;
     g_ua.featUnitCount = 0u;
     memset(g_ua.featUnitIds, 0, sizeof(g_ua.featUnitIds));
-    const u8* cfg = g_ua.cfgBuf;
+    const u8* cfg = g_cfgBuf;
     const u16 total = g_ua.cfgLen;
     if (total < 9) return;
 
@@ -1007,7 +1023,7 @@ static void ParseMicDescriptor() {
     g_ua.micMaxPacket = 0;
     g_ua.micSampleRate = 0;
 
-    const u8* cfg = g_ua.cfgBuf;
+    const u8* cfg = g_cfgBuf;
     const u16 total = g_ua.cfgLen;
     if (total < 9u) return;
 
@@ -1157,6 +1173,11 @@ static bool StartMicCapture() {
         LogInfo("[USB-AUDIO] AmpJack isoch activo; captura de microfono USB omitida.");
         return false;
     }
+    if (!OnceBuffer_Ensure(g_micRingMem, kMicRingShorts * sizeof(short))) {
+        LogError("[USB-AUDIO] Sin memoria para el microfono USB (%u KB); solo salida.",
+                 static_cast<unsigned>(kMicRingShorts * sizeof(short) / 1024u));
+        return false;
+    }
     if (g_ua.micIfNum == g_ua.ifNum && g_ua.micAlt != g_ua.altSetting) {
         LogInfo("[USB-AUDIO] Microfono en el mismo interface pero distinto alt; "
                 "se mantiene solo la salida.");
@@ -1184,8 +1205,8 @@ static bool StartMicCapture() {
     }
 
     u32 handle = 0;
-    if (!NT_SUCCESS(g_ua.pOpenEndpoint(g_ua.device, kUsbEpTypeIsoch, g_ua.micEpAddr,
-                                       g_ua.micMaxPacket, 1, &handle)) || handle == 0) {
+    if (!NT_SUCCESS(UsbdDpc_OpenEndpoint(g_ua.device, kUsbEpTypeIsoch, g_ua.micEpAddr,
+                                         g_ua.micMaxPacket, 1, &handle)) || handle == 0) {
         LogError("[USB-AUDIO] OpenEndpoint microfono isoch IN 0x%02X fallo.",
                  static_cast<unsigned>(g_ua.micEpAddr));
         return false;
@@ -1197,6 +1218,7 @@ static bool StartMicCapture() {
     g_ua.micPeakTick = AnyLink_NowMs();
     InterlockedExchange(&g_ua.micBusy[0], 0);
     InterlockedExchange(&g_ua.micBusy[1], 0);
+    __lwsync();
     InterlockedExchange(&g_ua.micReady, 1);
     PumpMicSlot(0);
     PumpMicSlot(1);
@@ -1212,18 +1234,18 @@ static bool RunInitSequence() {
     LogInfo("[USB-AUDIO] Init UAC1: EP0=0x%08X; leyendo configuracion...", static_cast<unsigned>(g_ua.ep0));
 
     // 1) GET_DESCRIPTOR(Configuration, 9)
-    memset(g_ua.cfgBuf, 0, sizeof(g_ua.cfgBuf));
-    if (!CtrlTransfer(0x80u, 0x06u, 0x0200u, 0, 9, g_ua.cfgBuf, 800)) {
+    memset(g_cfgBuf, 0, kCfgBytes);
+    if (!CtrlTransfer(0x80u, 0x06u, 0x0200u, 0, 9, g_cfgBuf, 800)) {
         _snprintf(g_ua.lastError, sizeof(g_ua.lastError) - 1, "GET config header fallo");
         return false;
     }
-    const u16 total = ReadLe16(&g_ua.cfgBuf[2]);
-    if (total < 9 || total > sizeof(g_ua.cfgBuf)) {
+    const u16 total = ReadLe16(&g_cfgBuf[2]);
+    if (total < 9 || total > kCfgBytes) {
         _snprintf(g_ua.lastError, sizeof(g_ua.lastError) - 1, "wTotalLength invalido (%u)", static_cast<unsigned>(total));
         return false;
     }
     // 2) GET_DESCRIPTOR(Configuration, total)
-    if (!CtrlTransfer(0x80u, 0x06u, 0x0200u, 0, total, g_ua.cfgBuf, 1200)) {
+    if (!CtrlTransfer(0x80u, 0x06u, 0x0200u, 0, total, g_cfgBuf, 1200)) {
         _snprintf(g_ua.lastError, sizeof(g_ua.lastError) - 1, "GET config full fallo");
         return false;
     }
@@ -1312,8 +1334,8 @@ static bool RunInitSequence() {
         const int interval = 1;
         const u16 outPkt = (g_ua.maxPacket > kMaxBytesPerMs)
             ? static_cast<u16>(kMaxBytesPerMs) : g_ua.maxPacket;
-        if (!NT_SUCCESS(g_ua.pOpenEndpoint(g_ua.device, kUsbEpTypeIsoch, g_ua.epAddr,
-                                           outPkt, interval, &handle)) || handle == 0) {
+        if (!NT_SUCCESS(UsbdDpc_OpenEndpoint(g_ua.device, kUsbEpTypeIsoch, g_ua.epAddr,
+                                             outPkt, interval, &handle)) || handle == 0) {
             _snprintf(g_ua.lastError, sizeof(g_ua.lastError) - 1, "OpenEndpoint isoch fallo");
             LogError("[USB-AUDIO] UsbdOpenEndpoint(isoch 0x%02X) fallo.", g_ua.epAddr);
             return false;
@@ -1580,6 +1602,27 @@ static void UsbAudioRemoveDevice(void* device) {
 
 } // namespace
 
+// Anillo de salida, antes de tocar el dispositivo. Sin sitio, el dispositivo se queda
+// acoplado y quieto, y se vuelve a mirar cada pocos segundos.
+static MemWait g_memWait;
+static bool AudioMemoryReady() {
+    if (OnceBuffer_Get(g_ringMem)) return true;
+    const u32 need = kRingBytes + kMicRingShorts * sizeof(short);
+    if (!Health_MayOpen("Audio USB", LT_MEM_LOW_AUDIO, g_memWait, need, false)) return false;
+    if (OnceBuffer_Ensure(g_ringMem, kRingBytes)) {
+        MemWait_Clear(g_memWait);
+        return true;
+    }
+    Health_NoMemory("Audio USB", LT_MEM_LOW_AUDIO, g_memWait, kRingBytes);
+    return false;
+}
+
+int UsbAudio_TakeMemory(void** out) {
+    out[0] = OnceBuffer_Take(g_ringMem);
+    out[1] = OnceBuffer_Take(g_micRingMem);
+    return 2;
+}
+
 bool UsbAudio_Initialize() {
     if (InterlockedCompareExchange(&g_ua.initialized, 1, 0) != 0) {
         return true;
@@ -1661,19 +1704,41 @@ void UsbAudio_Shutdown() {
     }
 }
 
+// Reintentos del arranque: recien encendida la consola un DAC puede no contestar, y tras
+// soltarlo no se vuelve a ofrecer (#38).
+static const int kInitTries = 4;
+static const DWORD kInitRetryMs = 1500u;
+static int   g_initTries = 0;
+static DWORD g_initAtMs = 0u;
+
 void UsbAudio_TickPassive() {
     __try {
         // Logs diferidos: los callbacks USB no pueden hacer I/O/CRT (DISPATCH_LEVEL).
         if (InterlockedExchange(&g_ua.pendingLogAttach, 0) != 0) {
+            MemWait_Clear(g_memWait);       // conexion nueva: se vuelve a avisar
+            g_initTries = 0;
             LogInfo("[USB-AUDIO] Dispositivo de audio USB acoplado; inicializando UAC1...");
         }
         if (InterlockedExchange(&g_ua.pendingLogDetach, 0) != 0) {
             LogInfo("[USB-AUDIO] Desconectando dispositivo de audio USB...");
         }
 
-        if (InterlockedCompareExchange(&g_ua.needInit, 0, 0) != 0) {
+        if (InterlockedCompareExchange(&g_ua.removing, 0, 0) != 0) {
+            InterlockedExchange(&g_ua.needInit, 0);     // se fue antes de iniciarse
+        }
+        if (InterlockedCompareExchange(&g_ua.needInit, 0, 0) != 0 && AudioMemoryReady() &&
+            (g_initTries == 0 || AnyLink_NowMs() - g_initAtMs >= kInitRetryMs)) {
             if (InterlockedExchange(&g_ua.needInit, 0) != 0) {
-                if (!RunInitSequence()) {
+                g_ua.lastError[0] = '\0';
+                if (RunInitSequence()) {
+                    g_initTries = 0;
+                } else if (g_ua.lastError[0] != '\0' && ++g_initTries < kInitTries &&
+                           g_ua.isochHandle == 0u && g_ua.micHandle == 0u &&
+                           InterlockedCompareExchange(&g_ua.removing, 0, 0) == 0) {
+                    g_initAtMs = AnyLink_NowMs();
+                    LogInfo("[USB-AUDIO] %s; reintento %d.", g_ua.lastError, g_initTries);
+                    InterlockedExchange(&g_ua.needInit, 1);
+                } else {
                     if (g_ua.lastError[0] == '\0') {
                         _snprintf(g_ua.lastError, sizeof(g_ua.lastError) - 1, "Inicializacion UAC fallida");
                     }
@@ -1701,6 +1766,8 @@ bool UsbAudio_PushStereo16(const short* pcm, u32 frames) {
     if (!pcm || frames == 0) return false;
     if (InterlockedCompareExchange(&g_ua.ready, 0, 0) == 0) return false;
     if (!UsbAudio_IsUsbRouteEnabled()) return false;
+    u8* const ring = static_cast<u8*>(OnceBuffer_Get(g_ringMem));
+    if (!ring) return false;
 
     const u32 ch = g_ua.channels;
     if (ch == 0u || ch > 8u) return false;
@@ -1738,14 +1805,14 @@ bool UsbAudio_PushStereo16(const short* pcm, u32 frames) {
         if (r > 32767) r = 32767;
         if (r < -32768) r = -32768;
         if (ch == 1u) {
-            RingWriteSample(g_ua.ring, pos, (l + r) / 2, bytesPerSample);
+            RingWriteSample(ring, pos, (l + r) / 2, bytesPerSample);
         } else {
-            RingWriteSample(g_ua.ring, pos, l, bytesPerSample);
-            RingWriteSample(g_ua.ring, pos, r, bytesPerSample);
+            RingWriteSample(ring, pos, l, bytesPerSample);
+            RingWriteSample(ring, pos, r, bytesPerSample);
             // Si el dispositivo expone mas de 2 canales, completar el frame
             // con silencio para no desalinear las muestras.
             for (u32 c = 2u; c < ch; ++c) {
-                RingWriteSample(g_ua.ring, pos, 0, bytesPerSample);
+                RingWriteSample(ring, pos, 0, bytesPerSample);
             }
         }
     }
@@ -1795,6 +1862,8 @@ bool UsbAudio_PushSurround16(const short* pcm6, u32 frames) {
     if (!pcm6 || frames == 0) return false;
     if (InterlockedCompareExchange(&g_ua.ready, 0, 0) == 0) return false;
     if (!UsbAudio_IsUsbRouteEnabled()) return false;
+    u8* const ring = static_cast<u8*>(OnceBuffer_Get(g_ringMem));
+    if (!ring) return false;
 
     const u32 ch = g_ua.channels;
     if (ch == 0u || ch > 8u) return false;
@@ -1825,7 +1894,7 @@ bool UsbAudio_PushSurround16(const short* pcm6, u32 frames) {
         switch (ch) {
             case 1: {
                 int m = (v[0] + v[1] + v[2] + v[4] + v[5]) / 5;
-                RingWriteSample(g_ua.ring, pos, m, bytesPerSample);
+                RingWriteSample(ring, pos, m, bytesPerSample);
                 break;
             }
             case 2: {
@@ -1833,56 +1902,56 @@ bool UsbAudio_PushSurround16(const short* pcm6, u32 frames) {
                 int r = v[1] + ((v[2] * 46341) >> 16) + ((v[3] * 22938) >> 16) + (v[5] >> 1);
                 if (l > 32767) l = 32767; if (l < -32768) l = -32768;
                 if (r > 32767) r = 32767; if (r < -32768) r = -32768;
-                RingWriteSample(g_ua.ring, pos, l, bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, r, bytesPerSample);
+                RingWriteSample(ring, pos, l, bytesPerSample);
+                RingWriteSample(ring, pos, r, bytesPerSample);
                 break;
             }
             case 3: // 2.1: FL,FR,LFE
-                RingWriteSample(g_ua.ring, pos, v[0], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[1], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[3], bytesPerSample);
+                RingWriteSample(ring, pos, v[0], bytesPerSample);
+                RingWriteSample(ring, pos, v[1], bytesPerSample);
+                RingWriteSample(ring, pos, v[3], bytesPerSample);
                 break;
             case 4: // 3.1: FL,FR,FC,LFE
-                RingWriteSample(g_ua.ring, pos, v[0], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[1], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[2], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[3], bytesPerSample);
+                RingWriteSample(ring, pos, v[0], bytesPerSample);
+                RingWriteSample(ring, pos, v[1], bytesPerSample);
+                RingWriteSample(ring, pos, v[2], bytesPerSample);
+                RingWriteSample(ring, pos, v[3], bytesPerSample);
                 break;
             case 5: // 4.1: FL,FR,BL,BR,LFE
-                RingWriteSample(g_ua.ring, pos, v[0], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[1], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[4], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[5], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[3], bytesPerSample);
+                RingWriteSample(ring, pos, v[0], bytesPerSample);
+                RingWriteSample(ring, pos, v[1], bytesPerSample);
+                RingWriteSample(ring, pos, v[4], bytesPerSample);
+                RingWriteSample(ring, pos, v[5], bytesPerSample);
+                RingWriteSample(ring, pos, v[3], bytesPerSample);
                 break;
             case 6: // 5.1: FL,FR,FC,LFE,BL,BR
-                RingWriteSample(g_ua.ring, pos, v[0], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[1], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[2], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[3], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[4], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[5], bytesPerSample);
+                RingWriteSample(ring, pos, v[0], bytesPerSample);
+                RingWriteSample(ring, pos, v[1], bytesPerSample);
+                RingWriteSample(ring, pos, v[2], bytesPerSample);
+                RingWriteSample(ring, pos, v[3], bytesPerSample);
+                RingWriteSample(ring, pos, v[4], bytesPerSample);
+                RingWriteSample(ring, pos, v[5], bytesPerSample);
                 break;
             case 7: { // 6.1: FL,FR,FC,LFE,BL,BR,BC
                 int bc = (v[4] + v[5]) / 2;
-                RingWriteSample(g_ua.ring, pos, v[0], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[1], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[2], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[3], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[4], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[5], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, bc, bytesPerSample);
+                RingWriteSample(ring, pos, v[0], bytesPerSample);
+                RingWriteSample(ring, pos, v[1], bytesPerSample);
+                RingWriteSample(ring, pos, v[2], bytesPerSample);
+                RingWriteSample(ring, pos, v[3], bytesPerSample);
+                RingWriteSample(ring, pos, v[4], bytesPerSample);
+                RingWriteSample(ring, pos, v[5], bytesPerSample);
+                RingWriteSample(ring, pos, bc, bytesPerSample);
                 break;
             }
             case 8: // 7.1: FL,FR,FC,LFE,BL,BR,SL,SR (BL/BR tambien como side)
-                RingWriteSample(g_ua.ring, pos, v[0], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[1], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[2], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[3], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[4], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[5], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[4], bytesPerSample);
-                RingWriteSample(g_ua.ring, pos, v[5], bytesPerSample);
+                RingWriteSample(ring, pos, v[0], bytesPerSample);
+                RingWriteSample(ring, pos, v[1], bytesPerSample);
+                RingWriteSample(ring, pos, v[2], bytesPerSample);
+                RingWriteSample(ring, pos, v[3], bytesPerSample);
+                RingWriteSample(ring, pos, v[4], bytesPerSample);
+                RingWriteSample(ring, pos, v[5], bytesPerSample);
+                RingWriteSample(ring, pos, v[4], bytesPerSample);
+                RingWriteSample(ring, pos, v[5], bytesPerSample);
                 break;
             default:
                 break;
@@ -2082,6 +2151,7 @@ extern "C" int UsbAudio_IsIsochActive(void) {
 
 bool UsbAudio_Initialize() { return false; }
 void UsbAudio_Shutdown() {}
+int UsbAudio_TakeMemory(void**) { return 0; }
 void UsbAudio_TickPassive() {}
 bool UsbAudio_PushStereo16(const short*, u32) { return false; }
 bool UsbAudio_PushSurround16(const short*, u32) { return false; }

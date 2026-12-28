@@ -1,4 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "manager_https.h"
+#include "ui_msg.h"
 
 #include "XboxTLS.h"
 #include "update_trust_anchors.h"
@@ -11,7 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <stdarg.h>
 
 void ManagerLog(const char* fmt, ...);
 
@@ -72,14 +73,8 @@ static bool SpeedWindowExpired(const SpeedWindow* w) {
     return QpcTicksToMs(now - w->startTicks) >= w->maxMs;
 }
 
-static void SetErr(char* err, size_t errCap, const char* fmt, ...) {
-    if (!err || errCap == 0u) return;
-    va_list ap;
-    va_start(ap, fmt);
-    _vsnprintf(err, errCap - 1u, fmt, ap);
-    va_end(ap);
-    err[errCap - 1u] = '\0';
-}
+// Los mensajes van por id (ui_msg.h): se traducen al dibujarlos.
+#define SetErr UiMsgSet
 
 static void TrimLeftInPlace(const char*& p) {
     while (*p == ' ' || *p == '\t') ++p;
@@ -142,7 +137,7 @@ struct ParsedUrl {
 static bool ParseHttpsUrl(const char* url, ParsedUrl* out, char* err, size_t errCap) {
     if (!url || !out) return false;
     if (_strnicmp(url, "https://", 8) != 0) {
-        SetErr(err, errCap, "URL sin HTTPS");
+        SetErr(err, errCap, MT_M_URL_NOT_HTTPS);
         return false;
     }
     const char* p = url + 8;
@@ -155,7 +150,7 @@ static bool ParseHttpsUrl(const char* url, ParsedUrl* out, char* err, size_t err
     const char* hostRealEnd = colon ? colon : hostEnd;
     const size_t hostLen = static_cast<size_t>(hostRealEnd - p);
     if (hostLen == 0u || hostLen >= sizeof(out->host)) {
-        SetErr(err, errCap, "Host invalido");
+        SetErr(err, errCap, MT_M_HOST_BAD);
         return false;
     }
     memcpy(out->host, p, hostLen);
@@ -164,7 +159,7 @@ static bool ParseHttpsUrl(const char* url, ParsedUrl* out, char* err, size_t err
     if (colon) {
         const char* portStr = colon + 1;
         if (portStr >= hostEnd || portStr[0] < '0' || portStr[0] > '9') {
-            SetErr(err, errCap, "Puerto invalido");
+            SetErr(err, errCap, MT_M_PORT_BAD);
             return false;
         }
         unsigned long pv = 0;
@@ -174,7 +169,7 @@ static bool ParseHttpsUrl(const char* url, ParsedUrl* out, char* err, size_t err
             ++portStr;
         }
         if (portStr != hostEnd || pv == 0u || pv > 65535u) {
-            SetErr(err, errCap, "Puerto invalido");
+            SetErr(err, errCap, MT_M_PORT_BAD);
             return false;
         }
         port = pv;
@@ -182,7 +177,7 @@ static bool ParseHttpsUrl(const char* url, ParsedUrl* out, char* err, size_t err
     out->port = static_cast<unsigned short>(port);
     if (slash) {
         if (strlen(slash) >= sizeof(out->path)) {
-            SetErr(err, errCap, "Ruta HTTP demasiado larga");
+            SetErr(err, errCap, MT_M_URL_LONG);
             return false;
         }
         memcpy(out->path, slash, strlen(slash) + 1u);
@@ -193,22 +188,24 @@ static bool ParseHttpsUrl(const char* url, ParsedUrl* out, char* err, size_t err
     return true;
 }
 
-static bool ResolveHost(const char* host, char* ip, size_t ipCap, char* err, size_t errCap,
+static bool ResolveHostOnce(const char* host, char* ip, size_t ipCap, char* err, size_t errCap,
                         AnyLinkHttpsCancelFn cancel, void* cancelUser) {
     if (cancel && cancel(cancelUser)) {
-        SetErr(err, errCap, "Cancelado");
+        SetErr(err, errCap, MT_M_CANCELLED);
         return false;
     }
     XNDNS* dns = NULL;
     if (XNetDnsLookup(host, NULL, &dns) != 0 || !dns) {
-        SetErr(err, errCap, "DNS fallo para %s", host);
+        SetErr(err, errCap, MT_M_DNS_FAIL, host);
         return false;
     }
     for (int i = 0; i < 100 && dns->iStatus == WSAEINPROGRESS; ++i) {
         if (cancel && cancel(cancelUser)) break;
         Sleep(50);
     }
-    bool ok = (dns->iStatus == 0 && dns->cina > 0);
+    const int status = dns->iStatus;
+    bool ok = (status == 0 && dns->cina > 0);
+    if (!ok) ManagerLog("[NET] DNS %s: estado=%d", host, status);
     if (ok) {
         ip[0] = '\0';
         XNetInAddrToString(dns->aina[0], ip, static_cast<int>(ipCap));
@@ -216,14 +213,25 @@ static bool ResolveHost(const char* host, char* ip, size_t ipCap, char* err, siz
     }
     XNetDnsRelease(dns);
     if (cancel && cancel(cancelUser)) {
-        SetErr(err, errCap, "Cancelado");
+        SetErr(err, errCap, MT_M_CANCELLED);
         return false;
     }
     if (!ok) {
-        SetErr(err, errCap, "DNS sin respuesta para %s", host);
+        SetErr(err, errCap, MT_M_DNS_NO_REPLY, host);
         return false;
     }
     return true;
+}
+
+// La primera consulta se pierde a menudo con la red recien levantada.
+static bool ResolveHost(const char* host, char* ip, size_t ipCap, char* err, size_t errCap,
+                        AnyLinkHttpsCancelFn cancel, void* cancelUser) {
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt != 0) Sleep(400);
+        if (ResolveHostOnce(host, ip, ipCap, err, errCap, cancel, cancelUser)) return true;
+        if (cancel && cancel(cancelUser)) return false;
+    }
+    return false;
 }
 
 static bool AddTrustAnchors(XboxTLSContext* ctx, char* err, size_t errCap) {
@@ -231,42 +239,42 @@ static bool AddTrustAnchors(XboxTLSContext* ctx, char* err, size_t errCap) {
             SectigoE46_DN, sizeof(SectigoE46_DN),
             SectigoE46_Q, sizeof(SectigoE46_Q),
             XboxTLS_Curve_secp384r1)) {
-        SetErr(err, errCap, "No se pudo cargar ancla Sectigo E46");
+        SetErr(err, errCap, MT_M_CERT_FAIL, "Sectigo E46");
         return false;
     }
     if (!XboxTLS_AddTrustAnchor_RSA(ctx,
             IsrgRootYR_DN, sizeof(IsrgRootYR_DN),
             IsrgRootYR_N, sizeof(IsrgRootYR_N),
             IsrgRootYR_E, sizeof(IsrgRootYR_E))) {
-        SetErr(err, errCap, "No se pudo cargar ancla ISRG Root YR");
+        SetErr(err, errCap, MT_M_CERT_FAIL, "ISRG Root YR");
         return false;
     }
     if (!XboxTLS_AddTrustAnchor_RSA(ctx,
             IsrgRootX1_DN, sizeof(IsrgRootX1_DN),
             IsrgRootX1_N, sizeof(IsrgRootX1_N),
             IsrgRootX1_E, sizeof(IsrgRootX1_E))) {
-        SetErr(err, errCap, "No se pudo cargar ancla ISRG Root X1");
+        SetErr(err, errCap, MT_M_CERT_FAIL, "ISRG Root X1");
         return false;
     }
     if (!XboxTLS_AddTrustAnchor_EC(ctx,
             GtsRootR4_DN, sizeof(GtsRootR4_DN),
             GtsRootR4_Q, sizeof(GtsRootR4_Q),
             XboxTLS_Curve_secp384r1)) {
-        SetErr(err, errCap, "No se pudo cargar ancla GTS Root R4");
+        SetErr(err, errCap, MT_M_CERT_FAIL, "GTS Root R4");
         return false;
     }
     if (!XboxTLS_AddTrustAnchor_RSA(ctx,
             DigiCertGlobalRootG2_DN, sizeof(DigiCertGlobalRootG2_DN),
             DigiCertGlobalRootG2_N, sizeof(DigiCertGlobalRootG2_N),
             DigiCertGlobalRootG2_E, sizeof(DigiCertGlobalRootG2_E))) {
-        SetErr(err, errCap, "No se pudo cargar ancla DigiCert G2");
+        SetErr(err, errCap, MT_M_CERT_FAIL, "DigiCert G2");
         return false;
     }
     if (!XboxTLS_AddTrustAnchor_EC(ctx,
             UserTrustEcc_DN, sizeof(UserTrustEcc_DN),
             UserTrustEcc_Q, sizeof(UserTrustEcc_Q),
             XboxTLS_Curve_secp384r1)) {
-        SetErr(err, errCap, "No se pudo cargar ancla USERTrust ECC");
+        SetErr(err, errCap, MT_M_CERT_FAIL, "USERTrust ECC");
         return false;
     }
     return true;
@@ -297,16 +305,16 @@ struct BodySink {
 static bool SinkWrite(BodySink& s, const unsigned char* data, size_t len) {
     if (len == 0u) return true;
     if (s.cancel && s.cancel(s.cancelUser)) {
-        SetErr(s.err, s.errCap, "Cancelado");
+        SetErr(s.err, s.errCap, MT_M_CANCELLED);
         return false;
     }
     if (s.total > s.maxBytes || static_cast<unsigned long long>(len) > s.maxBytes - s.total) {
-        SetErr(s.err, s.errCap, "Descarga demasiado grande");
+        SetErr(s.err, s.errCap, MT_M_DL_TOO_BIG);
         return false;
     }
     if (s.mem) {
         if (s.memLen + len >= s.memCap) {
-            SetErr(s.err, s.errCap, "Manifiesto demasiado grande");
+            SetErr(s.err, s.errCap, MT_M_LIST_TOO_BIG);
             return false;
         }
         memcpy(s.mem + s.memLen, data, len);
@@ -314,7 +322,7 @@ static bool SinkWrite(BodySink& s, const unsigned char* data, size_t len) {
     }
     if (s.file) {
         if (fwrite(data, 1u, len, s.file) != len) {
-            SetErr(s.err, s.errCap, "No se pudo escribir el archivo");
+            SetErr(s.err, s.errCap, MT_M_WRITE_FAIL);
             return false;
         }
     }
@@ -373,7 +381,7 @@ static int FetchOnce(const char* url,
     memset(&ctx, 0, sizeof(ctx));
     SetSpeedPhase(speedWindow, "tls-contexto");
     if (!XboxTLS_CreateContext(&ctx, u.host)) {
-        SetErr(errorText, errorCap, "No se pudo crear contexto TLS");
+        SetErr(errorText, errorCap, MT_M_TLS_INIT);
         return 0;
     }
     ctx.hashAlgo = XboxTLS_Hash_SHA256;
@@ -390,10 +398,10 @@ static int FetchOnce(const char* url,
     if (!connected) {
         const char* stage = speedWindow ? "TCP" : "TLS";
         if (g_tlsLastError[0]) {
-            SetErr(errorText, errorCap, "%s no pudo conectar a %s: %s",
+            SetErr(errorText, errorCap, MT_M_CONNECT_FAIL_WHY,
                    stage, u.host, g_tlsLastError);
         } else {
-            SetErr(errorText, errorCap, "%s no pudo conectar a %s", stage, u.host);
+            SetErr(errorText, errorCap, MT_M_CONNECT_FAIL, stage, u.host);
         }
         XboxTLS_Free(&ctx);
         return 0;
@@ -401,7 +409,7 @@ static int FetchOnce(const char* url,
     if (speedWindow) {
         SetSpeedPhase(speedWindow, "tls-handshake");
         if (!XboxTLS_Handshake(&ctx)) {
-            SetErr(errorText, errorCap, "Handshake TLS con %s: %s", u.host, g_tlsLastError);
+            SetErr(errorText, errorCap, MT_M_TLS_HANDSHAKE, u.host, g_tlsLastError);
             XboxTLS_Free(&ctx);
             return 0;
         }
@@ -417,12 +425,12 @@ static int FetchOnce(const char* url,
         "Connection: close\r\n\r\n",
         u.path, u.host, ANYLINK_RELEASE_VERSION_STR);
     if (reqLen <= 0 || static_cast<size_t>(reqLen) >= sizeof(request)) {
-        SetErr(errorText, errorCap, "Peticion HTTP demasiado larga");
+        SetErr(errorText, errorCap, MT_M_REQ_LONG);
         XboxTLS_Free(&ctx);
         return 0;
     }
     if (XboxTLS_Write(&ctx, request, reqLen) != reqLen) {
-        SetErr(errorText, errorCap, "TLS no pudo enviar la peticion%s%s",
+        SetErr(errorText, errorCap, MT_M_TLS_SEND,
                g_tlsLastError[0] ? ": " : "", g_tlsLastError);
         XboxTLS_Free(&ctx);
         return 0;
@@ -436,7 +444,7 @@ static int FetchOnce(const char* url,
         const int r = XboxTLS_Read(&ctx, header + headerLen,
                                    static_cast<int>(sizeof(header) - 1u - headerLen));
         if (r < 0) {
-            SetErr(errorText, errorCap, "TLS no pudo leer la respuesta%s%s",
+            SetErr(errorText, errorCap, MT_M_TLS_READ,
                    g_tlsLastError[0] ? ": " : "", g_tlsLastError);
             XboxTLS_Free(&ctx);
             return 0;
@@ -448,7 +456,7 @@ static int FetchOnce(const char* url,
         if (headerEnd) break;
     }
     if (!headerEnd) {
-        SetErr(errorText, errorCap, "Respuesta HTTP sin cabeceras completas");
+        SetErr(errorText, errorCap, MT_M_HTTP_INCOMPLETE);
         XboxTLS_Free(&ctx);
         return 0;
     }
@@ -460,7 +468,7 @@ static int FetchOnce(const char* url,
         if (sp) status = atoi(sp + 1);
     }
     if (status == 0) {
-        SetErr(errorText, errorCap, "Respuesta HTTP invalida");
+        SetErr(errorText, errorCap, MT_M_HTTP_BAD);
         XboxTLS_Free(&ctx);
         return 0;
     }
@@ -476,14 +484,14 @@ static int FetchOnce(const char* url,
                                               sizeof(contentLengthText));
     unsigned long long contentLength = 0ull;
     if (hasContentLength && !ParseU64(contentLengthText, contentLength)) {
-        SetErr(errorText, errorCap, "Content-Length invalido");
+        SetErr(errorText, errorCap, MT_M_HTTP_LENGTH);
         XboxTLS_Free(&ctx);
         return 0;
     }
     char transferEncoding[64];
     if (HeaderValue(header, "Transfer-Encoding", transferEncoding, sizeof(transferEncoding)) &&
         _strnicmp(transferEncoding, "chunked", 7) == 0) {
-        SetErr(errorText, errorCap, "Respuesta chunked no soportada");
+        SetErr(errorText, errorCap, MT_M_HTTP_CHUNKED);
         XboxTLS_Free(&ctx);
         return 0;
     }
@@ -491,17 +499,17 @@ static int FetchOnce(const char* url,
     if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
         SetSpeedPhase(speedWindow, "http-redireccion");
         if (location[0] == '\0') {
-            SetErr(errorText, errorCap, "Redireccion HTTP sin Location");
+            SetErr(errorText, errorCap, MT_M_REDIR_NO_LOC);
             XboxTLS_Free(&ctx);
             return 0;
         }
         if (locationCap == 0u) {
-            SetErr(errorText, errorCap, "Redireccion demasiado larga");
+            SetErr(errorText, errorCap, MT_M_REDIR_LONG);
             XboxTLS_Free(&ctx);
             return 0;
         }
         if (strlen(location) >= locationCap) {
-            SetErr(errorText, errorCap, "Redireccion demasiado larga");
+            SetErr(errorText, errorCap, MT_M_REDIR_LONG);
             XboxTLS_Free(&ctx);
             return 0;
         }
@@ -510,7 +518,10 @@ static int FetchOnce(const char* url,
         return 2;
     }
     if (status != 200) {
-        SetErr(errorText, errorCap, "HTTP %d", status);
+        if (errorText && errorCap > 0u) {
+            _snprintf(errorText, errorCap - 1u, "HTTP %d", status);
+            errorText[errorCap - 1u] = '\0';
+        }
         XboxTLS_Free(&ctx);
         return 0;
     }
@@ -568,7 +579,7 @@ static int FetchOnce(const char* url,
         unsigned char chunk[4096];
         for (;;) {
             if (cancel && cancel(cancelUser)) {
-                SetErr(errorText, errorCap, "Cancelado");
+                SetErr(errorText, errorCap, MT_M_CANCELLED);
                 XboxTLS_Free(&ctx);
                 return 0;
             }
@@ -581,7 +592,7 @@ static int FetchOnce(const char* url,
             const int r = XboxTLS_Read(&ctx, chunk, sizeof(chunk));
             if (r < 0) {
                 if (cancel && cancel(cancelUser)) {
-                    SetErr(errorText, errorCap, "Cancelado");
+                    SetErr(errorText, errorCap, MT_M_CANCELLED);
                     XboxTLS_Free(&ctx);
                     return 0;
                 }
@@ -592,7 +603,7 @@ static int FetchOnce(const char* url,
                     speedWindow->limitReached = true;
                     break;
                 }
-                SetErr(errorText, errorCap, "TLS corto la descarga%s%s",
+                SetErr(errorText, errorCap, MT_M_TLS_CUT,
                        g_tlsLastError[0] ? ": " : "", g_tlsLastError);
                 XboxTLS_Free(&ctx);
                 return 0;
@@ -636,7 +647,7 @@ static int FetchOnce(const char* url,
     }
     if (!(speedMode && speedWindow->limitReached) &&
         hasContentLength && received < contentLength) {
-        SetErr(errorText, errorCap, "Descarga incompleta (%lu/%lu bytes)",
+        SetErr(errorText, errorCap, MT_M_DL_INCOMPLETE,
                static_cast<unsigned long>(received),
                static_cast<unsigned long>(contentLength));
         XboxTLS_Free(&ctx);
@@ -660,22 +671,22 @@ bool AnyLinkHttpsGet(const char* url,
                      AnyLinkHttpsProgressFn progress, void* progressUser,
                      char* errorText, size_t errorCap) {
     if (!url) {
-        SetErr(errorText, errorCap, "URL vacia");
+        SetErr(errorText, errorCap, MT_M_URL_EMPTY);
         return false;
     }
     if (!memBuf && !outFile) {
-        SetErr(errorText, errorCap, "Destino de descarga invalido");
+        SetErr(errorText, errorCap, MT_M_DEST_BAD);
         return false;
     }
     if (memBuf && memCap == 0u) {
-        SetErr(errorText, errorCap, "Buffer de memoria invalido");
+        SetErr(errorText, errorCap, MT_M_DEST_BAD);
         return false;
     }
     if (outSha256Hex && outSha256Cap > 0u) outSha256Hex[0] = '\0';
 
     char current[3072];
     if (strlen(url) >= sizeof(current)) {
-        SetErr(errorText, errorCap, "URL demasiado larga");
+        SetErr(errorText, errorCap, MT_M_URL_LONG);
         return false;
     }
     strcpy(current, url);
@@ -690,12 +701,12 @@ bool AnyLinkHttpsGet(const char* url,
         if (r == 0) return false;
 
         if (hop == 6) {
-            SetErr(errorText, errorCap, "Demasiadas redirecciones");
+            SetErr(errorText, errorCap, MT_M_REDIR_MANY);
             return false;
         }
         if (_strnicmp(location, "https://", 8) == 0) {
             if (strlen(location) >= sizeof(current)) {
-                SetErr(errorText, errorCap, "URL redirigida demasiado larga");
+                SetErr(errorText, errorCap, MT_M_REDIR_LONG);
                 return false;
             }
             strcpy(current, location);
@@ -703,20 +714,20 @@ bool AnyLinkHttpsGet(const char* url,
             ParsedUrl u;
             char tmpErr[128];
             if (!ParseHttpsUrl(current, &u, tmpErr, sizeof(tmpErr))) {
-                SetErr(errorText, errorCap, "No se pudo resolver redireccion");
+                SetErr(errorText, errorCap, MT_M_REDIR_BAD);
                 return false;
             }
             const int n = _snprintf(current, sizeof(current) - 1u, "https://%s%s", u.host, location);
             if (n <= 0 || static_cast<size_t>(n) >= sizeof(current)) {
-                SetErr(errorText, errorCap, "URL redirigida demasiado larga");
+                SetErr(errorText, errorCap, MT_M_REDIR_LONG);
                 return false;
             }
         } else {
-            SetErr(errorText, errorCap, "Redireccion no HTTPS");
+            SetErr(errorText, errorCap, MT_M_REDIR_NOT_HTTPS);
             return false;
         }
     }
-    SetErr(errorText, errorCap, "Demasiadas redirecciones");
+    SetErr(errorText, errorCap, MT_M_REDIR_MANY);
     return false;
 }
 
@@ -734,7 +745,7 @@ bool AnyLinkHttpsSpeedDownloadWindow(const char* url,
         outResult->phase = "url";
     }
     if (!url || !url[0]) {
-        SetErr(errorText, errorCap, "URL vacia");
+        SetErr(errorText, errorCap, MT_M_URL_EMPTY);
         return false;
     }
     if (maxBytes == 0ull) maxBytes = 4ull * 1024ull * 1024ull;
@@ -743,14 +754,14 @@ bool AnyLinkHttpsSpeedDownloadWindow(const char* url,
 
     char current[3072];
     if (strlen(url) >= sizeof(current)) {
-        SetErr(errorText, errorCap, "URL demasiado larga");
+        SetErr(errorText, errorCap, MT_M_URL_LONG);
         return false;
     }
     strcpy(current, url);
 
     for (int hop = 0; hop <= 6; ++hop) {
         if (cancel && cancel(cancelUser)) {
-            SetErr(errorText, errorCap, "Cancelado");
+            SetErr(errorText, errorCap, MT_M_CANCELLED);
             return false;
         }
         char location[3072];
@@ -774,12 +785,12 @@ bool AnyLinkHttpsSpeedDownloadWindow(const char* url,
         if (r == 0) return false;
 
         if (hop == 6) {
-            SetErr(errorText, errorCap, "Demasiadas redirecciones");
+            SetErr(errorText, errorCap, MT_M_REDIR_MANY);
             return false;
         }
         if (_strnicmp(location, "https://", 8) == 0) {
             if (strlen(location) >= sizeof(current)) {
-                SetErr(errorText, errorCap, "URL redirigida demasiado larga");
+                SetErr(errorText, errorCap, MT_M_REDIR_LONG);
                 return false;
             }
             strcpy(current, location);
@@ -787,20 +798,20 @@ bool AnyLinkHttpsSpeedDownloadWindow(const char* url,
             ParsedUrl u;
             char tmpErr[128];
             if (!ParseHttpsUrl(current, &u, tmpErr, sizeof(tmpErr))) {
-                SetErr(errorText, errorCap, "No se pudo resolver redireccion");
+                SetErr(errorText, errorCap, MT_M_REDIR_BAD);
                 return false;
             }
             const int n = _snprintf(current, sizeof(current) - 1u, "https://%s%s", u.host, location);
             if (n <= 0 || static_cast<size_t>(n) >= sizeof(current)) {
-                SetErr(errorText, errorCap, "URL redirigida demasiado larga");
+                SetErr(errorText, errorCap, MT_M_REDIR_LONG);
                 return false;
             }
         } else {
-            SetErr(errorText, errorCap, "Redireccion no HTTPS");
+            SetErr(errorText, errorCap, MT_M_REDIR_NOT_HTTPS);
             return false;
         }
     }
-    SetErr(errorText, errorCap, "Demasiadas redirecciones");
+    SetErr(errorText, errorCap, MT_M_REDIR_MANY);
     return false;
 }
 
@@ -809,7 +820,7 @@ bool AnyLinkHttpsSpeedDownload(const char* url, unsigned long long maxBytes,
                                AnyLinkHttpsCancelFn cancel, void* cancelUser,
                                char* errorText, size_t errorCap) {
     if (!url || !url[0]) {
-        SetErr(errorText, errorCap, "URL vacia");
+        SetErr(errorText, errorCap, MT_M_URL_EMPTY);
         return false;
     }
     if (maxBytes == 0ull) maxBytes = 16ull * 1024ull * 1024ull;
@@ -817,14 +828,14 @@ bool AnyLinkHttpsSpeedDownload(const char* url, unsigned long long maxBytes,
 
     char current[3072];
     if (strlen(url) >= sizeof(current)) {
-        SetErr(errorText, errorCap, "URL demasiado larga");
+        SetErr(errorText, errorCap, MT_M_URL_LONG);
         return false;
     }
     strcpy(current, url);
 
     for (int hop = 0; hop <= 6; ++hop) {
         if (cancel && cancel(cancelUser)) {
-            SetErr(errorText, errorCap, "Cancelado");
+            SetErr(errorText, errorCap, MT_M_CANCELLED);
             return false;
         }
         char location[3072];
@@ -837,12 +848,12 @@ bool AnyLinkHttpsSpeedDownload(const char* url, unsigned long long maxBytes,
         if (r == 0) return false;
 
         if (hop == 6) {
-            SetErr(errorText, errorCap, "Demasiadas redirecciones");
+            SetErr(errorText, errorCap, MT_M_REDIR_MANY);
             return false;
         }
         if (_strnicmp(location, "https://", 8) == 0) {
             if (strlen(location) >= sizeof(current)) {
-                SetErr(errorText, errorCap, "URL redirigida demasiado larga");
+                SetErr(errorText, errorCap, MT_M_REDIR_LONG);
                 return false;
             }
             strcpy(current, location);
@@ -850,19 +861,19 @@ bool AnyLinkHttpsSpeedDownload(const char* url, unsigned long long maxBytes,
             ParsedUrl u;
             char tmpErr[128];
             if (!ParseHttpsUrl(current, &u, tmpErr, sizeof(tmpErr))) {
-                SetErr(errorText, errorCap, "No se pudo resolver redireccion");
+                SetErr(errorText, errorCap, MT_M_REDIR_BAD);
                 return false;
             }
             const int n = _snprintf(current, sizeof(current) - 1u, "https://%s%s", u.host, location);
             if (n <= 0 || static_cast<size_t>(n) >= sizeof(current)) {
-                SetErr(errorText, errorCap, "URL redirigida demasiado larga");
+                SetErr(errorText, errorCap, MT_M_REDIR_LONG);
                 return false;
             }
         } else {
-            SetErr(errorText, errorCap, "Redireccion no HTTPS");
+            SetErr(errorText, errorCap, MT_M_REDIR_NOT_HTTPS);
             return false;
         }
     }
-    SetErr(errorText, errorCap, "Demasiadas redirecciones");
+    SetErr(errorText, errorCap, MT_M_REDIR_MANY);
     return false;
 }

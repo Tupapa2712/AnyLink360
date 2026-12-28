@@ -1,11 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_hid.h"
+#include "pad_snapshot.h"
 #include "anylink_time.h"
 #include "remap.h"
+#include "periph.h"
+#include "xinput_virtual.h"
 #include "logger.h"
 #include "lang.h"
+#include "utf8_wide.h"
 #include "kbm_map.h"
 #include "sbc_encoder.h"
 #include "audio_capture.h"
+#include "wii_calib.h"
+#include "wii_ext.h"
+#include "pad_modes.h"
+#include "pad_map.h"
+#include "title_profile.h"
+#include "device_report.h"
+#include "rumble_radio.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -115,6 +127,9 @@ struct BtHidSlot {
     bool ctrlRequested;
     bool intrRequested;
     bool handshakeSent;
+    bool handshakePending; // no salio entero (creditos ACL llenos): lo repite BtHid_Tick
+    u8   handshakeTries;
+    u32  handshakeRetryMs;
     bool wakeProbeSent;
     bool rawLogged;
     bool authRequested;
@@ -129,12 +144,27 @@ struct BtHidSlot {
     u8   prevGuide;
     u8   lastPlayer;
     u8   rumblePkt;
-    u16  lastLeftMotor;
+    u16  lastLeftMotor;   // ultima vibracion entregada
     u16  lastRightMotor;
     u32  readyElapsedMs;
-    u32  lastRumbleMs;
+    RadioRumble rumble;
     u8   switchFull;      // ya llego algun informe 0x30 (modo completo)
     u32  switchRetryMs;   // ultimo reintento del subcomando 0x03 0x30
+
+    // Wii Remote + Nunchuk: calibracion del stick (#63).
+    WiiStickCal wiiCal;
+    u8   wiiHasCal;
+    u8   wiiCalPending;
+    u8   wiiCalTries;
+    u8   wiiCalGot;       // bit 0 = bytes 0..15, bit 1 = bytes 16..31
+    u8   wiiCalBuf[32];
+    u32  wiiCalReqMs;
+    u8   wiiCalLive;      // leida del mando en esta conexion, no del archivo
+    u8   wiiLinkOn;
+    WiiLink   wiiLink;
+    WiiCalSet wiiSet;
+    WiiMotion wiiMotion;
+    u16  mapTag;          // distingue dos mandos iguales en los mapeos
 
     volatile LONG guideLatched;
     volatile LONG targetLeftMotor;
@@ -178,6 +208,205 @@ static DWORD         g_lastDs4AudioMs = 0;
 static BtHidSlot      g_slots[BT_HID_MAX_SLOTS];
 static volatile LONG  g_generation = 0;
 static volatile LONG  g_guideLatched = 0;
+
+// Contadores de diagnostico por slot; sobreviven a la desconexion.
+static volatile LONG  g_diagConnects[BT_HID_MAX_SLOTS];
+static volatile LONG  g_diagSnapFails[BT_HID_MAX_SLOTS];
+
+// Calibraciones guardadas en <carpeta de config>\wii_calib.bin. Solo el hilo
+// BT lee y escribe el archivo.
+static char        g_calibDir[260] = "";
+static WiiCalTable g_calib;
+static bool        g_calibLoaded = false;
+
+static bool ReadCalibFile(const char* name) {
+    char path[300];
+    _snprintf(path, sizeof(path) - 1u, "%s\\%s", g_calibDir, name);
+    path[sizeof(path) - 1u] = '\0';
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    u8 buf[kWiiCalFileMax + 1];
+    const size_t n = fread(buf, 1u, sizeof(buf), f);
+    fclose(f);
+    if (!WiiCalib_Parse(buf, n, g_calib)) {
+        LogError("[BT-HID] wii_calib.bin ignorado: formato o CRC no validos.");
+    }
+    return true;
+}
+
+static void LoadCalibOnce() {
+    if (g_calibLoaded || g_calibDir[0] == '\0') return;
+    g_calibLoaded = true;
+    // El .tmp solo queda si se corto el guardado entre borrar y renombrar.
+    if (!ReadCalibFile("wii_calib.bin")) ReadCalibFile("wii_calib.tmp");
+}
+
+static void SaveCalib() {
+    if (g_calibDir[0] == '\0') return;
+    char path[300];
+    char tmp[300];
+    _snprintf(path, sizeof(path) - 1u, "%s\\wii_calib.bin", g_calibDir);
+    _snprintf(tmp, sizeof(tmp) - 1u, "%s\\wii_calib.tmp", g_calibDir);
+    path[sizeof(path) - 1u] = '\0';
+    tmp[sizeof(tmp) - 1u] = '\0';
+    u8 buf[kWiiCalFileMax];
+    const size_t n = WiiCalib_Serialize(g_calib, buf, sizeof(buf));
+    FILE* f = (n != 0u) ? fopen(tmp, "wb") : NULL;
+    bool ok = false;
+    if (f) {
+        ok = fwrite(buf, 1u, n, f) == n && fflush(f) == 0;
+        if (fclose(f) != 0) ok = false;
+    }
+    if (ok) {
+        remove(path);
+        ok = rename(tmp, path) == 0;
+    }
+    if (!ok) LogError("[BT-HID] No se pudo guardar wii_calib.bin.");
+}
+
+// Lectura de 32 bytes del registro 0xA40020 (salida 0x17).
+static void RequestWiiCalib(BtHidSlot& s) {
+    if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
+    const u8 rumbleBit = (s.lastLeftMotor > 0u || s.lastRightMotor > 0u) ? 0x01u : 0x00u;
+    const u8 req[8] = { 0xA2u, 0x17u, static_cast<u8>(0x04u | rumbleBit),
+                        0xA4u, 0x00u, 0x20u, 0x00u, 0x20u };
+    s.wiiCalPending = 1u;
+    s.wiiCalGot = 0u;
+    ++s.wiiCalTries;
+    s.wiiCalReqMs = AnyLink_NowMs();
+    g_tr.sendL2capData(s.aclHandle, s.intrDcid, req, sizeof(req));
+}
+
+static void StartWiiCalib(int idx, BtHidSlot& s) {
+    LoadCalibOnce();
+    const int known = WiiCalib_Find(g_calib, s.bdAddr);
+    if (known >= 0) {
+        // Vale mientras llega la lectura nueva.
+        s.wiiCal = g_calib.cal[known];
+        s.wiiHasCal = 1u;
+    }
+    s.wiiCalTries = 0u;
+    RequestWiiCalib(s);
+    LogInfo("[BT-HID] slot %d Wii: leyendo calibracion del Nunchuk (guardada=%d).",
+            idx, known >= 0 ? 1 : 0);
+}
+
+static const char* WiiExtName(u8 ext) {
+    static const char* const k[7] = { "sin identificar", "ninguna", "Nunchuk", "Classic Controller",
+                                      "Classic Controller Pro", "Wii U Pro", "desconocida (se ignora)" };
+    return ext < 7u ? k[ext] : "?";
+}
+
+static void OnWiiExtChanged(int idx, BtHidSlot& s) {
+    const u8 ext = s.wiiLink.ext;
+    if (ext == WII_EXT_PENDING) return;
+    LogInfo("[BT-HID] slot %d Wii: extension %s.", idx, WiiExtName(ext));
+    WiiExt_ResetCal(s.wiiSet);
+    memset(&s.wiiMotion, 0, sizeof(s.wiiMotion));
+    if (ext == WII_EXT_NUNCHUK) {
+        if (!s.wiiHasCal) {
+            const int known = WiiCalib_Find(g_calib, s.bdAddr);
+            if (known >= 0) {
+                s.wiiCal = g_calib.cal[known];
+                s.wiiHasCal = 1u;
+            }
+        }
+    } else {
+        s.wiiHasCal = 0u;
+        s.wiiCalLive = 0u;
+        s.wiiCalPending = 0u;
+    }
+}
+
+// Un paquete por vuelta. Las respuestas llegan por HandleHidIntrData.
+static void ServiceWiiLink(int idx, BtHidSlot& s, u32 now) {
+    if (!s.wiiLinkOn || s.info.family != HID_FAMILY_WII_REMOTE || !g_tr.sendL2capData || s.intrDcid == 0u) return;
+    WiiLink& l = s.wiiLink;
+    if (l.step == WII_STEP_EXTCAL && !l.waiting && !l.modeDirty) {
+        if (s.wiiCalPending) return;            // la lectura del saludo sigue en marcha
+        if (s.wiiCalLive) WiiLink_ExtCalDone(l, now);
+    }
+    u8 out[23];
+    const u8 n = WiiLink_Next(l, now, s.lastLeftMotor > 0u || s.lastRightMotor > 0u, out);
+    if (n == 0u) return;
+    if (l.step == WII_STEP_EXTCAL && !l.modeDirty) {
+        s.wiiCalPending = 1u;
+        s.wiiCalGot = 0u;
+        s.wiiCalTries = 2u;                     // los reintentos los lleva WiiLink
+        s.wiiCalReqMs = now;
+    }
+    const bool ok = g_tr.sendL2capData(s.aclHandle, s.intrDcid, out, n);
+    if (!ok && l.step == WII_STEP_EXTCAL && !l.modeDirty) s.wiiCalPending = 0u;
+    WiiLink_Sent(l, now, ok);
+    (void)idx;
+}
+
+static void HandleWiiCalibReply(int idx, BtHidSlot& s, int err, u16 addr, const u8* data, int size);
+
+static void HandleWiiReadReply(int idx, BtHidSlot& s, const u8* rep, u16 len) {
+    u16 addr = 0u;
+    const u8* data = NULL;
+    int size = 0;
+    const int err = WiiCalib_ParseReadReply(rep, len, addr, data, size);
+    if (err < 0) return;
+    const u32 now = AnyLink_NowMs();
+    if (addr == 0x00FAu) {
+        const u8 before = s.wiiLink.ext;
+        const u32 ev = WiiLink_OnId(s.wiiLink, err, data, size, now);
+        if (ev & WII_EV_EXT_CHANGED) OnWiiExtChanged(idx, s);
+        if (err == 0 && size >= 6 && s.wiiLink.ext == WII_EXT_OTHER && before != WII_EXT_OTHER) {
+            LogInfo("[BT-HID] slot %d Wii: identificador %02X %02X %02X %02X %02X %02X.", idx,
+                    data[0], data[1], data[2], data[3], data[4], data[5]);
+        }
+        return;
+    }
+    if (addr == 0x0016u) {
+        if (err == 0 && size >= 10 && WiiAccel_EepromChecksumOk(data) &&
+            WiiAccel_ParseCal(data, s.wiiSet.accel)) s.wiiSet.hasAccel = 1u;
+        WiiLink_AccelDone(s.wiiLink, now);
+        return;
+    }
+    HandleWiiCalibReply(idx, s, err, addr, data, size);
+    if (!s.wiiCalPending) WiiLink_ExtCalDone(s.wiiLink, now);
+}
+
+static void HandleWiiCalibReply(int idx, BtHidSlot& s, int err, u16 addr, const u8* data, int size) {
+    if (!s.wiiCalPending) return;
+    if (err != 0) {
+        // Sin extension (7) o registro inexistente: centro 128 y rango de siempre.
+        s.wiiCalPending = 0u;
+        s.wiiHasCal = 0u;
+        LogInfo("[BT-HID] slot %d Wii: sin calibracion de Nunchuk (error %d); valores por defecto.",
+                idx, err);
+        return;
+    }
+    if ((addr != 0x0020u && addr != 0x0030u) || size != kWiiCalBlockSize) return;
+    const int half = (addr == 0x0020u) ? 0 : 1;
+    memcpy(s.wiiCalBuf + half * kWiiCalBlockSize, data, kWiiCalBlockSize);
+    s.wiiCalGot = static_cast<u8>(s.wiiCalGot | (1u << half));
+    if (s.wiiCalGot != 3u) return;
+    s.wiiCalPending = 0u;
+    WiiStickCal cal;
+    const u8* block = s.wiiCalBuf;
+    if (!WiiCalib_ParseBlock(block, cal)) {
+        block += kWiiCalBlockSize; // copia de respaldo
+        if (!WiiCalib_ParseBlock(block, cal)) {
+            s.wiiHasCal = 0u;
+            LogInfo("[BT-HID] slot %d Wii: calibracion de Nunchuk no valida; valores por defecto.", idx);
+            return;
+        }
+    }
+    s.wiiCal = cal;
+    s.wiiHasCal = 1u;
+    s.wiiCalLive = 1u;
+    if (WiiAccel_ParseCal(block, s.wiiSet.extAccel)) s.wiiSet.hasExtAccel = 1u;
+    LogInfo("[BT-HID] slot %d Wii: calibracion Nunchuk X=%u/%u/%u Y=%u/%u/%u checksum=%d.",
+            idx, static_cast<unsigned>(cal.xMin), static_cast<unsigned>(cal.xCtr),
+            static_cast<unsigned>(cal.xMax), static_cast<unsigned>(cal.yMin),
+            static_cast<unsigned>(cal.yCtr), static_cast<unsigned>(cal.yMax),
+            WiiCalib_ChecksumOk(block) ? 1 : 0);
+    if (WiiCalib_Upsert(g_calib, s.bdAddr, cal)) SaveCalib();
+}
 
 static void PushPairedDevice(const BtHidSlot& s) {
     if (s.macStr[0] == '\0') return;
@@ -324,8 +553,16 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x054Cu;
         info.pid      = 0x0268u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "RVL-CNT-01") &&
-               !ContainsNoCaseAscii(name, "RVL-CNT-01-UC")) {
+    } else if (ContainsNoCaseAscii(name, "RVL-CNT-01-UC")) {
+        // Wii U Pro Controller: habla como un Wii Remote con la extension fija.
+        info.brand    = HID_BRAND_NINTENDO;
+        info.model    = HID_MODEL_WIIU_PRO;
+        info.protocol = HID_PROTO_GENERIC;
+        info.family   = HID_FAMILY_WII_REMOTE;
+        info.vid      = 0x057Eu;
+        info.pid      = 0x0330u;
+        info.hasReportIds = 1u;
+    } else if (ContainsNoCaseAscii(name, "RVL-CNT-01")) {
         info.brand    = HID_BRAND_NINTENDO;
         info.model    = HID_MODEL_WII_REMOTE;
         info.protocol = HID_PROTO_GENERIC;
@@ -439,11 +676,7 @@ static void BuildDisplayName(BtHidSlot& s) {
 
 static void NotifyConnected(const BtHidSlot& s) {
     wchar_t wname[64];
-    int i = 0;
-    for (; i < 63 && s.displayName[i] != '\0'; ++i) {
-        wname[i] = static_cast<wchar_t>(static_cast<u8>(s.displayName[i]));
-    }
-    wname[i] = L'\0';
+    Utf8ToWideSafe(wname, 64u, s.displayName);
     wchar_t msg[160];
     _snwprintf(msg, 159, LT(LT_HID_CONNECTED), wname);
     msg[159] = L'\0';
@@ -452,11 +685,7 @@ static void NotifyConnected(const BtHidSlot& s) {
 
 static void NotifyDisconnected(const BtHidSlot& s) {
     wchar_t wname[64];
-    int i = 0;
-    for (; i < 63 && s.displayName[i] != '\0'; ++i) {
-        wname[i] = static_cast<wchar_t>(static_cast<u8>(s.displayName[i]));
-    }
-    wname[i] = L'\0';
+    Utf8ToWideSafe(wname, 64u, s.displayName);
     wchar_t msg[160];
     _snwprintf(msg, 159, LT(LT_HID_DISCONNECTED), wname);
     msg[159] = L'\0';
@@ -668,8 +897,8 @@ static u32 BtHidCrc32Seed(u8 seed, const u8* data, u16 len) {
     return ~crc;
 }
 
-static void SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
-    if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
+static bool SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
+    if (!g_tr.sendL2capData || s.intrDcid == 0u) return false;
     u8 buf[50];
     memset(buf, 0, sizeof(buf));
     buf[0] = 0xA2u; // HIDP DATA | OUTPUT (canal Interrupt, PSM 0x13)
@@ -684,14 +913,14 @@ static void SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx)
     memcpy(&buf[17], kLedCfg, 5);
     memcpy(&buf[22], kLedCfg, 5);
     memcpy(&buf[27], kLedCfg, 5);
-    g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
+    return g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
 }
 
 // DualShock 4 por Bluetooth: Output Report 0x11 (78 bytes) + CRC32 semilla 0xA2.
 // El fork de BT360 lo usa; se envia solo cuando cambia la vibracion (no continuo)
 // para no colgar los clones.
-static void SendPs4BtOutput(BtHidSlot& s, u8 left, u8 right, u8 playerIdx) {
-    if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
+static bool SendPs4BtOutput(BtHidSlot& s, u8 left, u8 right, u8 playerIdx) {
+    if (!g_tr.sendL2capData || s.intrDcid == 0u) return false;
     u8 pkt[79];
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = 0xA2u; // HIDP DATA | OUTPUT
@@ -716,7 +945,7 @@ static void SendPs4BtOutput(BtHidSlot& s, u8 left, u8 right, u8 playerIdx) {
     r[75] = static_cast<u8>((crc >> 8) & 0xFFu);
     r[76] = static_cast<u8>((crc >> 16) & 0xFFu);
     r[77] = static_cast<u8>((crc >> 24) & 0xFFu);
-    g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
+    return g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
 }
 
 // Audio por jack DS4 por Bluetooth (experimental): codifica PCM a SBC 32 kHz
@@ -770,15 +999,16 @@ static void SendDs4BtAudio(BtHidSlot& s) {
     g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
 }
 
-static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
-    if (!g_tr.sendL2capData) return;
+// false si no salio (sin creditos ACL): hay que repetirlo.
+static bool SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
+    if (!g_tr.sendL2capData) return false;
     const u8 left8  = static_cast<u8>((left >> 8) & 0xFFu);
     const u8 right8 = static_cast<u8>((right >> 8) & 0xFFu);
 
     if (s.info.family == HID_FAMILY_PS4) {
         // Vibracion DS4 por BT: reporte 0x11 solo al cambiar (el bucle no lo
         // reenvia continuamente), con CRC correcto para los clones GameSir.
-        SendPs4BtOutput(s, left8, right8, playerIdx);
+        return SendPs4BtOutput(s, left8, right8, playerIdx);
     } else if (s.info.family == HID_FAMILY_PS5 && s.intrDcid != 0u) {
         u8 buf[79];
         memset(buf, 0, sizeof(buf));
@@ -802,24 +1032,16 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
         buf[76] = static_cast<u8>((crc >> 8) & 0xFFu);
         buf[77] = static_cast<u8>((crc >> 16) & 0xFFu);
         buf[78] = static_cast<u8>((crc >> 24) & 0xFFu);
-        g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
+        return g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
     } else if (s.info.family == HID_FAMILY_PS3 && s.intrDcid != 0u) {
-        SendPs3OutputReport(s, left, right, playerIdx);
+        return SendPs3OutputReport(s, left, right, playerIdx);
     } else if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
         u8 buf[11];
         buf[0] = 0xA2u;
         buf[1] = 0x10u;
         buf[2] = static_cast<u8>(s.rumblePkt++ & 0x0Fu);
-        if (left == 0u && right == 0u) {
-            static const u8 kNeutral[8] = { 0x00u, 0x01u, 0x40u, 0x40u, 0x00u, 0x01u, 0x40u, 0x40u };
-            memcpy(&buf[3], kNeutral, 8);
-        } else {
-            const u8 ampL = static_cast<u8>((left8  > 0u) ? (0x20u + (left8  >> 2)) : 0x01u);
-            const u8 ampR = static_cast<u8>((right8 > 0u) ? (0x20u + (right8 >> 2)) : 0x01u);
-            buf[3]  = 0x28u; buf[4]  = 0x88u; buf[5]  = ampL; buf[6]  = 0x60u;
-            buf[7]  = 0x28u; buf[8]  = 0x88u; buf[9]  = ampR; buf[10] = 0x60u;
-        }
-        g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
+        SwitchRumble_Encode(left, right, &buf[3]);
+        return g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
     } else if (s.info.family == HID_FAMILY_XBOX_BT && s.intrDcid != 0u) {
         const u8 left100  = static_cast<u8>((static_cast<u32>(left8)  * 100u) / 255u);
         const u8 right100 = static_cast<u8>((static_cast<u32>(right8) * 100u) / 255u);
@@ -834,12 +1056,38 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
         buf[7] = (left == 0u && right == 0u) ? 0x00u : 0xFFu;
         buf[8] = 0x00u;
         buf[9] = 0x01u;
-        g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
+        return g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
     } else if (s.info.family == HID_FAMILY_WII_REMOTE && s.intrDcid != 0u) {
         const u8 led = static_cast<u8>((1u << (playerIdx & 3u)) << 4);
         const bool buzz = (left > 0u || right > 0u);
         const u8 buf[3] = { 0xA2u, 0x11u, static_cast<u8>(led | (buzz ? 0x01u : 0x00u)) };
-        g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
+        return g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
+    }
+    return true; // familia sin vibracion: nada que repetir
+}
+
+// Peticiones del juego, reenvio antes de que caduquen y parada. Si no hay creditos
+// ACL se repite en la vuelta siguiente; el reenvio, ademas, cede su turno al audio.
+static void ServiceSlotRumble(BtHidSlot& s, u32 now) {
+    // Primero la marca y luego los valores: si cambian en medio, queda otra marca.
+    const bool asked = InterlockedExchange(&s.rumblePending, 0) != 0;
+    const u16 left  = static_cast<u16>(InterlockedCompareExchange(&s.targetLeftMotor, 0, 0) & 0xFFFF);
+    const u16 right = static_cast<u16>(InterlockedCompareExchange(&s.targetRightMotor, 0, 0) & 0xFFFF);
+    s.rumble.Poll(now, left, right, asked, true);
+    const u8 pl = static_cast<u8>(InterlockedCompareExchange(&s.targetPlayer, 0, 0) & 0x03);
+    const RumbleTiming t = Rumble_BtTiming(s.info.family);
+    const RadioRumble::What what = s.rumble.Due(now, pl, t);
+    if (what == RadioRumble::kNone) return;
+    if (what == RadioRumble::kKeep && !s.rumble.MustNotYield(now, t) &&
+        g_tr.hasSpareCredit && !g_tr.hasSpareCredit()) {
+        return;
+    }
+    const bool ok = SendSlotRumbleNow(s, s.rumble.left, s.rumble.right, pl);
+    s.rumble.Sent(now, pl, ok);
+    if (ok) {
+        s.lastLeftMotor  = s.rumble.left;
+        s.lastRightMotor = s.rumble.right;
+        s.lastPlayer     = pl;
     }
 }
 
@@ -854,8 +1102,8 @@ static bool SendSwitchProSubcmd(BtHidSlot& s, u8 subcmd, u8 arg) {
     pkt[0]  = 0xA2u;
     pkt[1]  = 0x01u;
     pkt[2]  = static_cast<u8>(s.rumblePkt++ & 0x0Fu);
-    pkt[3]  = 0x00u; pkt[4]  = 0x01u; pkt[5]  = 0x40u; pkt[6]  = 0x40u;
-    pkt[7]  = 0x00u; pkt[8]  = 0x01u; pkt[9]  = 0x40u; pkt[10] = 0x40u;
+    // El subcomando lleva la vibracion en curso: con la neutra la cortaria.
+    SwitchRumble_Encode(s.lastLeftMotor, s.lastRightMotor, &pkt[3]);
     pkt[11] = subcmd;
     pkt[12] = arg;
     return g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
@@ -875,12 +1123,13 @@ static bool IsDs3Candidate(const BtHidSlot& s) {
 static void SendFamilyHandshake(BtHidSlot& s) {
     if (s.handshakeSent || !g_tr.sendL2capData) return;
     s.handshakeSent = true;
+    bool ok = true;
     if (IsDs3Candidate(s) && s.ctrlDcid != 0u) {
         // Activacion DualShock 3 (SET_REPORT Feature 0xF4) sobre canal de
         // control. Tambien para mandos genericos con CoD periferico/gamepad
         // en conexion entrante (donde el nombre aun no llega y family=GENERIC).
         static const u8 kDs3BtEnable[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
-        g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3BtEnable, sizeof(kDs3BtEnable));
+        ok = g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3BtEnable, sizeof(kDs3BtEnable));
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS4) {
@@ -888,19 +1137,15 @@ static void SendFamilyHandshake(BtHidSlot& s) {
         // para "reclamar" el mando y evitar la luz azul parpadeante. No se
         // envia GET_REPORT Feature 0x02 (cuelga en clones).
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
-        SendPs4BtOutput(s, 0u, 0u, static_cast<u8>(tp & 3));
+        ok = SendPs4BtOutput(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS5 && s.ctrlDcid != 0u) {
         static const u8 kDs5Feat[2] = { 0x43u, 0x05u }; // GET_REPORT Feature 0x05
-        g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs5Feat, sizeof(kDs5Feat));
+        ok = g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs5Feat, sizeof(kDs5Feat));
     } else if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
-        bool ok = SendSwitchProSubcmd(s, 0x48u, 0x01u); // habilitar vibracion
+        ok = SendSwitchProSubcmd(s, 0x48u, 0x01u); // habilitar vibracion
         if (!SendSwitchProSubcmd(s, 0x03u, 0x30u)) ok = false; // reportes completos 0x30
         if (!SendSwitchProSubcmd(s, 0x30u, static_cast<u8>(1u << (tp & 3)))) ok = false; // LED jugador
-        if (!ok) {
-            // los creditos ACL pueden estar llenos (A2DP activo): se reintenta en Tick
-            s.handshakeSent = false;
-        }
     } else if (s.info.family == HID_FAMILY_WII_REMOTE && s.intrDcid != 0u) {
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
         const u8 led = static_cast<u8>((1u << (tp & 3)) << 4);
@@ -914,12 +1159,25 @@ static void SendFamilyHandshake(BtHidSlot& s) {
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, ext1, sizeof(ext1));
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, ext2, sizeof(ext2));
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, ext3, sizeof(ext3));
-        const u8 out12[4] = { 0xA2u, 0x12u, 0x04u, 0x35u }; // continuo, core+accel+ext16
-        g_tr.sendL2capData(s.aclHandle, s.intrDcid, out12, sizeof(out12));
+        // Continuo, 0x35 = botones + acelerometro + extension; 0x3D = solo extension.
+        const bool uPro = s.info.model == HID_MODEL_WIIU_PRO;
+        const u8 out12[4] = { 0xA2u, 0x12u, 0x04u, static_cast<u8>(uPro ? 0x3Du : 0x35u) };
+        ok = g_tr.sendL2capData(s.aclHandle, s.intrDcid, out12, sizeof(out12));
+        if (ok || !s.handshakePending) {
+            WiiCalSet_Reset(s.wiiSet);
+            WiiLink_Begin(s.wiiLink, uPro, AnyLink_NowMs());
+            s.wiiLinkOn = 1u;
+            s.wiiCalLive = 0u;
+            if (!uPro) StartWiiCalib(static_cast<int>(&s - g_slots), s);
+        }
     } else if (s.ctrlDcid != 0u) {
         static const u8 kSetReportProto[1] = { 0x71u }; // SET_PROTOCOL(Report)
-        g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kSetReportProto, sizeof(kSetReportProto));
+        ok = g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kSetReportProto, sizeof(kSetReportProto));
     }
+    // Con musica los creditos ACL pueden estar llenos. Sin este paquete el DualSense se queda en
+    // el informe corto y el DualShock 4 con su luz de espera: se repite en BtHid_Tick, con limite.
+    s.handshakePending = !ok;
+    s.handshakeRetryMs = AnyLink_NowMs();
 }
 
 static void ActivateReadyIfOpen(int idx, BtHidSlot& s) {
@@ -932,6 +1190,8 @@ static void ActivateReadyIfOpen(int idx, BtHidSlot& s) {
     s.pad.hat     = 0xFFu;
     s.pad.battery = 0xFFu;
     s.pad.valid   = 0u; // Se valida al llegar el primer reporte real de entrada.
+    PadModes_Clear(XV_SRC_BT, static_cast<u32>(idx));
+    s.mapTag = PadMap_MacTag(s.bdAddr);
     BuildDisplayName(s);
     s.stage = BTHID_STAGE_READY;
     s.stageElapsedMs = 0u;
@@ -1125,20 +1385,9 @@ static bool DecodeGenericBtFallback(const u8* rep, u16 len, HidPadState& pad) {
 }
 
 static void ReadPadSnapshot(const BtHidSlot& s, HidPadState& out) {
-    for (int i = 0; i < 4; ++i) {
-        const LONG s1 = InterlockedCompareExchange(const_cast<volatile LONG*>(&s.padSeq), 0, 0);
-        if ((s1 & 1) != 0) continue;
-#ifdef _XBOX
-        __lwsync();
-#endif
-        memcpy(&out, &s.pad, sizeof(out));
-#ifdef _XBOX
-        __lwsync();
-#endif
-        const LONG s2 = InterlockedCompareExchange(const_cast<volatile LONG*>(&s.padSeq), 0, 0);
-        if (s1 == s2) return;
+    if (!PadSnapshot_Read(&s.padSeq, &s.pad, &out)) {
+        InterlockedIncrement(&g_diagSnapFails[&s - g_slots]);
     }
-    memset(&out, 0, sizeof(out));
 }
 
 static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len) {
@@ -1147,6 +1396,20 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
 
     const u8* rep = payload + 1;
     const u16 repLen = static_cast<u16>(len - 1u);
+
+    DevReport_CaptureInput(DEVREP_SRC_BT, idx, rep, repLen);
+
+    // Respuestas del Wii Remote (estado, lectura de registros, acuse): no son del mando.
+    const bool wii = s.info.family == HID_FAMILY_WII_REMOTE;
+    if (wii && rep[0] == 0x21u) {
+        HandleWiiReadReply(idx, s, rep, repLen);
+        return;
+    }
+    if (wii && rep[0] == 0x20u) {
+        if (WiiLink_OnStatus(s.wiiLink, rep, repLen, AnyLink_NowMs()) & WII_EV_EXT_CHANGED) OnWiiExtChanged(idx, s);
+        return;
+    }
+    if (wii && rep[0] == 0x22u) return;
 
     if (s.info.family == HID_FAMILY_SWITCH_PRO) {
         if (rep[0] == 0x30u) {
@@ -1248,6 +1511,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     if (s.info.family == HID_FAMILY_XBOX_BT && rep[0] == 0x02u && repLen >= 2u) {
         HidPadState st;
         ReadPadSnapshot(s, st);
+        TitleProfile_Fresh(st);
         const u8 gNow = (rep[1] & 0x01u) ? 1u : 0u;
         if (gNow != 0u) st.buttons |= HID_PAD_GUIDE_BIT;
         else            st.buttons = static_cast<u16>(st.buttons & ~HID_PAD_GUIDE_BIT);
@@ -1313,6 +1577,26 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     HidPadState st;
     memset(&st, 0, sizeof(st));
     bool decoded = false;
+    NativePad native;
+    bool haveNative = false;
+    u8 noExt[24];
+    if (wii) {
+        s.wiiSet.nunchuk = s.wiiCal;
+        s.wiiSet.hasNunchuk = s.wiiHasCal;
+        haveNative = WiiNative_Decode(rep, repLen, s.wiiLink.ext, s.wiiLink.wide != 0u, s.wiiSet, native);
+        if (haveNative && native.kind == NATIVE_WIIU_PRO) {
+            st.hat = 0xFFu;
+            st.valid = 1u;
+            decoded = true;
+        } else if (rep[0] == 0x3Du || s.info.model == HID_MODEL_WIIU_PRO) {
+            return;
+        } else if (repLen <= sizeof(noExt) && WiiLink_IgnoreExt(s.wiiLink)) {
+            const u32 off = rep[0] == 0x32u ? 3u : rep[0] == 0x35u ? 6u : repLen;
+            memcpy(noExt, rep, repLen);
+            for (u32 i = off; i < repLen; ++i) noExt[i] = 0xFFu;
+            rep = noExt;
+        }
+    }
     // iPega/Android Report 0x07: el descriptor SDP suele venir mal y mezcla
     // LT/RT. Se usa SIEMPRE el decodificador conocido (r[8]=LT, r[9]=RT) para
     // estos mandos, aunque tengan descriptor.
@@ -1344,7 +1628,16 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     if (decoded) {
         const u8 knownBatt = Hid_ExtractKnownBattery(s.info.vid, s.info.pid, s.info, rep, repLen);
         if (knownBatt != 0xFFu) st.battery = knownBatt;
-        Remap_Apply(st);
+        if (wii && s.wiiHasCal) {
+            WiiCalib_Apply(rep, repLen, s.wiiCal, st.leftX, st.leftY);
+        }
+        if (haveNative) {
+            if (native.battery == 0xFFu) native.battery = s.wiiLink.battery;
+            st.battery = native.battery;
+            if (WiiLink_Settled(s.wiiLink)) PadModes_ApplyWii(native, s.wiiMotion, AnyLink_NowMs(), st);
+            PadModes_Publish(XV_SRC_BT, static_cast<u32>(idx), native);
+        }
+        TitleProfile_Chain(TPROF_BT, static_cast<u32>(idx), s.mapTag, s.info, rep, repLen, st);
         const u8 guideNow = ((st.buttons & HID_PAD_GUIDE_BIT) != 0u) ? 1u : 0u;
         if (guideNow != 0u && s.prevGuide == 0u) {
             InterlockedExchange(&g_guideLatched, 1);
@@ -1383,6 +1676,27 @@ void BtHid_Reset() {
 
 void BtHid_BindTransport(const BtHidTransport& tr) {
     g_tr = tr;
+}
+
+void BtHid_SetCalibDir(const char* appsDir) {
+    if (!appsDir || appsDir[0] == '\0') return;
+    _snprintf(g_calibDir, sizeof(g_calibDir) - 1u, "%s", appsDir);
+    g_calibDir[sizeof(g_calibDir) - 1u] = '\0';
+}
+
+bool BtHid_GetSlotMac(u32 index, char outMac[18]) {
+    if (!outMac || index >= static_cast<u32>(BT_HID_MAX_SLOTS)) return false;
+    _snprintf(outMac, 17, "%s", g_slots[index].macStr);
+    outMac[17] = '\0';
+    return outMac[0] != '\0';
+}
+
+void BtHid_GetDiagCounters(u32 index, u32& outConnects, u32& outSnapshotFails) {
+    outConnects = 0u;
+    outSnapshotFails = 0u;
+    if (index >= static_cast<u32>(BT_HID_MAX_SLOTS)) return;
+    outConnects = static_cast<u32>(InterlockedCompareExchange(&g_diagConnects[index], 0, 0));
+    outSnapshotFails = static_cast<u32>(InterlockedCompareExchange(&g_diagSnapFails[index], 0, 0));
 }
 
 void BtHid_SetAudioCapture(AudioCapture* capture) {
@@ -1475,6 +1789,7 @@ int BtHid_OnAclConnected(u16 aclHandle, const u8 bdAddr[6], const char* macStr,
     InterlockedExchange(&s.ready, 0);
     InterlockedExchange(&s.active, 1);
     InterlockedIncrement(&g_generation);
+    InterlockedIncrement(&g_diagConnects[pick]);
 
     LogInfo("[BT-HID] slot %d ACL abierto h=0x%04X [%s] (%s) initiator=%d.",
             pick, static_cast<unsigned>(aclHandle), s.macStr,
@@ -1881,6 +2196,11 @@ void BtHid_Tick(u32 elapsedMs) {
         if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
         if (s.stage == BTHID_STAGE_READY) {
             s.readyElapsedMs += elapsedMs;
+            if (s.handshakePending && s.handshakeTries < 40u && (now - s.handshakeRetryMs) >= 100u) {
+                ++s.handshakeTries;
+                s.handshakeSent = false;
+                SendFamilyHandshake(s);
+            }
             // Switch Pro: si aun no llega algun informe 0x30 (modo completo),
             // reintentar el subcomando 0x03 0x30 aunque ya esten llegando los
             // 0x3F simples. Antes solo se reintentaba si reports==0, y como el
@@ -1908,20 +2228,20 @@ void BtHid_Tick(u32 elapsedMs) {
                 }
             }
 
-            if (InterlockedCompareExchange(&s.rumblePending, 0, 0) != 0) {
-                const u16 left  = static_cast<u16>(InterlockedCompareExchange(&s.targetLeftMotor, 0, 0) & 0xFFFF);
-                const u16 right = static_cast<u16>(InterlockedCompareExchange(&s.targetRightMotor, 0, 0) & 0xFFFF);
-                const u8  pl    = static_cast<u8>(InterlockedCompareExchange(&s.targetPlayer, 0, 0) & 0x03);
-                const bool stopOrLed = (left == 0u && right == 0u) || (pl != s.lastPlayer);
-                if (stopOrLed || (now - s.lastRumbleMs) >= 50u) {
-                    InterlockedExchange(&s.rumblePending, 0);
-                    s.lastLeftMotor  = left;
-                    s.lastRightMotor = right;
-                    s.lastPlayer     = pl;
-                    s.lastRumbleMs   = now;
-                    SendSlotRumbleNow(s, left, right, pl);
+            // Lectura de calibracion Wii sin respuesta: un reintento; despues
+            // se sigue con la guardada o con los valores por defecto.
+            if (s.wiiCalPending && (now - s.wiiCalReqMs) >= 1500u) {
+                if (s.wiiCalTries < 2u) {
+                    RequestWiiCalib(s);
+                } else {
+                    s.wiiCalPending = 0u;
+                    LogInfo("[BT-HID] slot %d Wii: la lectura de calibracion no responde (%s).",
+                            i, s.wiiHasCal ? "se usa la guardada" : "valores por defecto");
                 }
             }
+
+            ServiceWiiLink(i, s, now);
+            ServiceSlotRumble(s, now);
 
             // Audio DS4 por Bluetooth: enviar la trama SBC cada ~4 ms.
             if (InterlockedCompareExchange(&g_btDs4AudioEnabled, 0, 0) != 0 &&
@@ -1988,8 +2308,8 @@ void BtHid_Tick(u32 elapsedMs) {
                 LogError("[BT-HID] slot %d timeout abriendo canales HID.", i);
                 if (g_tr.disconnectAcl && s.aclHandle != 0u) {
                     const u16 h = s.aclHandle;
-                    BtHid_OnAclDisconnected(h);
                     g_tr.disconnectAcl(h);
+                    BtHid_OnAclDisconnected(h);
                 } else {
                     BtHid_OnAclDisconnected(s.aclHandle);
                 }
@@ -2096,44 +2416,30 @@ void BtHid_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx) {
     InterlockedExchange(&s.rumblePending, 1);
 }
 
-u32 BtHid_DisconnectAll() {
-    u32 count = 0u;
+static int FindSlotByAddr(const u8 bdAddr[6]) {
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
-        BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
-        const u16 h = s.aclHandle;
-        if (h != 0u) {
-            BtHid_OnAclDisconnected(h);
-            if (g_tr.disconnectAcl) {
-                g_tr.disconnectAcl(h);
-            }
-            ++count;
-        }
+        if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) != 0 &&
+            memcmp(g_slots[i].bdAddr, bdAddr, 6) == 0) return i;
     }
-    if (count > 0u) {
-        LogInfo("[BT-HID] Desconectados %u mando(s) BT por solicitud del usuario.", static_cast<unsigned>(count));
-    }
-    return count;
+    return -1;
 }
 
-u32 BtHid_DisconnectMac(const char* macStr) {
-    if (!macStr || macStr[0] == '\0') return 0u;
-    u32 count = 0u;
-    for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
-        BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
-        if (s.macStr[0] == '\0' || _stricmp(s.macStr, macStr) != 0) continue;
-        const u16 h = s.aclHandle;
-        if (h != 0u) {
-            BtHid_OnAclDisconnected(h);
-            if (g_tr.disconnectAcl) {
-                g_tr.disconnectAcl(h);
-            }
-            ++count;
-        }
-    }
-    if (count > 0u) {
-        LogInfo("[BT-HID] Desconectado mando BT [%s] por solicitud del usuario.", macStr);
-    }
-    return count;
+int BtHid_LinkLevel(const u8 bdAddr[6]) {
+    const int i = FindSlotByAddr(bdAddr);
+    if (i < 0) return 0;
+    return InterlockedCompareExchange(&g_slots[i].ready, 0, 0) != 0 ? 2 : 1;
+}
+
+bool BtHid_GetHandleByAddr(const u8 bdAddr[6], u16& outHandle) {
+    const int i = FindSlotByAddr(bdAddr);
+    if (i < 0) return false;
+    outHandle = g_slots[i].aclHandle;
+    return outHandle != 0u;
+}
+
+bool BtHid_GetSlotAddr(u32 index, u8 outAddr[6]) {
+    if (index >= static_cast<u32>(BT_HID_MAX_SLOTS) ||
+        InterlockedCompareExchange(&g_slots[index].active, 0, 0) == 0) return false;
+    memcpy(outAddr, g_slots[index].bdAddr, 6);
+    return true;
 }

@@ -1,0 +1,6 @@
+manifest=1
+version=5.1.0
+pack=AnyLink360_firmware.pack
+sha256_pack=913c66da17f2a1d0226b3f5a8a703296997e05fd5b5d132f58f09296ba1506a1
+size_pack=9162847
+files=60

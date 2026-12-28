@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Genera/verifica src\build_id.h con <YYYYMMDD-HHMM>+<hash8> (22 chars fijos).
 # hash8 = primeros 8 hex del SHA-256 del codigo fuente que se compila
 # (src\** excepto build_id.h, mas AnyLink360.def). Se usa el fuente y no el .text
@@ -42,10 +43,11 @@ if ($VerifyOnly) {
 if (-not $Timestamp) { $Timestamp = Get-Date -Format "yyyyMMdd-HHmm" }
 $buildId = "$Timestamp+$shortHash"
 $content = @(
+    "// SPDX-License-Identifier: GPL-3.0-or-later"
     "#pragma once"
     ""
     "// Identificador de build local (formato fijo de 22 caracteres: YYYYMMDD-HHMM+HHHHHHHH)."
-    "// No cambia la version del release (5.0.0). hash8 = SHA-256 del fuente (ver scripts/stamp_build_id.ps1)."
+    "// No cambia la version del release (ver src/anylink_ipc.h). hash8 = SHA-256 del fuente (ver scripts/stamp_build_id.ps1)."
     "#ifndef ANYLINK_BUILD_ID"
     "#define ANYLINK_BUILD_ID `"$buildId`""
     "#endif"

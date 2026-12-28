@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // ---------------------------------------------------------------------------
@@ -12,7 +13,13 @@
 // (p. ej. hiddriver360.xex) reclamando las mismas interfaces.
 // ---------------------------------------------------------------------------
 
-bool Compat_Scan();                 // PASSIVE_LEVEL, una vez tras arrancar
+// self: HANDLE del propio plugin, para no confundirlo con otro si le cambiaron el nombre.
+bool Compat_Scan(void* self);       // PASSIVE_LEVEL, una vez tras arrancar
+void Compat_ScanModules(void* self); // PASSIVE_LEVEL, con los demas plugins ya cargados
+// Linea [DASH]: dashboard configurado y de quien son la Guia y los mandos. Avisa en pantalla
+// solo si AnyLink se quedo sin una de las dos cosas por otro plugin. Tras Compat_ScanModules.
+void Compat_LogSharing(void* self, unsigned int bootTitleId);
+unsigned int Compat_CloudModules();  // PASSIVE_LEVEL; bits de kCloudModules (cloud_compat_policy.h)
 void Compat_SetActiveDir(const char* appsDir); // unidad activa (dir del plugin/config)
 bool Compat_HasConflict();          // solo drivers HID ajenos reales
 bool Compat_HasForeignHidDriver();  // hiddriver360 / equivalente cargado

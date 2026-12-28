@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "logger.h"
 #include "anylink_time.h"
 #include "anylink_ipc.h"
 #include "build_id.h"
+#include "log_core.h"
 
 #if defined(ANYLINK_PEERPRESSURE) && ANYLINK_PEERPRESSURE
 static const char kLogVariantName[] = "PeerPressure/pploader";
@@ -17,6 +19,9 @@ static const char kLogVariantName[] = "XeUnshackle/ABadAvatar";
 
 #ifdef _XBOX
 #include <xtl.h>
+#include "lockfree_port.h"
+#include "sys_mem.h"
+#include "wifi/wifi_sys_thread.h"
 typedef LONG NTSTATUS;
 typedef void (*XNotifyQueueUI_t)(DWORD dwType, DWORD dwUserIndex, DWORD dwPriority, LPCWSTR pwszStringParam, ULONGLONG qwParam);
 
@@ -67,6 +72,12 @@ extern "C" {
         PLARGE_INTEGER ByteOffset
     );
     NTSTATUS __stdcall NtClose(HANDLE Handle);
+    VOID     __stdcall KeInitializeEvent(PVOID Event, ULONG Type, BOOLEAN State);
+    LONG     __stdcall KeSetEvent(PVOID Event, LONG Increment, BOOLEAN Wait);
+    LONG     __stdcall KeWaitForSingleObject(PVOID Object, ULONG WaitReason, ULONG WaitMode,
+                                             BOOLEAN Alertable, LONGLONG* Timeout);
+    BYTE     __stdcall KfAcquireSpinLock(PDWORD spinVar);
+    VOID     __stdcall KfReleaseSpinLock(PDWORD spinVar, BYTE oldIrql);
 }
 #endif
 
@@ -211,6 +222,15 @@ void MapAppsDirToNtLog(const char* dir, char* out, size_t outCap, bool useMmcFor
     }
 }
 
+// true cuando el plugin vive fuera de la memoria interna: entonces, si su unidad
+// falla, no se busca sitio en la memoria interna de la consola.
+bool g_logInternalOk = false;
+bool SkipInternalMemory() {
+    if (g_logAppsDir[0] == '\0') return !g_logInternalOk;
+    return _strnicmp(g_logAppsDir, "IntMu:", 6) != 0 &&
+           strstr(g_logAppsDir, "BuiltInMu") == NULL;
+}
+
 bool AppendRawNtLog(const char* data, ULONG len) {
     char cand[9][192];
     int count = 0;
@@ -239,6 +259,7 @@ bool AppendRawNtLog(const char* data, ULONG len) {
         "\\Device\\BuiltInMuMmcStorage"
     };
     for (unsigned int i = 0; i < sizeof(kDeviceRoots) / sizeof(kDeviceRoots[0]) && count < 9; ++i) {
+        if (SkipInternalMemory() && strstr(kDeviceRoots[i], "BuiltInMu") != NULL) continue;
         _snprintf(cand[count], sizeof(cand[count]) - 1, "%s\\Apps\\AnyLink 360", kDeviceRoots[i]);
         cand[count][sizeof(cand[count]) - 1] = '\0';
         bool dup = false;
@@ -293,44 +314,163 @@ void EnsureParentDirs(const char* filePath) {
 #endif
 }
 
+#ifdef _XBOX
+// --- Hilo del registro ---------------------------------------------------------
+const unsigned int kLogRingBytes    = 65536u;           // potencia de 2 (ver LogRing)
+const unsigned int kLogBatchBytes   = 8192u;
+const unsigned int kLogRotateBytes  = 262144u;
+const unsigned int kLogSessionBytes = 4u * 1024u * 1024u;
+
+// KEVENT real del kernel (16 bytes); el del SDK es un tipo opaco mas pequeno.
+struct LogKevent { DWORD raw[4]; };
+
+DWORD         g_ringLock = 0u;
+LogRing       g_ring;
+LogSession    g_session;
+LogWriter     g_writer;
+char*         g_batch = NULL;
+__declspec(align(16)) LogKevent g_logEvent;
+HANDLE        g_logThread = NULL;
+volatile LONG g_async = 0;      // 1 = las lineas van al anillo
+volatile LONG g_logStop = 0;
+volatile LONG g_writing = 0;
+void (* volatile g_logTick)(unsigned long) = NULL;
+
+// Con el IRQL a DISPATCH nadie puede parar ni matar al que copia (los hilos de un
+// juego mueren al cambiar de titulo). Son como mucho 600 bytes.
+void RingLock(void* irql)   { *static_cast<BYTE*>(irql) = KfAcquireSpinLock(&g_ringLock); }
+void RingUnlock(void* irql) { KfReleaseSpinLock(&g_ringLock, *static_cast<BYTE*>(irql)); }
+
+// Solo con g_logCs tomado (o desde el hilo del registro). En binario: las lineas ya traen
+// \r\n y en modo texto salian con un \r de mas.
+bool AppendToDisk(const char* data, unsigned int len, unsigned int* size) {
+    if (size) *size = 0u;
+    if (g_logPath[0] != '\0') {
+        FILE* f = fopen(g_logPath, "ab");
+        if (!f) {
+            EnsureParentDirs(g_logPath);
+            f = fopen(g_logPath, "ab");
+        }
+        if (f) {
+            const bool ok = fwrite(data, 1u, len, f) == len && fflush(f) == 0;
+            const long at = ftell(f);
+            fclose(f);
+            if (size && at > 0) *size = static_cast<unsigned int>(at);
+            if (ok) return true;
+        }
+    }
+    return AppendRawNtLog(data, static_cast<ULONG>(len));
+}
+
+void ArchiveLog() {
+    char oldPath[272];
+    _snprintf(oldPath, sizeof(oldPath) - 1, "%s.old", g_logPath);
+    oldPath[sizeof(oldPath) - 1] = '\0';
+    remove(oldPath);
+    rename(g_logPath, oldPath);
+}
+
+bool SinkAppend(void*, const char* data, unsigned int len, unsigned int* size) {
+    EnterCriticalSection(&g_logCs);
+    const bool ok = AppendToDisk(data, len, size);
+    LeaveCriticalSection(&g_logCs);
+    return ok;
+}
+
+void SinkRotate(void*) {
+    char line[260];
+    int n = _snprintf(line, sizeof(line) - 1,
+                      "[INFO] [%lu] [LOG] Continua la sesion v%s [%s] build=%s; lo anterior esta en AnyLink360.log.old.\r\n",
+                      static_cast<unsigned long>(AnyLink_NowMs()), ANYLINK_RELEASE_VERSION_STR,
+                      kLogVariantName, ANYLINK_BUILD_ID);
+    EnterCriticalSection(&g_logCs);
+    ArchiveLog();
+    if (n > 0) AppendToDisk(line, static_cast<unsigned int>(n), NULL);
+    LeaveCriticalSection(&g_logCs);
+}
+
+void ServiceWriter() {
+    BYTE irql = 0u;
+    LogSink sink;
+    sink.ctx = &irql;
+    sink.append = SinkAppend;
+    sink.rotate = SinkRotate;
+    sink.lock = RingLock;
+    sink.unlock = RingUnlock;
+    InterlockedExchange(&g_writing, 1);
+    g_writer.Service(g_ring, sink, g_batch, kLogBatchBytes, AnyLink_NowMs());
+    InterlockedExchange(&g_writing, 0);
+}
+
+DWORD WINAPI LogThreadProc(LPVOID) {
+    unsigned int lostLogged = 0u;
+    while (InterlockedCompareExchange(&g_logStop, 0, 0) == 0) {
+        LONGLONG timeout = -1000LL * 10000LL; // 1 s
+        KeWaitForSingleObject(&g_logEvent, 0u, 0u, FALSE, &timeout);
+        ServiceWriter();
+        if (g_ring.lost != lostLogged) {
+            const unsigned int lost = g_ring.lost;
+            LogInfo("[LOG] Cola del registro llena: %u lineas perdidas en esta sesion.", lost);
+            lostLogged = g_ring.lost;
+        }
+        void (*tick)(unsigned long) = g_logTick;
+        if (tick) {
+            __try {
+                tick(AnyLink_NowMs());
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                g_logTick = NULL;
+            }
+        }
+    }
+    ServiceWriter();
+    return 0;
+}
+
+void PushLine(const char* line, unsigned int len) {
+    BYTE irql = 0u;
+    RingLock(&irql);
+    g_ring.Push(line, len);
+    RingUnlock(&irql);
+}
+#endif
+
 void WriteLogLine(const char* level, const char* fmt, va_list args) {
     char buffer[512];
     _vsnprintf(buffer, sizeof(buffer), fmt, args);
     buffer[sizeof(buffer) - 1] = '\0';
 
 #ifdef _XBOX
-    EnsureLogCriticalSection();
     char lineBuf[600];
+    const DWORD now = AnyLink_NowMs();
     int lineLen = _snprintf(lineBuf, sizeof(lineBuf) - 1, "[%s] [%lu] %s\r\n",
-                            level, static_cast<unsigned long>(AnyLink_NowMs()), buffer);
+                            level, static_cast<unsigned long>(now), buffer);
     if (lineLen <= 0) return;
     if (lineLen >= static_cast<int>(sizeof(lineBuf))) lineLen = static_cast<int>(sizeof(lineBuf)) - 1;
     lineBuf[lineLen] = '\0';
 
+    if (InterlockedCompareExchange(&g_async, 0, 0) != 0) {
+        const LogVerdict v = g_session.Decide(level[0] == 'E', buffer, static_cast<unsigned int>(lineLen), now);
+        if (v == LOG_DROP) return;
+        PushLine(lineBuf, static_cast<unsigned int>(lineLen));
+        if (v == LOG_KEEP_AND_NOTICE) {
+            const int n = _snprintf(lineBuf, sizeof(lineBuf) - 1,
+                                    "[INFO] [%lu] [LOG] Tope de %u KB por sesion alcanzado: desde aqui solo errores y latidos.\r\n",
+                                    static_cast<unsigned long>(now), kLogSessionBytes / 1024u);
+            if (n > 0) PushLine(lineBuf, static_cast<unsigned int>(n));
+        }
+        KeSetEvent(&g_logEvent, 0, FALSE);
+        return;
+    }
+    if (KeGetCurrentIrql360() >= 2u) return; // sin hilo todavia y en un DPC: no hay donde escribir
+    EnsureLogCriticalSection();
     EnterCriticalSection(&g_logCs);
-    bool wrote = false;
-    if (g_logPath[0] != '\0') {
-        FILE* f = fopen(g_logPath, "a");
-        if (!f) {
-            EnsureParentDirs(g_logPath);
-            f = fopen(g_logPath, "a");
-        }
-        if (f) {
-            fwrite(lineBuf, 1u, static_cast<size_t>(lineLen), f);
-            fflush(f);
-            fclose(f);
-            wrote = true;
-        }
-    }
-    if (!wrote) {
-        AppendRawNtLog(lineBuf, static_cast<ULONG>(lineLen));
-    }
+    AppendToDisk(lineBuf, static_cast<unsigned int>(lineLen), NULL);
     LeaveCriticalSection(&g_logCs);
 #else
     if (g_logPath[0] == '\0') return;
-    FILE* f = fopen(g_logPath, "a");
+    FILE* f = fopen(g_logPath, "ab");
     if (f) {
-        fprintf(f, "[%s] %s\n", level, buffer);
+        fprintf(f, "[%s] %s\r\n", level, buffer);
         fflush(f);
         fclose(f);
     }
@@ -338,8 +478,9 @@ void WriteLogLine(const char* level, const char* fmt, va_list args) {
 }
 } // namespace
 
-void LogInitEarly() {
+void LogInitEarly(bool internalMemory) {
 #ifdef _XBOX
+    g_logInternalOk = internalMemory;
     EnsureLogCriticalSection();
     EnterCriticalSection(&g_logCs);
     EnsureLogDriveSymlinks();
@@ -355,6 +496,8 @@ void LogInitEarly() {
         AppendRawNtLog(banner, static_cast<ULONG>(blen));
     }
     LeaveCriticalSection(&g_logCs);
+#else
+    (void)internalMemory;
 #endif
 }
 
@@ -395,16 +538,20 @@ void LogInit(const char* logFilePath) {
             const long size = ftell(probe);
             fclose(probe);
             if (size > 262144L) {
+#ifdef _XBOX
+                ArchiveLog();
+#else
                 char oldPath[272];
                 _snprintf(oldPath, sizeof(oldPath) - 1, "%s.old", g_logPath);
                 oldPath[sizeof(oldPath) - 1] = '\0';
                 remove(oldPath);
                 rename(g_logPath, oldPath);
+#endif
             }
         }
     }
 
-    FILE* f = fopen(g_logPath, "a");
+    FILE* f = fopen(g_logPath, "ab");
     if (!f) {
         const char* drives[8];
         int driveCount = 0;
@@ -436,7 +583,7 @@ void LogInit(const char* logFilePath) {
             candidates[1][sizeof(candidates[1]) - 1] = '\0';
             for (int ci = 0; ci < 2 && !f; ++ci) {
                 EnsureParentDirs(candidates[ci]);
-                FILE* fb = fopen(candidates[ci], "a");
+                FILE* fb = fopen(candidates[ci], "ab");
                 if (fb) {
                     _snprintf(g_logPath, sizeof(g_logPath), "%s", candidates[ci]);
                     g_logPath[sizeof(g_logPath) - 1] = '\0';
@@ -446,7 +593,7 @@ void LogInit(const char* logFilePath) {
         }
     }
     if (f) {
-        fprintf(f, "\n=== AnyLink 360 Plugin iniciado (Standalone Retail) v%s [%s] build=%s ===\n",
+        fprintf(f, "\r\n=== AnyLink 360 Plugin iniciado (Standalone Retail) v%s [%s] build=%s ===\r\n",
                 ANYLINK_RELEASE_VERSION_STR, kLogVariantName, ANYLINK_BUILD_ID);
         fflush(f);
         fclose(f);
@@ -463,6 +610,77 @@ void LogInit(const char* logFilePath) {
         }
     }
     LeaveCriticalSection(&g_logCs);
+#endif
+}
+
+void LogStartWriter() {
+#ifdef _XBOX
+    if (g_logThread != NULL) return;
+    EnsureLogCriticalSection();
+    char* mem = static_cast<char*>(SysMem_Alloc(kLogRingBytes + kLogBatchBytes));
+    if (!mem) {
+        LogError("[LOG] Sin memoria para el hilo del registro; se sigue escribiendo al momento.");
+        return;
+    }
+    g_ring.Init(mem, kLogRingBytes);
+    g_batch = mem + kLogRingBytes;
+    g_session.Init(kLogSessionBytes);
+    g_writer.Init(kLogRotateBytes);
+    KeInitializeEvent(&g_logEvent, 1u /* SynchronizationEvent */, FALSE);
+    InterlockedExchange(&g_logStop, 0);
+    __lwsync();
+    DWORD status = 0u;
+    g_logThread = WifiSys_StartThread(LogThreadProc, 0x8000u, &status);
+    if (!g_logThread) {
+        SysMem_Free(mem);
+        LogError("[LOG] No se pudo crear el hilo del registro (0x%08X); se sigue escribiendo al momento.",
+                 static_cast<unsigned>(status));
+        return;
+    }
+    InterlockedExchange(&g_async, 1);
+#endif
+}
+
+void LogFlush(unsigned long maxMs) {
+#ifdef _XBOX
+    if (InterlockedCompareExchange(&g_async, 0, 0) == 0) return;
+    const DWORD start = AnyLink_NowMs();
+    KeSetEvent(&g_logEvent, 0, FALSE);
+    while ((g_ring.Used() != 0u || InterlockedCompareExchange(&g_writing, 0, 0) != 0) &&
+           AnyLink_NowMs() - start < maxMs) {
+        Sleep(5);
+    }
+#else
+    (void)maxMs;
+#endif
+}
+
+void LogStopWriter() {
+#ifdef _XBOX
+    if (g_logThread == NULL) return;
+    g_logTick = NULL;
+    LogFlush(1000u);
+    InterlockedExchange(&g_async, 0);
+    InterlockedExchange(&g_logStop, 1);
+    KeSetEvent(&g_logEvent, 0, FALSE);
+    WaitForSingleObject(g_logThread, 1500);
+    CloseHandle(g_logThread);
+    g_logThread = NULL;
+    // El anillo no se libera: una linea a medio copiar en otro hilo aun lo toca.
+#endif
+}
+
+void LogWake() {
+#ifdef _XBOX
+    if (InterlockedCompareExchange(&g_async, 0, 0) != 0) KeSetEvent(&g_logEvent, 0, FALSE);
+#endif
+}
+
+void LogSetTick(void (*fn)(unsigned long nowMs)) {
+#ifdef _XBOX
+    g_logTick = fn;
+#else
+    (void)fn;
 #endif
 }
 

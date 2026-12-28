@@ -734,6 +734,107 @@ struct UsbEnetRtl8153ErrorPolicy {
     }
 };
 
+// Envio atascado con el enlace arriba: hay transferencias en vuelo y ninguna termina. El
+// adaptador ya no vuelve solo; se reinicia ese aparato, pocas veces por arranque.
+struct UsbEnetTxStall {
+    // kSelfMs: chipsets con recuperacion propia (hasta 5 vencimientos de 5 s), que va primero.
+    enum { kStallMs = 8000, kSelfMs = 40000, kMaxResets = 3 };
+    uint32_t sinceMs;
+    uint32_t lastDone;
+    uint32_t resets;
+    bool     waiting;
+
+    // true: toca reiniciar el adaptador.
+    bool Step(uint32_t nowMs, bool linkUp, uint32_t pending, uint32_t done, bool selfRecovers = false) {
+        if (!linkUp || pending == 0u || done != lastDone || !waiting) {
+            waiting = linkUp && pending != 0u;
+            lastDone = done;
+            sinceMs = nowMs;
+            return false;
+        }
+        if (nowMs - sinceMs < static_cast<uint32_t>(selfRecovers ? kSelfMs : kStallMs) || resets >= static_cast<uint32_t>(kMaxResets))
+            return false;
+        ++resets;
+        sinceMs = nowMs;
+        return true;
+    }
+};
+
+// #59: reenvio de una peticion RX/interrupcion que acabo con error. Reenviarla
+// siempre desde el propio completado convierte un endpoint parado en un bucle
+// sin pausa dentro del DPC de USBD. Un error aislado se reenvia al momento; a
+// partir de kMaxImmediateErrors seguidos la peticion se aparca y la repone el
+// temporizador de 1 s del chipset.
+struct UsbEnetErrorResubmitPolicy {
+    static const uint32_t kMaxImmediateErrors = 8u;
+    // Una cancelacion no cuenta: la pide el propio driver.
+    static bool AllowImmediate(uint32_t& consecutiveErrors, uint32_t ntStatus) {
+        if (static_cast<int32_t>(ntStatus) >= 0) {
+            consecutiveErrors = 0u;
+            return true;
+        }
+        if (ntStatus == 0xC0000120u) return true; // STATUS_CANCELLED
+        if (consecutiveErrors < kMaxImmediateErrors) {
+            ++consecutiveErrors;
+            return true;
+        }
+        return false;
+    }
+};
+
+// #59 (solo diag_verbose=1): primeras 5 transferencias de cada tipo tras cada
+// subida de enlace. Record solo guarda en memoria (se llama a DISPATCH_LEVEL
+// con NicLock); el hilo pasivo saca los eventos y los escribe en el log.
+struct UsbEnetTransferTrace {
+    enum Kind { TxSubmit = 0, TxComplete = 1, RxComplete = 2, KindCount = 3 };
+    enum { kPerKind = 5, kCapacity = 15 };
+    struct Event {
+        uint32_t kind;
+        uint32_t seq;
+        uint32_t length;      // bytes pedidos
+        uint32_t transferred; // bytes hechos (0 en TxSubmit)
+        uint32_t buffer;
+        uint32_t status;      // 0 en TxSubmit
+        uint32_t timeMs;
+    };
+    Event events[kCapacity];
+    uint32_t head;
+    uint32_t tail;
+    uint32_t counts[KindCount];
+    bool linkUp;
+
+    void ObserveLink(bool up) {
+        if (up && !linkUp) {
+            head = tail = 0u;
+            for (uint32_t i = 0u; i < KindCount; ++i) counts[i] = 0u;
+        }
+        linkUp = up;
+    }
+    void Record(bool verbose, Kind kind, uint32_t length, uint32_t transferred,
+                uint32_t buffer, uint32_t status, uint32_t timeMs) {
+        if (!linkUp || counts[kind] >= kPerKind) return;
+        const uint32_t seq = ++counts[kind];
+        if (!verbose || tail >= kCapacity) return;
+        Event& e = events[tail++];
+        e.kind = kind;
+        e.seq = seq;
+        e.length = length;
+        e.transferred = transferred;
+        e.buffer = buffer;
+        e.status = status;
+        e.timeMs = timeMs;
+    }
+    bool Pending() const { return head < tail; }
+    bool Pop(Event& out) {
+        if (!Pending()) return false;
+        out = events[head++];
+        return true;
+    }
+    static const char* KindName(uint32_t kind) {
+        return kind == TxSubmit ? "TX envio" : (kind == TxComplete ? "TX fin" : "RX fin");
+    }
+};
+
 // Longitud exacta del registro TX de RTL8153/B (padding a 4B + cabecera 8B + trama)
 // que CountXmitTrackerFrames debe restar de Transfer.BufferLength.
 static inline uint32_t UsbEnetLogic_Rtl8153TxFramedLength(uint32_t aggregateOffset,

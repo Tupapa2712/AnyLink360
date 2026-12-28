@@ -1,6 +1,8 @@
-﻿#include "dongle_ini.h"
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
+#include "dongle_ini.h"
 #include "firmware_store.h"
 #include "logger.h"
+#include "sys_mem.h"
 #include "bt_chipset_db.h"
 
 #include <stdio.h>
@@ -91,7 +93,7 @@ u32 ParseQuirks(const char* value) {
     return mask;
 }
 
-void FinalizeProfile(DongleIniProfile& cur, const char* sourcePath) {
+void FinalizeProfile(DongleIniProfile& cur) {
     if (!cur.vid || !cur.pid) {
         ClearProfile(cur);
         return;
@@ -105,18 +107,16 @@ void FinalizeProfile(DongleIniProfile& cur, const char* sourcePath) {
     }
     if (g_profileCount < kDongleIniMaxProfiles) {
         cur.valid = true;
-        _snprintf(cur.sourcePath, sizeof(cur.sourcePath) - 1u, "%s", sourcePath ? sourcePath : "");
-        cur.sourcePath[sizeof(cur.sourcePath) - 1u] = '\0';
         g_profiles[g_profileCount++] = cur;
     }
     ClearProfile(cur);
 }
 
-void ParseLine(char* line, DongleIniProfile& cur, bool& haveCur, const char* sourcePath) {
+void ParseLine(char* line, DongleIniProfile& cur, bool& haveCur) {
     Trim(line);
     if (line[0] == '\0' || line[0] == '#' || line[0] == ';') return;
     if (line[0] == '[') {
-        if (haveCur) FinalizeProfile(cur, sourcePath);
+        if (haveCur) FinalizeProfile(cur);
         ClearProfile(cur);
         haveCur = true;
         return;
@@ -179,12 +179,18 @@ bool DongleIni_Reload(const char* appsDir) {
         InterlockedExchange(&g_cacheSeq, 1);
         return false;
     }
-    static char buf[4096];
-    memset(buf, 0, sizeof(buf));
-    size_t n = FwStore_ReadAt(&f, 0u, reinterpret_cast<u8*>(buf), sizeof(buf) - 1u);
+    const u32 kBuf = 4096u;
+    char* const buf = static_cast<char*>(SysMem_Alloc(kBuf));
+    if (!buf) {   // como si no hubiera dongle.ini: valen los adaptadores conocidos
+        FwStore_Close(&f);
+        LogError("[DONGLE-INI] Sin memoria para leer %s.", path);
+        InterlockedExchange(&g_cacheSeq, 1);
+        return false;
+    }
+    memset(buf, 0, kBuf);
+    size_t n = FwStore_ReadAt(&f, 0u, reinterpret_cast<u8*>(buf), kBuf - 1u);
     FwStore_Close(&f);
     buf[n] = '\0';
-    const char* srcPath = path;
     DongleIniProfile cur;
     ClearProfile(cur);
     bool haveCur = false;
@@ -192,11 +198,12 @@ bool DongleIni_Reload(const char* appsDir) {
     while (*p) {
         char* nl = strchr(p, '\n');
         if (nl) *nl = '\0';
-        ParseLine(p, cur, haveCur, srcPath);
+        ParseLine(p, cur, haveCur);
         if (!nl) break;
         p = nl + 1;
     }
-    if (haveCur) FinalizeProfile(cur, srcPath);
+    if (haveCur) FinalizeProfile(cur);
+    SysMem_Free(buf);
     InterlockedExchange(&g_cacheSeq, 1);
     if (g_profileCount > 0) {
         LogInfo("[DONGLE-INI] Cargados %d perfil(es) desde %s.", g_profileCount, path);

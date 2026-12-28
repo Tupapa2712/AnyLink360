@@ -11,6 +11,7 @@
 
 #include "../core/compat.h"
 #include "usbd.h"
+#include "in_park.h"
 
 /* a transfer block plus what its completion reports; the block must stay first */
 struct xa_xfer {
@@ -21,6 +22,7 @@ struct xa_xfer {
 	u8 *buffer;
 	u32 size;
 	u8 ep;     /* IN transfers: the endpoint, for the receive ring */
+	struct in_park park; /* IN transfers: taken out after too many errors in a row */
 };
 
 #define XA_XFER_IN_COUNT 2 /* outstanding transfers per IN endpoint */
@@ -44,10 +46,8 @@ void XaCallDpc(struct kdpc360 *dpc, void *context, void *arg1, void *arg2);
 
 /* sets up the call queue's DPC; needs ke_dpc and usbd filled in */
 void xa_usbd_calls_init(void);
-/* Modo compatible (kernels sin la direccion del DPC de Usbd): ejecuta las
- * operaciones USBD directamente en el hilo que las pide en vez de encolarlas
- * a un DPC de 17559. Usado por el puente xw en 17349/17489. */
-void xa_usbd_set_direct(int on);
+/* the kernel isn't the known one: take the processor from Aj_UsbdProcessor at every call */
+void xa_usbd_follow_cpu(int on);
 
 /* queue a transfer whose block is filled in; 0 or a negative error. Completion (or a
  * failure to queue) is reported through x->done and x->status. */
@@ -64,6 +64,8 @@ void xa_usbd_drain(void);
 /* steady-state OUT mode: on = xa_usb_bulk_out submits without blocking the driver thread
  * (fire-and-forget). Off during firmware/radio bring-up, where OUT is synchronous. */
 void xa_usb_out_async(int on);
+/* 1 while Usbd holds the OUT transfer: its buffer can't be freed */
+int xa_usb_out_pending(const struct xa_usb *usb);
 
 /*
  * Bulk IN, kept flowing as xone's URBs are: each completion (on Usbd's DPC) copies the
@@ -72,6 +74,9 @@ void xa_usb_out_async(int on);
  * drains the ring with xa_usb_rx_next().
  */
 int xa_usb_start_in(struct xa_usb *usb, struct xa_xfer *x, u8 ep, u8 *buf, u32 size);
+
+/* thread: puts back the IN transfers that errors took out (in_park.h) */
+void xa_usb_in_service(struct xa_usb *usb, u32 now);
 
 /* the most one EHCI transfer descriptor covers, counted from the buffer's page start.
  * An IN transfer must fit in one: Usbd sets no alternate-next pointer, so after a short
@@ -119,8 +124,14 @@ void xw_bridge_add_device(void *node);
 int  xw_bridge_is_device(void *node);
 void xw_bridge_remove_device(void *node);
 void xw_bridge_tick(void);
+int  xw_bridge_port_used(void);
 int  xw_bridge_audio_active(void);
 int  Aj_UsbdRescanBlocked(void);
+unsigned char Aj_UsbdProcessor(void); /* target_processor (cpu + 1) of Usbd's DPC */
+void Aj_HudBeat(int running);
+/* stack high-water mark of a thread without a heartbeat (diag_verbose=1); running 0: about to end */
+enum { AJ_STACK_FILES = 0, AJ_STACK_TEAM, AJ_STACK_INIT };
+void Aj_StackMark(int which, int running);
 void xw_bridge_boot_rescan(void);
 void xw_bridge_shutdown(void);
 
@@ -143,5 +154,6 @@ void xa_bridge_add_device(void *node);
 int  xa_bridge_is_device(void *node);
 void xa_bridge_remove_device(void *node);
 void xa_bridge_tick(void);
+int  xa_bridge_running(void);
 void xa_bridge_shutdown(void);
 int  xa_bridge_get_status(struct xa_link_status *out);

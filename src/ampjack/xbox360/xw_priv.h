@@ -99,6 +99,7 @@ struct xw_port {
 	struct gip_client *gc;
 	int pad; /* the xa_xinput slot, or -1 */
 	int in_started;
+	struct in_park park; /* the IN transfer, taken out after too many errors in a row */
 	int fb_mark;  /* the start fallback: 1 = seen (counting IN from fb_rx), 2 = reported */
 	u32 fb_rx;
 	u64 fb_time;

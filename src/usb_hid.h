@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -13,6 +14,9 @@ class AudioCapture;
 // ---------------------------------------------------------------------------
 
 static const int HID_USB_MAX_SLOTS = 4;
+// Mandos: los 4 slots y, detras, los demas puertos de un adaptador de GameCube
+// (HID_USB_MAX_SLOTS + puerto). Valen en las funciones de mando, no en las de estado.
+static const int HID_USB_SOURCES = 8;
 
 struct HidUsbStatus {
     u8  attached;
@@ -78,6 +82,15 @@ u32  HidUsb_GetSlotCount();    // HID_USB_MAX_SLOTS
 bool HidUsb_ConsumeGuidePressed();
 bool HidUsb_ConsumeSlotGuidePressed(u32 index);
 void HidUsb_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
+
+// Freno de bucle conectar/desconectar (#55): true mientras dura el bloqueo.
+bool HidUsb_IsLoopBlocked(u16 vid, u16 pid);
+// Informe de dispositivo: el hilo HID lee los descriptores del slot.
+void HidUsb_RequestDescriptors(u32 index);
+// Diagnostico: conexiones acumuladas, reportes perdidos, errores y lecturas de
+// estado fallidas del slot.
+void HidUsb_GetDiagCounters(u32 index, u32& outAttaches, u32& outDropped,
+                            u32& outErrors, u32& outSnapshotFails);
 
 // Configuracion (persistida en config.ini).
 void HidUsb_SetEnabled(bool enabled);

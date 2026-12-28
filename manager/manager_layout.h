@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // AnyLink 360 Manager: matematicas puras de video/layout/texto para Xbox 360.
@@ -10,9 +11,29 @@ struct ManagerVideoModeIn {
     bool wideScreen;
 };
 
+// Ajustes de imagen que elige el usuario (screen_aspect y text_size de config.ini).
+enum ManagerAspectPref { MANAGER_ASPECT_AUTO = 0, MANAGER_ASPECT_4X3, MANAGER_ASPECT_16X9, MANAGER_ASPECT_COUNT };
+
+// Rejilla del texto. En la via de siempre (HD 16:9) la letra mide 8 x 8 por la escala. Con
+// smooth el paso es un numero entero de pixeles de la pantalla, nunca menos de 8, para que
+// no se pierdan columnas; con compact la letra es ademas mas alta que ancha.
+struct ManagerTextGrid {
+    float floorScale;       // escala minima
+    float pixelX;           // pixeles reales por unidad horizontal del lienzo
+    bool  smooth;
+    bool  compact;
+};
+
+// width y height son el lienzo en el que se dibuja, de pixeles cuadrados. realWidth y
+// realHeight, el backbuffer: a 640x480 panoramico el lienzo mide 853x480.
 struct ManagerLayoutInfo {
     int width;
     int height;
+    int realWidth;
+    int realHeight;
+    bool compact;           // una columna y letra grande: SD, 4:3 o texto grande
+    float bodyScale;        // texto normal de la maqueta compacta
+    ManagerTextGrid text;
     float aspect;
     bool is4x3;
     float scaleX;
@@ -22,6 +43,25 @@ struct ManagerLayoutInfo {
     float safeMarginX;
     float safeMarginY;
 };
+
+struct ManagerHubBars {
+    float top;
+    float height;
+    float gap;
+};
+
+// Filas del menu principal: el alto se reparte entre las entradas para no invadir
+// la capsula de estado (badgeY) ni el pie, incluso con 10 en 640x480.
+static inline ManagerHubBars Manager_HubBars(float safeT, float safeH, float u, float badgeY, int count, bool advanced) {
+    ManagerHubBars b;
+    b.top = safeT + safeH * ((count > 6) ? 0.15f : (advanced ? 0.18f : 0.205f));
+    b.gap = safeH * ((count > 6) ? 0.013f : (advanced ? 0.019f : 0.024f));
+    b.height = (badgeY - 8.0f * u - b.top - b.gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+    const float maxH = safeH * (count > 6 ? 0.088f : (advanced ? 0.079f : 0.094f));
+    if (b.height > maxH) b.height = maxH;
+    if (b.height < 20.0f * u) b.height = 20.0f * u;
+    return b;
+}
 
 struct ManagerTextFitResult {
     bool canDraw;
@@ -87,7 +127,8 @@ static inline int Manager_BuildBackbufferCandidates(const ManagerVideoModeIn& vm
     return n;
 }
 
-static inline ManagerLayoutInfo Manager_ComputeLayout(int w, int h, bool wideScreen) {
+static inline ManagerLayoutInfo Manager_ComputeLayout(int w, int h, bool wideScreen,
+                                                     int aspectPref = MANAGER_ASPECT_AUTO, bool largeText = false) {
     ManagerLayoutInfo info;
     bool valid = (w >= 320 && w <= 1920 && h >= 240 && h <= 1080);
     if (!valid) {
@@ -95,20 +136,43 @@ static inline ManagerLayoutInfo Manager_ComputeLayout(int w, int h, bool wideScr
         h = 720;
         wideScreen = true; // fallback 16:9 seguro si XGetVideoMode devolvio basura
     }
+    if (aspectPref == MANAGER_ASPECT_4X3) wideScreen = false;
+    else if (aspectPref == MANAGER_ASPECT_16X9) wideScreen = true;
+    info.realWidth = w;
+    info.realHeight = h;
+    // La forma de la imagen la dice el modo de video, no ancho/alto: 640x480 y 720x576
+    // tambien pueden ser panoramicos, con pixeles que no son cuadrados.
+    const bool square = wideScreen && h > 576 && w * 2 >= h * 3;
+    if (!square) {
+        const int v = wideScreen ? (h * 16 + 4) / 9 : (h * 4 + 1) / 3;
+        const int diff = v > w ? v - w : w - v;
+        if (diff * 100 > w) w = v;
+    }
     info.width = w;
     info.height = h;
     info.aspect = static_cast<float>(w) / static_cast<float>(h);
     if (!Manager_FiniteF(info.aspect) || info.aspect <= 0.01f) info.aspect = 16.0f / 9.0f;
-    // 4:3 si la consola no esta en modo wide o si la relacion fisica es 4:3
-    // (640x480, 1024x768, etc.). 848x480/1280x720/1920x1080 quedan 16:9.
-    info.is4x3 = (!wideScreen) || (info.aspect < 1.5f);
+    info.is4x3 = !wideScreen;
+    info.compact = !wideScreen || h <= 576 || largeText;
     info.scaleX = static_cast<float>(w) / 1280.0f;
     info.scaleY = static_cast<float>(h) / 720.0f;
     if (!Manager_FiniteF(info.scaleX) || info.scaleX <= 0.0f) info.scaleX = 1.0f;
     if (!Manager_FiniteF(info.scaleY) || info.scaleY <= 0.0f) info.scaleY = 1.0f;
-    info.uiScale = (info.scaleX < info.scaleY) ? info.scaleX : info.scaleY;
+    info.uiScale = (info.compact || info.scaleY < info.scaleX) ? info.scaleY : info.scaleX;
     if (!Manager_FiniteF(info.uiScale) || info.uiScale <= 0.01f) info.uiScale = 1.0f;
-    info.textScaleFloor = (w <= 900 || h <= 650) ? 1.0f : 0.9f;
+    info.textScaleFloor = 0.9f;
+    info.bodyScale = 1.6f * info.uiScale;
+    if (info.compact) {
+        const float lines = static_cast<float>(h) / 480.0f;
+        info.bodyScale = 1.25f * (0.55f + 0.45f * lines) * (largeText ? 1.2f : 1.0f);
+        if (wideScreen && h > 576) info.bodyScale = 2.2f * info.uiScale;    // texto grande en HD
+        info.textScaleFloor = info.bodyScale * 0.8f;
+        if (info.textScaleFloor < 1.0f) info.textScaleFloor = 1.0f;
+    }
+    info.text.floorScale = info.textScaleFloor;
+    info.text.pixelX = static_cast<float>(info.realWidth) / static_cast<float>(w);
+    info.text.smooth = info.compact || info.realWidth != w;
+    info.text.compact = info.compact;
     info.safeMarginX = static_cast<float>(w) * 0.05f;
     info.safeMarginY = static_cast<float>(h) * 0.05f;
     if (!Manager_FiniteF(info.safeMarginX) || info.safeMarginX < 1.0f) info.safeMarginX = 1.0f;
@@ -124,62 +188,67 @@ static inline float Manager_ClampScale(float scale, float floorVal) {
     return scale;
 }
 
-static inline float Manager_EffectiveTextScale(float scale, float textScaleFloor, bool is4x3) {
-    scale = Manager_ClampScale(scale, textScaleFloor);
-    if (is4x3) scale *= 0.93f;
-    return scale;
+static const int kManagerMinGlyphW = 8;         // pixeles reales
+static const float kManagerMinGlyphH = 12.8f;
+
+// Ancho de cada letra, separacion incluida, en unidades del lienzo.
+static inline float Manager_TextAdvance(float scale, const ManagerTextGrid& g) {
+    scale = Manager_ClampScale(scale, g.floorScale);
+    if (!g.smooth) return 8.0f * scale;
+    int px = static_cast<int>(8.0f * scale * g.pixelX + 0.5f);
+    if (px < kManagerMinGlyphW) px = kManagerMinGlyphW;
+    return static_cast<float>(px) / g.pixelX;
 }
 
-static inline float Manager_MeasureTextWidth(int charCount, float scale,
-                                             float textScaleFloor, bool is4x3) {
-    if (charCount <= 0) return 0.0f;
-    const float eff = Manager_EffectiveTextScale(scale, textScaleFloor, is4x3);
-    return static_cast<float>(charCount) * (8.0f * eff);
+static inline float Manager_TextHeight(float scale, const ManagerTextGrid& g) {
+    scale = Manager_ClampScale(scale, g.floorScale);
+    if (!g.compact) return 8.0f * scale;
+    const float h = 10.4f * scale;
+    return h < kManagerMinGlyphH ? kManagerMinGlyphH : h;
 }
 
-static inline ManagerTextFitResult Manager_ComputeTextFit(
-    int charCount,
-    float maxWidthPx,
-    float maxScale,
-    float minScale,
-    bool is4x3,
-    float textScaleFloor
-) {
+static inline float Manager_MeasureTextWidth(int charCount, float scale, const ManagerTextGrid& g) {
+    return charCount <= 0 ? 0.0f : static_cast<float>(charCount) * Manager_TextAdvance(scale, g);
+}
+
+static inline ManagerTextFitResult Manager_ComputeTextFit(int charCount, float maxWidthPx, float maxScale,
+                                                          float minScale, const ManagerTextGrid& g) {
     ManagerTextFitResult r;
     r.canDraw = false;
     r.truncated = false;
     r.scale = 1.0f;
     r.maxChars = 0;
     if (charCount <= 0) return r;
-    if (!Manager_FiniteF(maxWidthPx) || !(maxWidthPx > 8.0f)) return r;
-    float floorVal = textScaleFloor;
+    if (!Manager_FiniteF(maxWidthPx) || !(maxWidthPx > 0.0f)) return r;
+    float floorVal = g.floorScale;
     if (!Manager_FiniteF(floorVal) || floorVal <= 0.05f) floorVal = 1.0f;
     if (floorVal > 8.0f) floorVal = 8.0f;
-    float mn = Manager_ClampScale(minScale, floorVal);
+    const float mn = Manager_ClampScale(minScale, floorVal);
     float mx = Manager_FiniteF(maxScale) ? maxScale : mn;
     if (mx > 8.0f) mx = 8.0f;
     if (mx < mn) mx = mn;
-    const float compact = is4x3 ? 0.93f : 1.0f;
-    const float denom = static_cast<float>(charCount) * 8.0f * compact;
-    if (!(denom > 0.0f) || !Manager_FiniteF(denom)) return r;
-    float rawFit = maxWidthPx / denom;
-    if (!Manager_FiniteF(rawFit)) return r;
-    float chosen = (rawFit < mx) ? rawFit : mx;
-    if (!(chosen >= mn)) {
+    float chosen = maxWidthPx / (static_cast<float>(charCount) * 8.0f);
+    if (g.smooth) {
+        // El mayor paso entero que cabe. El margen absorbe el redondeo del que mide antes.
+        const float px = static_cast<float>(static_cast<int>(maxWidthPx * g.pixelX / static_cast<float>(charCount) + 0.05f));
+        chosen = Manager_TextAdvance(mx, g) * static_cast<float>(charCount) <= maxWidthPx + 0.05f * static_cast<float>(charCount)
+                 ? mx : px / (8.0f * g.pixelX);
+        if (px < static_cast<float>(kManagerMinGlyphW)) chosen = 0.0f;
+    }
+    if (!Manager_FiniteF(chosen)) return r;
+    if (chosen > mx) chosen = mx;
+    r.canDraw = true;
+    if (!(chosen >= mn) && !(g.smooth && chosen > 0.0f &&
+                             Manager_TextAdvance(chosen, g) >= Manager_TextAdvance(mn, g) - 0.001f)) {
         // No cabe ni al minimo legible: se dibuja truncado con "..." al minimo.
-        r.canDraw = true;
         r.truncated = true;
         r.scale = mn;
-        const float eff = Manager_EffectiveTextScale(mn, floorVal, is4x3);
-        const float charW = 8.0f * ((eff > 0.0f) ? eff : floorVal);
-        int maxChars = (charW > 0.0f) ? static_cast<int>(maxWidthPx / charW) : 1;
-        if (maxChars < 1) maxChars = 1;
+        int maxChars = static_cast<int>(maxWidthPx / Manager_TextAdvance(mn, g) + (g.smooth ? 0.01f : 0.0f));
+        if (maxChars < 1) r.canDraw = false;
         if (maxChars > 250) maxChars = 250;
         r.maxChars = maxChars;
         return r;
     }
-    r.canDraw = true;
-    r.truncated = false;
     r.scale = chosen;
     r.maxChars = charCount;
     return r;

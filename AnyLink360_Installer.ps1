@@ -1,8 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # ============================================================================
-#  AnyLink 360 v5.0 - Windows Installer
+#  AnyLink 360 v6.0 - Windows Installer
 # ----------------------------------------------------------------------------
 #  Installs the AnyLink 360 plugin + Manager onto an Xbox 360 internal HDD,
 #  either from a drive mounted on the PC or over FTP.
+#
+#  AnyLink360_Installer.exe is the recommended way: it keeps a backup, undoes an
+#  interrupted installation and can go back. This script has no rollback; it only
+#  avoids deleting anything before the new files are in place.
 #
 #  What it does:
 #    1. Picks the right plugin build (RGH/JTAG  vs  ABadAvatar+XeUnshackle).
@@ -11,7 +16,7 @@
 #    4. Copies the Manager app + Aurora cover art.
 #    5. Reads/edits DashLaunch launch.ini: finds a free plugin slot and
 #       registers AnyLink360.xex.
-#    6. Detects conflicting plugins (UsbdSecPatch, hiddriver.xex) and warns.
+#    6. Detects conflicting plugins and asks one by one before removing them.
 #    7. Optional: checks for a Bluetooth firmware file and warns if the dongle
 #       needs it (Realtek RTL8761B/BU).
 #
@@ -42,9 +47,29 @@ function Write-Err  { param([string]$m) Write-Host "  [XX] $m" -ForegroundColor 
 
 Write-Host ""
 Write-Host "======================================================" -ForegroundColor Magenta
-Write-Host "  AnyLink 360 v5.0  -  Windows Installer"             -ForegroundColor Magenta
+Write-Host "  AnyLink 360 v6.0  -  Windows Installer"             -ForegroundColor Magenta
 Write-Host "======================================================" -ForegroundColor Magenta
 Write-Host ""
+
+function Test-XboxInternalHdd {
+    param([string]$DriveLetter)
+    # Devuelve "hdd", "usb-flash", "external" o "unknown".
+    try {
+        $di = [System.IO.DriveInfo]::new(($DriveLetter.TrimEnd('\') + "\"))
+        if ($di.DriveType -eq [System.IO.DriveType]::Removable) { return "usb-flash" }
+        try {
+            $logical = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($DriveLetter.TrimEnd('\'))'" -ErrorAction Stop
+            $part    = Get-CimAssociatedInstance -InputObject $logical -ResultClassName Win32_DiskPartition -ErrorAction Stop
+            $disk    = Get-CimAssociatedInstance -InputObject $part -ResultClassName Win32_DiskDrive -ErrorAction Stop
+            $media   = [string]$disk.MediaType
+            if ($media -match 'External')  { return "external" }
+            if ($media -match 'Removable') { return "usb-flash" }
+        } catch { }
+        return "hdd"
+    } catch {
+        return "unknown"
+    }
+}
 
 # ---------------------------------------------------------------------------
 # 1. Choose the plugin variant (hack type)
@@ -67,6 +92,13 @@ $pluginSrc = if ($variant -eq "1") {
 if (-not (Test-Path $pluginSrc)) { Write-Err "Missing plugin file: $pluginSrc"; exit 1 }
 
 $managerSrc   = Join-Path $ScriptDir "Apps\AnyLink 360 Manager\default.xex"
+# Plugin and Manager always go together and from the same build.
+if (-not (Test-Path $managerSrc)) { Write-Err "Missing Manager file: $managerSrc. Nothing was changed."; exit 1 }
+$latin = [System.Text.Encoding]::GetEncoding(28591)
+$build = [regex]::Match($latin.GetString([System.IO.File]::ReadAllBytes($pluginSrc)), 'ANYLINK_BUILD_ID=(\d{8}-\d{4}\+[0-9a-f]{8})').Groups[1].Value
+if (-not $build -or $latin.GetString([System.IO.File]::ReadAllBytes($managerSrc)).IndexOf($build, [StringComparison]::Ordinal) -lt 0) {
+    Write-Err "Plugin and Manager are from different builds. Nothing was changed."; exit 1
+}
 $nxeartSrc    = Join-Path $ScriptDir "Apps\AnyLink 360 Manager\nxeart"
 if (-not (Test-Path $nxeartSrc)) { $nxeartSrc = Join-Path $ScriptDir "aurora_assets\nxeart" }
 $assetDirSrc  = Join-Path $ScriptDir "Apps\AnyLink 360 Manager\aurora_assets"
@@ -143,7 +175,10 @@ function Copy-ToXbox {
         $dst = Join-Path $destRoot ($rel -replace '/','\')
         $dstDir = Split-Path -Parent $dst
         if (-not (Test-Path $dstDir)) { New-Item -ItemType Directory -Force $dstDir | Out-Null }
-        Copy-Item $Src $dst -Force
+        # Beside the old one first: a full disk or an unplugged drive leaves the old file.
+        Copy-Item $Src "$dst.new" -Force
+        if ((Get-FileHash "$dst.new" -Algorithm SHA256).Hash -ne (Get-FileHash $Src -Algorithm SHA256).Hash) { throw "Bad copy: $dst" }
+        Move-Item "$dst.new" $dst -Force
     } else {
         # Upload via .NET FtpWebRequest (simple, no external tools)
         $uri = "ftp://$FtpHost/$rel"
@@ -163,11 +198,11 @@ function Copy-ToXbox {
     }
 }
 
-function Read-XboxText {
+function Read-XboxBytes {
     param([string]$RelPath)
     if ($mode -eq "drive") {
         $p = Join-Path $destRoot ($RelPath -replace '/','\')
-        if (Test-Path $p) { return [System.IO.File]::ReadAllText($p) }
+        if (Test-Path $p) { return ,([System.IO.File]::ReadAllBytes($p)) }
         return $null
     } else {
         try {
@@ -177,9 +212,9 @@ function Read-XboxText {
             $ftp.Credentials = New-Object System.Net.NetworkCredential($FtpUser, $FtpPass)
             $ftp.UseBinary = $true
             $resp = $ftp.GetResponse()
-            $sr = New-Object System.IO.StreamReader($resp.GetResponseStream())
-            $txt = $sr.ReadToEnd(); $sr.Close(); $resp.Close()
-            return $txt
+            $ms = New-Object System.IO.MemoryStream
+            $resp.GetResponseStream().CopyTo($ms); $resp.Close()
+            return ,($ms.ToArray())
         } catch { return $null }
     }
 }
@@ -206,26 +241,6 @@ function Ensure-XboxDir {
     }
 }
 
-function Test-XboxInternalHdd {
-    param([string]$DriveLetter)
-    # Devuelve "hdd", "usb-flash", "external" o "unknown".
-    try {
-        $di = [System.IO.DriveInfo]::new(($DriveLetter.TrimEnd('\') + "\"))
-        if ($di.DriveType -eq [System.IO.DriveType]::Removable) { return "usb-flash" }
-        try {
-            $logical = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($DriveLetter.TrimEnd('\'))'" -ErrorAction Stop
-            $part    = Get-CimAssociatedInstance -InputObject $logical -ResultClassName Win32_DiskPartition -ErrorAction Stop
-            $disk    = Get-CimAssociatedInstance -InputObject $part -ResultClassName Win32_DiskDrive -ErrorAction Stop
-            $media   = [string]$disk.MediaType
-            if ($media -match 'External')  { return "external" }
-            if ($media -match 'Removable') { return "usb-flash" }
-        } catch { }
-        return "hdd"
-    } catch {
-        return "unknown"
-    }
-}
-
 function Remove-XboxFile {
     param([string]$RelPath)
     $rel = $RelPath -replace '\\','/'
@@ -249,78 +264,102 @@ function Remove-XboxFile {
 Write-Host ""
 Write-Step "Checking for conflicting plugins..."
 
-$launchRaw = Read-XboxText "launch.ini"
-$conflicts = @()
-if ($launchRaw) {
-    $lines = $launchRaw -split "`r?`n"
-    foreach ($line in $lines) {
-        if ($line -match '(?i)^\s*plugin\d+\s*=\s*(\S.*)$') {
-            $path = $Matches[1]
-            $slot = ($line -split '=')[0].Trim()
-            if ($path -match '(?i)UsbdSecPatch\.xex') {
-                $conflicts += [PSCustomObject]@{ Slot = $slot; Name = "UsbdSecPatch.xex" }
-            } elseif ($path -match '(?i)hiddriver') {
-                $conflicts += [PSCustomObject]@{ Slot = $slot; Name = "hiddriver360" }
-            } elseif ($path -match '(?i)BT360\.xex') {
-                $conflicts += [PSCustomObject]@{ Slot = $slot; Name = "BT360.xex (legacy)" }
-            } elseif ($path -match '(?i)(?:^|[\\/])(xw|xa)\.xex\b') {
-                $conflicts += [PSCustomObject]@{ Slot = $slot; Name = $Matches[1] + ".xex (AmpJack)" }
-            }
-        }
+# Same rows as PA_REMOVE in src\plugin_table.h (test_plugin_table compares them).
+# pattern ; file = exact file name, sub = anywhere in the path ; label
+# PLUGIN_TABLE inicio
+$conflictTable = @(
+    "blue360;sub;Blue360/BT360",
+    "bt360;sub;Blue360/BT360",
+    "bt_plugin;sub;Blue360/BT360",
+    "xbox360bt;sub;Blue360/BT360",
+    "usbdsecpatch;sub;UsbdSecPatch",
+    "xinputcapspatch;sub;XInputCapsPatch",
+    "hiddriver;sub;hiddriver360",
+    "hid_filter;sub;USB HID",
+    "hidfilter;sub;USB HID",
+    "usbhid;sub;USB HID",
+    "xboxhid;sub;USB HID",
+    "x360remap;sub;X360Remap",
+    "netusb360;sub;NetUsb360",
+    "usbnet360;sub;NetUsb360",
+    "cusbenet;sub;CUsbEnet",
+    "usbenet;sub;CUsbEnet",
+    "ampjack;sub;AmpJack",
+    "xw.xex;file;AmpJack",
+    "xw1.xex;file;AmpJack",
+    "xa.xex;file;AmpJack",
+    "usb_audio;sub;USB Audio",
+    "usbaudio;sub;USB Audio",
+    "xbaudio;sub;USB Audio"
+)
+# PLUGIN_TABLE fin
+
+function Get-ConflictLabel {
+    param([string]$Value)
+    if ($Value -match '(?i)AnyLink360') { return $null }
+    foreach ($row in $conflictTable) {
+        $pattern, $match, $label = $row -split ';'
+        $rx = [regex]::Escape($pattern)
+        if ($match -eq "file") { $rx = '(?:^|[\\/:= \t"])' + $rx + '(?:["\s;]|$)' }
+        if ($Value -match "(?i)$rx") { return $label }
     }
-}
-if ($conflicts.Count -gt 0) {
-    Write-Warn "Se detectaron plugins CONFLICTIVOS en launch.ini:"
-    foreach ($c in $conflicts) {
-        Write-Warn "  - $($c.Name) en el slot $($c.Slot)"
-    }
-    Write-Warn "AnyLink 360 YA incluye UsbdSecPatch y hiddriver360 internamente"
-    Write-Warn "(en RGH el plugin los integra; en ABadAvatar/XeUnshackle ya vienen en el"
-    Write-Warn "exploit). Mantenerlos como plugins separados causara conflictos y errores."
-    $ans = Read-Host "Quieres que el instalador los QUITE de launch.ini? (S/N, RECOMENDADO: S)"
-    if ($ans -match '(?i)^s') {
-        $kept = @()
-        foreach ($line in ($launchRaw -split "`r?`n")) {
-            if ($line -match '(?i)UsbdSecPatch\.xex|hiddriver|BT360\.xex|(?:^|[\\/])(xw|xa)\.xex\b') {
-                # omitir linea conflictiva
-            } else {
-                $kept += $line
-            }
-        }
-        $launchRaw = ($kept -join "`r`n")
-        Write-Ok "Plugins conflictivos quitados de launch.ini."
-    } else {
-        Write-Warn "Se mantienen los plugins conflictivos; pueden causar errores. Continuando..."
-    }
-} else {
-    Write-Ok "No se detectaron plugins conflictivos."
+    return $null
 }
 
-# ---------------------------------------------------------------------------
-# 3a. Clean any previous AnyLink 360 / BT360 installation files
-# ---------------------------------------------------------------------------
-Write-Host ""
-Write-Step "Cleaning old installation files (clean install)..."
-foreach ($op in @("AnyLink360.xex", "Plugins/AnyLink360.xex", "AnyLink360_RGH.xex", "AnyLink360_RGH_JTAG.xex", "AnyLink360_XeUnshackle.xex", "BT360.xex", "Plugins/BT360.xex")) {
-    Remove-XboxFile $op
-}
-foreach ($cf in @("config.ini", "remap.ini", "kbm.ini", "title_gate.ini", "title_seen.ini", "xw.ini", "xw.presets", "AnyLink360.log", "AnyLink360.log.old", "manager.log", "manager.log.old", "bt360.ini", "bt360.log", "boot.lock", "seen_titles.txt")) {
-    Remove-XboxFile ("Apps/AnyLink 360/" + $cf)
-}
-foreach ($mf in @("default.xex", "nxeart", "manager.log", "aurora_assets/GCFFFF3601.asset", "aurora_assets/BKFFFF3601.asset", "aurora_assets/GLFFFF3601.asset")) {
-    Remove-XboxFile ("Apps/AnyLink 360 Manager/" + $mf)
-}
-if ($mode -eq "drive") {
-    foreach ($ld in @("BT360", "BT360 Manager")) {
-        $dp = Join-Path $destRoot "Apps\$ld"
-        if (Test-Path $dp) { Remove-Item $dp -Recurse -Force -ErrorAction SilentlyContinue }
+# Encoding of the file, so it is written back the same way: UTF-8 or, if it is not
+# valid UTF-8, ANSI (Latin1 keeps every byte).
+$launchBytes = Read-XboxBytes "launch.ini"
+$launchEnc = New-Object System.Text.UTF8Encoding($false)
+$launchRaw = $null
+if ($launchBytes -and $launchBytes.Length -gt 0) {
+    if ($launchBytes.Length -ge 3 -and $launchBytes[0] -eq 0xEF -and $launchBytes[1] -eq 0xBB -and $launchBytes[2] -eq 0xBF) {
+        $launchEnc = New-Object System.Text.UTF8Encoding($true)
+        $launchRaw = $launchEnc.GetString($launchBytes, 3, $launchBytes.Length - 3)
+    } else {
+        try {
+            $launchRaw = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($launchBytes)
+        } catch {
+            $launchEnc = [System.Text.Encoding]::GetEncoding(28591)
+            $launchRaw = $launchEnc.GetString($launchBytes)
+        }
+        if ($launchRaw.Contains([string][char]0)) {
+            Write-Err "launch.ini is UTF-16. Save it as plain text and run the installer again."
+            exit 1
+        }
     }
-} else {
-    Remove-XboxFile "Apps/BT360 Manager/default.xex"
-    Remove-XboxFile "Apps/BT360/bt360.ini"
-    Remove-XboxFile "Apps/BT360/bt360.log"
 }
-Write-Ok "Clean-install cleanup complete."
+$launchEol = "`r`n"
+if ($launchRaw -and $launchRaw.Contains("`n") -and -not $launchRaw.Contains("`r`n")) { $launchEol = "`n" }
+
+$found = $false
+if ($launchRaw) {
+    $kept = @()
+    foreach ($line in ($launchRaw -split "`r?`n")) {
+        $label = $null
+        if ($line -match '(?i)^\s*(plugin\s*[1-5])\s*=\s*(\S.*)$') {
+            $slot = $Matches[1]; $value = $Matches[2]
+            $label = Get-ConflictLabel $value
+        }
+        if ($label) {
+            if (-not $found) {
+                Write-Warn "Se detectaron plugins CONFLICTIVOS en launch.ini."
+                Write-Warn "AnyLink 360 ya hace su trabajo; con los dos a la vez puede haber errores."
+            }
+            $found = $true
+            $ans = Read-Host "  $slot = $value [$label]. Quitarlo de launch.ini? (S/N)"
+            if ($ans -match '(?i)^[sy]') {
+                $semi = $value.IndexOf(';')
+                if ($semi -ge 0) { $kept += $value.Substring($semi) }
+                Write-Ok "$label quitado de $slot."
+                continue
+            }
+            Write-Warn "Se mantiene $label."
+        }
+        $kept += $line
+    }
+    $launchRaw = ($kept -join $launchEol)
+}
+if (-not $found) { Write-Ok "No se detectaron plugins conflictivos." }
 
 # ---------------------------------------------------------------------------
 # 3b. Create the required folder structure (avoid path errors on FTP/HDD)
@@ -340,14 +379,6 @@ foreach ($f in $folders) {
 Write-Ok "Folders ready."
 
 # ---------------------------------------------------------------------------
-# 4. Copy the plugin (renamed to AnyLink360.xex)
-# ---------------------------------------------------------------------------
-Write-Host ""
-Write-Step "Installing plugin as AnyLink360.xex ..."
-Copy-ToXbox $pluginSrc "AnyLink360.xex"
-Write-Ok "Plugin installed."
-
-# ---------------------------------------------------------------------------
 # 5. Copy the Manager app + universal nxeart + Aurora assets
 # ---------------------------------------------------------------------------
 if (Test-Path $managerSrc) {
@@ -363,10 +394,33 @@ if (Test-Path $managerSrc) {
 
 $presetsSrc = Join-Path $ScriptDir "Apps\AnyLink 360\xw.presets"
 if (-not (Test-Path $presetsSrc)) { $presetsSrc = Join-Path $ScriptDir "xw.presets" }
-if (Test-Path $presetsSrc) {
+if ((Test-Path $presetsSrc) -and -not (Read-XboxBytes "Apps/AnyLink 360/xw.presets")) {
     Write-Step "Installing EQ & AmpJack presets (xw.presets) ..."
     Copy-ToXbox $presetsSrc "Apps/AnyLink 360/xw.presets"
     Write-Ok "xw.presets installed."
+}
+
+# Base de mapeos conocidos para mandos nuevos (SDL_GameControllerDB, zlib).
+$padsSrc = Join-Path $ScriptDir "Apps\AnyLink 360\pads.db"
+if (-not (Test-Path $padsSrc)) { $padsSrc = Join-Path $ScriptDir "pads.db" }
+if (Test-Path $padsSrc) {
+    Copy-ToXbox $padsSrc "Apps/AnyLink 360/pads.db"
+    Write-Ok "pads.db installed."
+}
+
+# Licencias de terceros que trae el paquete (mousehook, generador QR).
+$licSrc = Join-Path $ScriptDir "Apps\AnyLink 360\licenses"
+if (Test-Path $licSrc) {
+    Write-Step "Copying third-party licenses ..."
+    $licBase = (Resolve-Path $licSrc).Path.TrimEnd('\')
+    Ensure-XboxDir "Apps/AnyLink 360/licenses"
+    Get-ChildItem -LiteralPath $licBase -Recurse -Directory | ForEach-Object {
+        Ensure-XboxDir ("Apps/AnyLink 360/licenses/" + ($_.FullName.Substring($licBase.Length + 1) -replace '\\','/'))
+    }
+    Get-ChildItem -LiteralPath $licBase -Recurse -File | ForEach-Object {
+        Copy-ToXbox $_.FullName ("Apps/AnyLink 360/licenses/" + ($_.FullName.Substring($licBase.Length + 1) -replace '\\','/'))
+    }
+    Write-Ok "Licenses copied."
 }
 
 if (Test-Path $assetDirSrc) {
@@ -445,78 +499,6 @@ if (Test-Path $assetDirSrc) {
 }
 
 # ---------------------------------------------------------------------------
-# 6. Update DashLaunch launch.ini (register the plugin in a free slot)
-# ---------------------------------------------------------------------------
-Write-Host ""
-Write-Step "Updating DashLaunch launch.ini ..."
-
-$launch = $launchRaw
-if (-not $launch) {
-    $launch = @"
-[Plugins]
-plugin1 = Hdd:\AnyLink360.xex
-"@
-    Write-Warn "No launch.ini found; created a minimal one with AnyLink360.xex in slot 1."
-} else {
-    # Recordar el slot actual de AnyLink/BT360 para no moverlo de posicion.
-    $existingSlot = $null
-    foreach ($ln in ($launch -split "`r?`n")) {
-        if ($ln -match '(?i)^\s*plugin\s*([1-5])\s*=\s*(.*)$') {
-            $slotNum = [int]$Matches[1]
-            $slotVal = $Matches[2]
-            if ($slotVal -match '(?i)AnyLink360|BT360\.xex') { $existingSlot = $slotNum; break }
-        }
-    }
-    # Strip any old AnyLink360 or BT360.xex entries so there are no stale/duplicate slots
-    $cleanedLines = @()
-    foreach ($ln in ($launch -split "`r?`n")) {
-        if ($ln -match '(?i)AnyLink360|BT360\.xex') { continue }
-        $cleanedLines += $ln
-    }
-    $launch = ($cleanedLines -join "`r`n")
-    # Reutilizar el slot anterior; si no, el primer libre (plugin1..plugin5)
-    $freeSlot = $existingSlot
-    if (-not $freeSlot) {
-        for ($i = 1; $i -le 5; $i++) {
-            if ($launch -notmatch "(?im)^\s*plugin$i\s*=") { $freeSlot = $i; break }
-        }
-    }
-    if ($freeSlot) {
-        if ($launch -match '(?m)^\[Plugins\]') {
-            $launch = $launch -replace '(?m)(^\[Plugins\])', "`$1`r`nplugin$freeSlot = Hdd:\AnyLink360.xex"
-        } else {
-            $launch = $launch + "`r`n[Plugins]`r`nplugin$freeSlot = Hdd:\AnyLink360.xex`r`n"
-        }
-        Write-Ok "Registered AnyLink360.xex in plugin slot $freeSlot."
-    } else {
-        Write-Err "No free plugin slot (plugin1..plugin5 all in use). Installation aborted:"
-        Write-Err "free a slot in launch.ini and run the installer again."
-        exit 1
-    }
-}
-
-# Write launch.ini back
-if ($launch) {
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    if ($mode -eq "drive") {
-        [System.IO.File]::WriteAllText((Join-Path $destRoot "launch.ini"), $launch, $utf8NoBom)
-    } else {
-        $tmp = [System.IO.Path]::GetTempFileName()
-        [System.IO.File]::WriteAllText($tmp, $launch, $utf8NoBom)
-        $uri = "ftp://$FtpHost/launch.ini"
-        $ftp = [System.Net.FtpWebRequest]::Create($uri)
-        $ftp.Method = [System.Net.WebRequestMethods+Ftp]::UploadFile
-        $ftp.Credentials = New-Object System.Net.NetworkCredential($FtpUser, $FtpPass)
-        $ftp.UseBinary = $true
-        $bytes = [System.IO.File]::ReadAllBytes($tmp)
-        $ftp.ContentLength = $bytes.Length
-        $s = $ftp.GetRequestStream(); $s.Write($bytes, 0, $bytes.Length); $s.Close()
-        $r = $ftp.GetResponse(); $r.Close()
-        Remove-Item $tmp -Force
-    }
-}
-
-# ---------------------------------------------------------------------------
 # 7. Bluetooth firmware hint (Realtek RTL8761B/BU)
 # ---------------------------------------------------------------------------
 Write-Host ""
@@ -537,6 +519,85 @@ if (Test-Path $fwDir) {
     Write-Warn "If you use a Realtek RTL8761B/BU adapter (TP-Link UB500/UB600), add"
     Write-Warn "rtl8761b_fw.bin + rtl8761b_config.bin to a 'firmware' folder, or Bluetooth"
     Write-Warn "scanning won't work."
+}
+
+# ---------------------------------------------------------------------------
+# 4. Copy the plugin (renamed to AnyLink360.xex)
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Step "Installing plugin as AnyLink360.xex ..."
+Copy-ToXbox $pluginSrc "AnyLink360.xex"
+Write-Ok "Plugin installed."
+
+# ---------------------------------------------------------------------------
+# 6. Update DashLaunch launch.ini (register the plugin in a free slot)
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Step "Updating DashLaunch launch.ini ..."
+
+$launch = $launchRaw
+if (-not $launch) {
+    $launch = @"
+[Plugins]
+plugin1 = Hdd:\AnyLink360.xex
+"@
+    Write-Warn "No launch.ini found; created a minimal one with AnyLink360.xex in slot 1."
+} else {
+    # Recordar el slot actual de AnyLink para no moverlo de posicion.
+    $existingSlot = $null
+    foreach ($ln in ($launch -split "`r?`n")) {
+        if ($ln -match '(?i)^\s*plugin\s*([1-5])\s*=\s*(.*)$') {
+            $slotNum = [int]$Matches[1]
+            $slotVal = $Matches[2]
+            if ($slotVal -match '(?i)AnyLink360') { $existingSlot = $slotNum; break }
+        }
+    }
+    # Strip any old AnyLink360 plugin entries so there are no stale/duplicate slots
+    $cleanedLines = @()
+    foreach ($ln in ($launch -split "`r?`n")) {
+        if ($ln -match '(?i)^\s*plugin\s*[1-5]\s*=.*AnyLink360') { continue }
+        $cleanedLines += $ln
+    }
+    $launch = ($cleanedLines -join $launchEol)
+    # Reutilizar el slot anterior; si no, el primer libre (plugin1..plugin5)
+    $freeSlot = $existingSlot
+    if (-not $freeSlot) {
+        for ($i = 1; $i -le 5; $i++) {
+            if ($launch -notmatch "(?im)^[ \t]*plugin[ \t]*$i[ \t]*=[ \t]*[^;\r\n \t]") { $freeSlot = $i; break }
+        }
+    }
+    if ($freeSlot) {
+        # Una linea "pluginN =" vacia del mismo slot sobra.
+        $launch = (@($launch -split "`r?`n") | Where-Object { $_ -notmatch "(?i)^\s*plugin\s*$freeSlot\s*=" }) -join $launchEol
+        if ($launch -match '(?im)^\[Plugins\]') {
+            $launch = $launch -replace '(?im)(^\[Plugins\])', "`$1$($launchEol)plugin$freeSlot = Hdd:\AnyLink360.xex"
+        } else {
+            $launch = $launch + "$launchEol[Plugins]$($launchEol)plugin$freeSlot = Hdd:\AnyLink360.xex$launchEol"
+        }
+        Write-Ok "Registered AnyLink360.xex in plugin slot $freeSlot."
+    } else {
+        Write-Err "No free plugin slot (plugin1..plugin5 all in use). Installation aborted:"
+        Write-Err "free a slot in launch.ini and run the installer again."
+        exit 1
+    }
+}
+
+# Write launch.ini back; the original bytes go to launch.ini.bak first
+if ($launch) {
+    $tmp = [System.IO.Path]::GetTempFileName()
+    if ($launchBytes -and $launchBytes.Length -gt 0) {
+        [System.IO.File]::WriteAllBytes($tmp, $launchBytes)
+        Copy-ToXbox $tmp "launch.ini.bak"
+    }
+    [System.IO.File]::WriteAllText($tmp, $launch, $launchEnc)
+    Copy-ToXbox $tmp "launch.ini"
+    Remove-Item $tmp -Force
+}
+
+# Old copies of the plugin, now that launch.ini no longer names them. Settings, mappings
+# and files of other programs are never deleted.
+foreach ($op in @("Plugins/AnyLink360.xex", "AnyLink360_RGH.xex", "AnyLink360_RGH_JTAG.xex", "AnyLink360_XeUnshackle.xex")) {
+    Remove-XboxFile $op
 }
 
 Write-Host ""

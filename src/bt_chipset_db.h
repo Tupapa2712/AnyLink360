@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 typedef unsigned char  u8;
@@ -17,6 +18,7 @@ enum BtQuirkFlags {
     BT_QUIRK_STANDARD_INQUIRY       = 1 << 8, // Forzar Standard Inquiry (sin RSSI/EIR) en clones CSR
     BT_QUIRK_ACTIONS_ATS2851        = 1 << 9, // Actions ATS2851 (limites ACL/buffer/LE seguros)
     BT_QUIRK_BARROT_CLONE           = 1 << 10,// Barrot BR8041/BR8651 (buffer/LE conservador)
+    BT_QUIRK_NO_FILTER_CLEAR        = 1 << 12,// Clon CSR probado: Set_Event_Filter puede dejarlo colgado
     BT_QUIRK_DISABLE_BLE            = 1 << 11 // Desactivar BLE/HOGP (evita comandos LE que cuelgan clones)
 };
 

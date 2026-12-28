@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "usb_hci_core.h"
 #include "dongle_ini.h"
 
@@ -31,6 +32,7 @@ const HciAllowEntry kAllow[] = {
     // Acciones/Barrot conocidos con interfaz vendor
     { 0x33FA, 0x0001, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "Barrot BR8041/BR8651 (33FA:0001)" },
     { 0x33FA, 0x0010, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "Barrot BR8554 (33FA:0010)" },
+    { 0x33FA, 0x0012, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "UGREEN BT 6.0, Barrot (33FA:0012)" },
     // Actions ATS2851 (10D7:B012) - firmware en ROM, limites conservadores.
     { 0x10D7, 0xB012, BT_QUIRK_ACTIONS_ATS2851 | BT_QUIRK_FIXUP_BUFFER_SIZE |
                       BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, 0, "Actions ATS2851 (10D7:B012)" },
@@ -71,6 +73,19 @@ static u16 Le16(const u8* p) {
     return static_cast<u16>(static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8));
 }
 
+// Marcas que venden chips Broadcom con el HCI en una interfaz FF/01/01 (tabla de
+// btusb_main.c). Apple queda fuera: sus teclados y ratones usan la misma.
+static bool IsBroadcomVendorHci(u16 vid, u8 cls, u8 sub, u8 proto) {
+    if (cls != 0xFFu || sub != 0x01u || proto != 0x01u) return false;
+    switch (vid) {
+        case 0x105Bu: case 0x0BB4u: case 0x0489u: case 0x04CAu: case 0x0A5Cu:
+        case 0x0B05u: case 0x050Du: case 0x13D3u: case 0x413Cu: case 0x0930u:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static const HciAllowEntry* FindAllowEntry(u16 vid, u16 pid) {
     const unsigned int n = sizeof(kAllow) / sizeof(kAllow[0]);
     for (unsigned int i = 0; i < n; ++i) {
@@ -87,7 +102,8 @@ static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
     if (excluded) return;
     const bool classMatch = (cur.interfaceClass == 0xE0u && cur.interfaceSubClass == 0x01u &&
                              cur.interfaceProtocol == 0x01u);
-    const bool allowMatch = HciUsb_IsAllowlistedAdapter(vid, pid);
+    const bool allowMatch = HciUsb_IsAllowlistedAdapter(vid, pid) ||
+        IsBroadcomVendorHci(vid, cur.interfaceClass, cur.interfaceSubClass, cur.interfaceProtocol);
     if (!classMatch && !allowMatch) return;
     if (!cur.hasIntrIn) return;
     if (!classMatch && allowMatch) {
@@ -159,7 +175,7 @@ bool HciUsb_MatchesInterface(u16 vid, u16 pid, u8 ifClass, u8 ifSub, u8 ifProto,
         if (outSource) *outSource = static_cast<u8>(HCI_USB_MATCH_CLASS);
         return true;
     }
-    if (HciUsb_IsAllowlistedAdapter(vid, pid)) {
+    if (HciUsb_IsAllowlistedAdapter(vid, pid) || IsBroadcomVendorHci(vid, ifClass, ifSub, ifProto)) {
         if (outSource) *outSource = static_cast<u8>(HCI_USB_MATCH_ALLOWLIST);
         return true;
     }

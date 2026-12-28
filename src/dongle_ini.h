@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -20,7 +21,6 @@ struct DongleIniProfile {
     u32    quirks;
     u16    initDelayMs;
     u16    aclMtuOverride;
-    char   sourcePath[260];
 };
 
 void DongleIni_ResetCache();

@@ -1,4 +1,5 @@
-﻿// Host regression tests for AnyLink 360 v5.0 fixes (#18, #33, #36, #45, #46, #47, #48, #50, #52).
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
+// Host regression tests for AnyLink 360 v5.0 fixes (#18, #33, #36, #45, #46, #47, #48, #50, #52).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,7 @@ void ShowConsoleNotification(const wchar_t*) {}
 void Kbm_UpdateKeyboard(const HidKeyboardState&) {}
 void Kbm_UpdateMouse(const HidMouseState&) {}
 void Remap_Apply(HidPadState&) {}
+bool Remap_IsCustom() { return false; }
 bool Hid_DecodeKeyboardBoot(const u8*, u16, HidKeyboardState&) { return false; }
 bool Hid_DecodeMouseBoot(const u8*, u16, HidMouseState&) { return false; }
 
@@ -49,6 +51,46 @@ static void ck(bool cond, const char* msg) {
         ++g_fails;
         printf("FAIL: %s\n", msg);
     }
+}
+
+static void TestXbox360HidInput() {
+    HidDeviceInfo info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x045Eu;
+    info.pid = 0x028Eu;
+    info.kind = HID_KIND_GAMEPAD;
+    info.family = HID_FAMILY_GENERIC;
+    const u16 buttons[] = {
+        0x0001u, 0x0002u, 0x0004u, 0x0008u, 0x0010u, 0x0020u,
+        0x0040u, 0x0080u, 0x0100u, 0x0200u, 0x0400u,
+        0x1000u, 0x2000u, 0x4000u, 0x8000u
+    };
+    u8 report[20] = { 0x00u, 0x14u };
+    HidPadState pad;
+    for (unsigned i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
+        report[2] = static_cast<u8>(buttons[i] & 0xFFu);
+        report[3] = static_cast<u8>(buttons[i] >> 8);
+        const bool ok = Hid_DecodeGamepad(info, report, sizeof(report), pad);
+        ck(ok && pad.buttons == buttons[i],
+           "#45 XInput HID synthetic report preserves one button without phantoms");
+    }
+
+    report[2] = 0;
+    report[3] = 0x40u;
+    report[4] = 25u; report[5] = 200u;
+    report[6] = 0; report[7] = 0x80u;
+    report[8] = 0xFFu; report[9] = 0x7Fu;
+    u8 withId[21] = { 0x01u };
+    memcpy(withId + 1, report, sizeof(report));
+    ck(Hid_DecodeGamepad(info, withId, sizeof(withId), pad) &&
+       pad.buttons == 0x4000u && pad.leftTrigger == 25u && pad.rightTrigger == 200u &&
+       pad.leftX == -32768 && pad.leftY == 32767,
+       "#45 XInput HID prefixed report preserves buttons, triggers and axes");
+    ck(UsbFilter_ShouldClaim(0x045Eu, 0x028Eu, 0xFFu, 0x03u, 0u, 0u, 0u,
+                             false, false, false, true) &&
+       !UsbFilter_ShouldClaim(0x045Eu, 0x028Eu, 0xFFu, 0xFFu, 0x5Du, 0x01u, 0u,
+                              false, false, false, true),
+       "#45 only HID interface is claimed, native XInput remains untouched");
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,11 +1071,16 @@ static void TestEasySmxFlydigiSwapAndSwitchPro() {
            st == SW_HS_SENT_04,
            "#55 Switch Pro 0x81/0x02 triggers 80 04 HID-only mode");
         ck(SwitchProHandshakePolicy::OnInputReport(st, 0x30u, 0x00u, full) == SW_HS_ACT_NONE &&
-           st == SW_HS_DONE && full,
-           "#55 Switch Pro 0x30 input completes handshake without extra subcmds");
+           st == SW_HS_SENT_04 && full,
+           "#38 Switch Pro 0x30 input does not cut the handshake short");
+        ck(SwitchProHandshakePolicy::OnTick(st, full, 99u, retries) == SW_HS_ACT_NONE &&
+           SwitchProHandshakePolicy::OnTick(st, full, 100u, retries) == SW_HS_ACT_SEND_FULL_MODE &&
+           retries == 1u,
+           "#38 Switch Pro still gets rumble/mode/LED once");
         ck(SwitchProHandshakePolicy::OnTick(st, full, 5000u, retries) == SW_HS_ACT_NONE &&
-           retries == 0u,
-           "#55 Switch Pro OnTick stays idle once 0x30 reports arrive");
+           st == SW_HS_DONE && retries == 1u &&
+           SwitchProHandshakePolicy::OnTick(st, full, 9000u, retries) == SW_HS_ACT_NONE,
+           "#55 Switch Pro OnTick stays idle afterwards");
     }
     {
         uint8_t st = SW_HS_WAIT_INIT;
@@ -1276,15 +1323,18 @@ static void TestV51GuideHudDebounceEnetFixes() {
 }
 
 static void TestV51PowerAAndManagerRevision() {
-    // #60: el dongle RF PS3 PowerA (20D6:576D) mantiene el decoder generico
-    // pero usa el output report PS3 para LEDs/motores.
-    ck(Hid_UsesPs3OutputProtocol(0x20D6u, 0x576Du, HID_FAMILY_GENERIC),
-       "#60 PowerA 20D6:576D usa salida PS3 sin cambiar su decoder de entrada");
+    // #60: el dongle RF PS3 PowerA (20D6:576D) mantiene el decoder generico y no
+    // usa el output report del DualShock 3: su formato (8 bytes) esta en rumble_proto.h.
+    ck(!Hid_UsesPs3OutputProtocol(0x20D6u, 0x576Du, HID_FAMILY_GENERIC),
+       "#60 PowerA 20D6:576D fuera de la salida PS3");
     ck(Hid_UsesPs3OutputProtocol(0x054Cu, 0x0268u, HID_FAMILY_PS3) &&
        !Hid_UsesPs3OutputProtocol(0x20D6u, 0x576Eu, HID_FAMILY_GENERIC),
        "#60 salida PS3 se conserva para familia PS3 y no se generaliza a otros VID/PID");
     ck(Hid_DetectFamily(0x20D6u, 0x576Du) == HID_FAMILY_GENERIC,
        "#60 perfil de entrada PowerA 20D6:576D sigue siendo generico");
+    ck(Hid_NeedsPs3UsbInitialization(HID_FAMILY_PS3) &&
+       !Hid_NeedsPs3UsbInitialization(Hid_DetectFamily(0x20D6u, 0x576Du)),
+       "#60 receptor RF generico no recibe inicializacion ni sixpair DS3");
 
     // Manager: una revision nueva de la misma version tambien avisa.
     ck(LaunchIni_IsSameVersionNewRevision(
@@ -1332,10 +1382,23 @@ static void TestV51PowerAAndManagerRevision() {
        !CloudCompat_NextActive(true, 0xFFFE07D1u) &&
        !CloudCompat_NextActive(false, 0x5454084Eu),
        "Latch cloud: tienda/lanzador entran, cualquier juego permanece activo y solo sale al dashboard");
+
+    // Secuencia real: Aurora -> tienda -> lanzador -> juego -> Aurora -> juego local.
+    const unsigned int seq[] = { 0xF5D10000u, 0x05AB81F0u, 0xFFFF011Du,
+                                 0x5454084Eu, 0xF5D10000u, 0x5454084Eu };
+    const bool expected[] = { false, true, true, true, false, false };
+    bool latch = false;
+    bool seqOk = true;
+    for (size_t i = 0; i < sizeof(seq) / sizeof(seq[0]); ++i) {
+        latch = CloudCompat_NextActive(latch, seq[i]);
+        seqOk = seqOk && (latch == expected[i]);
+    }
+    ck(seqOk, "Latch cloud: entra una vez, sale en Aurora y no se reactiva con un juego local");
 }
 
 int main() {
     TestShanWan0575VsDs3();
+    TestXbox360HidInput();
     TestDs4OgXboxStartAndGuide();
     TestXiaomiBtGamepad();
     TestSteamController();

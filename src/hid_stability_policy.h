@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politicas puras de estabilidad HID USB, handshake Switch Pro (#55) y
@@ -79,6 +80,7 @@ struct SwitchProHandshakePolicy {
     static const uint32_t kWaitInitGraceMs  = 60u;
     static const uint32_t kWait02GraceMs    = 80u;
     static const uint32_t kFullModeDelayMs  = 800u;
+    static const uint32_t kFullSeenDelayMs  = 100u;  // ya manda 0x30: no hay nada que esperar
     static const uint32_t kFullModeRetryMs  = 1200u;
     static const uint8_t  kMaxFullRetries   = 3u;
 
@@ -91,13 +93,11 @@ struct SwitchProHandshakePolicy {
 
     static int OnInputReport(uint8_t& state, uint8_t reportId, uint8_t subCode,
                              bool& fullReceived) {
-        if (reportId == 0x30u) {
-            fullReceived = true;
-            state = SW_HS_DONE;
-            return SW_HS_ACT_NONE;
-        }
+        // Un 0x30 no acaba la secuencia: hay mandos (Flydigi Vader 4 Pro, #38) que lo mandan
+        // desde el principio y se apagan si no reciben 80 04 y los subcomandos, como hacia la 4.1.
+        if (reportId == 0x30u) fullReceived = true;
         if (state == SW_HS_WAIT_INIT) {
-            if (reportId == 0x81u || reportId == 0x3Fu || reportId == 0x21u) {
+            if (reportId == 0x81u || reportId == 0x3Fu || reportId == 0x21u || reportId == 0x30u) {
                 state = SW_HS_SENT_02;
                 return SW_HS_ACT_SEND_02;
             }
@@ -112,7 +112,7 @@ struct SwitchProHandshakePolicy {
 
     static int OnTick(uint8_t& state, bool fullReceived,
                       uint32_t stateElapsedMs, uint8_t& fullRetries) {
-        if (fullReceived || state == SW_HS_DONE || state == SW_HS_IDLE) {
+        if (state == SW_HS_DONE || state == SW_HS_IDLE) {
             return SW_HS_ACT_NONE;
         }
         if (state == SW_HS_WAIT_INIT && stateElapsedMs >= kWaitInitGraceMs) {
@@ -124,12 +124,174 @@ struct SwitchProHandshakePolicy {
             return SW_HS_ACT_SEND_04;
         }
         if (state == SW_HS_SENT_04) {
-            const uint32_t neededMs = (fullRetries == 0u) ? kFullModeDelayMs : kFullModeRetryMs;
+            if (fullReceived && fullRetries != 0u) {
+                state = SW_HS_DONE;
+                return SW_HS_ACT_NONE;
+            }
+            const uint32_t neededMs = (fullRetries != 0u) ? kFullModeRetryMs
+                : (fullReceived ? kFullSeenDelayMs : kFullModeDelayMs);
             if (fullRetries < kMaxFullRetries && stateElapsedMs >= neededMs) {
                 ++fullRetries;
                 return SW_HS_ACT_SEND_FULL_MODE;
             }
         }
         return SW_HS_ACT_NONE;
+    }
+
+    static int OnTickAt(uint8_t& state, bool fullReceived,
+                        uint32_t nowMs, uint32_t stateSinceMs, uint8_t& fullRetries) {
+        const int32_t elapsed = static_cast<int32_t>(nowMs - stateSinceMs);
+        return OnTick(state, fullReceived,
+                      (stateSinceMs != 0u && elapsed > 0) ? static_cast<uint32_t>(elapsed) : 0u,
+                      fullRetries);
+    }
+};
+
+// Init USB minima para 057E:2009 (#55), con hid_switch_minimal_init=1 o
+// tras dos conexiones seguidas sin un solo informe.
+// Sin GET config, GET_CONFIGURATION ni SET_IDLE: el chip del NexiGo NS32
+// parece abandonar si nadie sondea su Interrupt IN a tiempo (hipotesis).
+enum SwitchProMinStep {
+    SWMIN_OPEN_EP0 = 0,
+    SWMIN_SET_CONFIG = 1,
+    SWMIN_GET_REPORT_DESC = 2,
+    SWMIN_OPEN_IN = 3,
+    SWMIN_ARM_IN = 4,
+    SWMIN_OPEN_OUT = 5,
+    SWMIN_STEP_COUNT = 6
+};
+
+struct SwitchProMinimalInit {
+    static const uint8_t  kEpIn = 0x81u;
+    static const uint8_t  kEpOut = 0x01u;
+    static const uint8_t  kMaxPacket = 64u;
+    static const uint8_t  kInterval = 8u;
+    static const uint32_t kPollStepMs = 1u;
+    static const uint32_t kDescTimeoutMs = 100u;
+
+    static bool Applies(uint16_t vid, uint16_t pid, bool enabled) {
+        return enabled && vid == 0x057Eu && pid == 0x2009u;
+    }
+
+    // Tres intentos (2 a 4 fallos) antes del freno de HidReconnectLoopPolicy; luego vuelve a la normal.
+    static bool AutoAfter(uint32_t emptyDetaches) { return (emptyDetaches % 5u) >= 2u; }
+
+    static int StepAt(int index) {
+        static const uint8_t kOrder[SWMIN_STEP_COUNT] = {
+            SWMIN_OPEN_EP0, SWMIN_SET_CONFIG, SWMIN_GET_REPORT_DESC,
+            SWMIN_OPEN_IN, SWMIN_ARM_IN, SWMIN_OPEN_OUT
+        };
+        return (index >= 0 && index < SWMIN_STEP_COUNT) ? kOrder[index] : SWMIN_STEP_COUNT;
+    }
+
+    static const char* StepName(int step) {
+        switch (step) {
+            case SWMIN_OPEN_EP0:        return "EP0";
+            case SWMIN_SET_CONFIG:      return "SET_CONFIGURATION";
+            case SWMIN_GET_REPORT_DESC: return "GET_REPORT_DESC";
+            case SWMIN_OPEN_IN:         return "abrir-IN";
+            case SWMIN_ARM_IN:          return "armar-IN";
+            case SWMIN_OPEN_OUT:        return "abrir-OUT";
+            default:                    return "ninguno";
+        }
+    }
+};
+
+// Freno de bucle conectar/desconectar (#55). Tras kCycles desconexiones SIN un
+// solo reporte en kWindowMs, el VID:PID:interfaz no se reclama en kBlockMs.
+// El nodo USB separa puertos distintos: sus ciclos no se suman. MatchDevice no
+// recibe el nodo, asi que el bloqueo vale para todo el VID:PID:interfaz.
+// Sin memoria dinamica ni I/O: se usa solo desde los callbacks de USBD.
+struct HidReconnectLoopPolicy {
+    static const uint32_t kWindowMs = 10000u;
+    static const uint32_t kBlockMs  = 30000u;
+    static const int kCycles = 5;
+    static const int kEntries = 8;
+
+    struct Entry {
+        uint16_t vid;
+        uint16_t pid;
+        uint8_t  ifNum;
+        uint8_t  used;
+        uint8_t  blocked;
+        uint8_t  count;
+        uint32_t node;
+        uint32_t lastMs;
+        uint32_t blockedAtMs;
+        uint32_t times[kCycles];
+    };
+    struct Table { Entry e[kEntries]; };
+
+    static void Expire(Entry& e, uint32_t nowMs) {
+        if (e.used && e.blocked && (uint32_t)(nowMs - e.blockedAtMs) >= kBlockMs) {
+            e.blocked = 0u;
+            e.count = 0u;
+        }
+    }
+
+    static Entry* Find(Table& t, uint16_t vid, uint16_t pid, uint8_t ifNum, uint32_t node) {
+        for (int i = 0; i < kEntries; ++i) {
+            Entry& e = t.e[i];
+            if (e.used && e.vid == vid && e.pid == pid && e.ifNum == ifNum && e.node == node) return &e;
+        }
+        return 0;
+    }
+
+    static bool IsBlocked(Table& t, uint16_t vid, uint16_t pid, uint8_t ifNum, uint32_t nowMs) {
+        for (int i = 0; i < kEntries; ++i) {
+            Entry& e = t.e[i];
+            Expire(e, nowMs);
+            if (e.used && e.blocked && e.vid == vid && e.pid == pid && e.ifNum == ifNum) return true;
+        }
+        return false;
+    }
+
+    static bool IsBlockedVidPid(Table& t, uint16_t vid, uint16_t pid, uint32_t nowMs) {
+        for (int i = 0; i < kEntries; ++i) {
+            Entry& e = t.e[i];
+            Expire(e, nowMs);
+            if (e.used && e.blocked && e.vid == vid && e.pid == pid) return true;
+        }
+        return false;
+    }
+
+    // Registrar una desconexion. Devuelve true solo en la que activa el bloqueo.
+    static bool OnDetach(Table& t, uint16_t vid, uint16_t pid, uint8_t ifNum, uint32_t node,
+                         uint32_t reports, uint32_t nowMs) {
+        Entry* e = Find(t, vid, pid, ifNum, node);
+        if (reports != 0u) {
+            if (e) { e->count = 0u; e->blocked = 0u; }
+            return false;
+        }
+        if (!e) {
+            // Hueco libre o, si no hay, el menos reciente.
+            e = &t.e[0];
+            for (int i = 0; i < kEntries; ++i) {
+                if (!t.e[i].used) { e = &t.e[i]; break; }
+                if ((uint32_t)(nowMs - t.e[i].lastMs) > (uint32_t)(nowMs - e->lastMs)) e = &t.e[i];
+            }
+            e->used = 1u;
+            e->vid = vid;
+            e->pid = pid;
+            e->ifNum = ifNum;
+            e->node = node;
+            e->blocked = 0u;
+            e->count = 0u;
+        }
+        Expire(*e, nowMs);
+        e->lastMs = nowMs;
+        if (e->blocked) return false;
+        // times[0] es la desconexion mas antigua que aun cabe en la ventana.
+        int keep = 0;
+        for (int i = 0; i < e->count; ++i) {
+            if ((uint32_t)(nowMs - e->times[i]) <= kWindowMs) e->times[keep++] = e->times[i];
+        }
+        if (keep >= kCycles) keep = kCycles - 1;
+        e->times[keep++] = nowMs;
+        e->count = static_cast<uint8_t>(keep);
+        if (keep < kCycles) return false;
+        e->blocked = 1u;
+        e->blockedAtMs = nowMs;
+        return true;
     }
 };

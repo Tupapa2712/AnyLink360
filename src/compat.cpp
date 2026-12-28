@@ -1,9 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "compat.h"
 #include "logger.h"
+#include "sys_mem.h"
 #include "lang.h"
+#include "config_store.h"
+#include "plugin_table.h"
 #include "xbox_hooks.h"
+#include "cloud_compat_policy.h"
+#include "xinput_virtual.h"
+#include "guide_panel.h"
+#include "common/dash_detect.h"
+
+// 0 = variante XeUnshackle, que trae el parche USB y AnyLink no lo escribe.
+#ifndef ANYLINK_INCLUDE_USBDSEC
+#define ANYLINK_INCLUDE_USBDSEC 1
+#endif
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _XBOX
@@ -91,107 +105,87 @@ static const char* CompatIniFileName() {
 #endif
 }
 
-bool ContainsNoCase(const char* haystack, const char* needle) {
-    if (!haystack || !needle || !needle[0]) return false;
-    const size_t n = strlen(needle);
-    for (const char* p = haystack; *p; ++p) {
-        size_t i = 0;
-        while (i < n && p[i]) {
-            char a = p[i];
-            char b = needle[i];
-            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
-            if (a != b) break;
-            ++i;
-        }
-        if (i == n) return true;
+int  g_dashKind = DASH_AUTO;  // el que abre la consola segun el ini; DASH_AUTO: no lo dice
+char g_guidePlugin[48] = ""; // plugin de la Guia de la tabla que esta cargado
+char g_padPlugin[48] = "";   // y uno de mandos
+char g_selfFile[64] = "";    // nombre de archivo de AnyLink: pudo renombrarse (bt360.xex)
+
+const char* FileOf(const char* path) {
+    const char* base = path;
+    for (const char* p = path; *p; ++p) {
+        if (*p == '\\' || *p == '/' || *p == ':') base = p + 1;
     }
-    return false;
+    return base;
 }
 
-static bool ContainsPluginFileNoCase(const char* line, const char* filename) {
-    if (!line || !filename || !filename[0]) return false;
-    const size_t n = strlen(filename);
-    for (const char* p = line; *p; ++p) {
-        if (p != line) {
-            const char prev = p[-1];
-            if (prev != '\\' && prev != '/' && prev != '=' && prev != ' ' && prev != '\t')
-                continue;
-        }
-        size_t i = 0;
-        while (i < n && p[i]) {
-            char a = p[i];
-            char b = filename[i];
-            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
-            if (a != b) break;
-            ++i;
-        }
-        if (i == n) {
-            const char next = p[n];
-            if (next == '\0' || next == '\r' || next == '\n' || next == ' ' || next == '\t')
-                return true;
-        }
-    }
-    return false;
+// Compite por los mismos dispositivos USB; lo demas solo se anota.
+bool TakesUsbDevices(const PluginRow& row) {
+    return row.action == PA_REMOVE && (row.touches & (PT_USB | PT_BT)) != 0;
 }
 
-// Un driver HID ajeno compite de verdad por las interfaces. UsbdSecPatch no:
-// es un parche de autenticacion del kernel. hiddriver360 y los plugins
-// standalone de AmpJack (xw.xex / xa.xex) compiten por GIP/MT76/XInput.
-bool IsForeignHidToken(const char* line) {
-    // NOTA: "bt360" era el nombre previo del propio plugin AnyLink360, por lo
-    // que NO debe marcarse como driver HID ajeno (causaba un falso conflicto al
-    // renombrar el plugin a bt360.xex). Solo se marcan drivers HID de terceros.
-    return ContainsNoCase(line, "hiddriver") ||
-           ContainsNoCase(line, "hid_filter") ||
-           ContainsNoCase(line, "hidfilter") ||
-           ContainsNoCase(line, "usbhid") ||
-           ContainsNoCase(line, "xboxhid") ||
-           ContainsPluginFileNoCase(line, "xw.xex") ||
-           ContainsPluginFileNoCase(line, "xa.xex");
+void LogKnown(const char* where, const char* file, const PluginRow& row) {
+    static const char* const kWhat[] = {
+        "choca con AnyLink; quitalo desde el Manager",
+        "puede chocar con AnyLink",
+        "AnyLink mira sus ganchos y cede si no puede compartirlos",
+        "compatible"
+    };
+    LogInfo("[COMPAT] %s: %s (%s): %s.", where, file, row.label, kWhat[row.action & 3]);
 }
 
+void SetConflict(const char* plugin) {
+    g_foreignHid = true;
+    g_hasConflict = true;
+    _snprintf(g_text, sizeof(g_text) - 1,
+              "Conflicting HID driver active: %s. Remove it from %s and reboot.", plugin, CompatIniFileName());
+    g_text[sizeof(g_text) - 1] = '\0';
+}
+
+// Solo las claves plugin1..plugin5, que son las que leen DashLaunch y pploader.
 bool ScanIniText(char* text, char* otherPlugin, int otherSize) {
-    if (!text) return false;
     bool found = false;
     char* cursor = text;
     while (cursor && *cursor) {
         char* line = cursor;
-        char* nl = strchr(cursor, '\n');
-        if (nl) {
-            *nl = '\0';
-            cursor = nl + 1;
-        } else {
-            cursor = NULL;
-        }
-        char* cr = strchr(line, '\r');
-        if (cr) *cr = '\0';
-
-        char* trim = line;
-        while (*trim == ' ' || *trim == '\t') ++trim;
-        if (*trim == '\0' || *trim == ';' || *trim == '#' || *trim == '\r' || *trim == '\n') continue;
-        if (!IsForeignHidToken(trim)) continue;
-        // Quedarse con el nombre del plugin (ultimo tramo tras '\' o '/').
-        char* base = line;
-        for (char* p = line; *p; ++p) {
-            if (*p == '\\' || *p == '/') base = p + 1;
-        }
-        char* nl2 = strchr(base, '\r');
-        if (!nl2) nl2 = strchr(base, '\n');
-        if (nl2) *nl2 = '\0';
-        // Recortar espacios finales.
-        size_t len = strlen(base);
-        while (len > 0 && (base[len - 1] == ' ' || base[len - 1] == '\t')) {
-            base[--len] = '\0';
-        }
-        if (base[0] != '\0') {
-            _snprintf(otherPlugin, otherSize - 1, "%s", base);
+        cursor = strchr(line, '\n');
+        if (cursor) *cursor++ = '\0';
+        while (*line == ' ' || *line == '\t') ++line;
+        if (_strnicmp(line, "plugin", 6) != 0 || line[6] < '1' || line[6] > '5') continue;
+        char* value = line + 7;
+        while (*value == ' ' || *value == '\t') ++value;
+        if (*value != '=') continue;
+        ++value;
+        while (*value == ' ' || *value == '\t') ++value;
+        size_t len = strlen(value);
+        while (len > 0 && static_cast<unsigned char>(value[len - 1]) <= ' ') value[--len] = '\0';
+        const char* file = FileOf(value);
+        if (g_selfFile[0] != '\0' && _stricmp(file, g_selfFile) == 0) continue;
+        const PluginRow* row = PluginTable_Lookup(value);
+        if (!row) continue;
+        LogKnown(CompatIniFileName(), file, *row);
+        if (!found && TakesUsbDevices(*row)) {
+            _snprintf(otherPlugin, otherSize - 1, "%s", file);
             otherPlugin[otherSize - 1] = '\0';
             found = true;
         }
     }
     return found;
+}
+
+void NotePlugin(char* out, size_t cap, const char* file) {
+    if (out[0]) return;
+    _snprintf(out, cap - 1u, "%s", file);
+    out[cap - 1u] = '\0';
+}
+
+void OnModule(const char* file, const char* internalName, u32, u32) {
+    const PluginRow* row = PluginTable_Lookup(file);
+    if (!row) row = PluginTable_Lookup(internalName);
+    if (!row) return;
+    LogKnown("cargado", file, *row);
+    if (row->touches & PT_GUIDE) NotePlugin(g_guidePlugin, sizeof(g_guidePlugin), file);
+    if (row->touches & PT_PAD) NotePlugin(g_padPlugin, sizeof(g_padPlugin), file);
+    if (!g_hasConflict && TakesUsbDevices(*row)) SetConflict(file);
 }
 
 #ifdef _XBOX
@@ -320,6 +314,30 @@ bool UsbdSecPatchActive() {
 #endif
 }
 
+// Modulo que contiene una direccion. El recorrido no lleva contexto: solo hilo principal.
+u32  g_findAddress = 0u;
+char g_findName[48] = "";
+void FindOwner(const char* file, const char*, u32 base, u32 size) {
+    if (g_findAddress - base < size) NotePlugin(g_findName, sizeof(g_findName), file);
+}
+
+// Estado de un grupo de ganchos y, si hay otro plugin por medio, cual.
+int ShareOf(void* self, const HookUse* uses, int count, char* owner, size_t cap) {
+    HookShare top = { HOOK_FREE, 0u };
+    for (int i = 0; i < count; ++i) {
+        const HookShare s = HookUse_Describe(uses[i]);
+        if (HookShare_Rank(s.state) > HookShare_Rank(top.state)) top = s;
+    }
+    owner[0] = '\0';
+    if (top.state <= HOOK_OURS) return top.state;
+    g_findAddress = top.jump;
+    g_findName[0] = '\0';
+    if (top.jump) ForEachLoadedModule(self, FindOwner);
+    _snprintf(owner, cap - 1u, "%s", g_findName[0] ? g_findName : "un plugin sin identificar");
+    owner[cap - 1u] = '\0';
+    return top.state;
+}
+
 int FindDriveIndexByName(const char* name) {
     if (!name || !name[0]) return -1;
     for (int i = 0; i < kIniDriveCount; ++i) {
@@ -349,8 +367,13 @@ void Compat_SetActiveDir(const char* appsDir) {
     g_activeDrive[sizeof(g_activeDrive) - 1] = '\0';
 }
 
-bool Compat_Scan() {
+bool Compat_Scan(void* self) {
     if (g_scanned) return g_hasConflict;
+    char path[260];
+    if (ExtractPluginLoadPath(self, path, sizeof(path))) {
+        _snprintf(g_selfFile, sizeof(g_selfFile) - 1, "%s", FileOf(path));
+        g_selfFile[sizeof(g_selfFile) - 1] = '\0';
+    }
     g_scanned = true;
     g_text[0] = '\0';
     g_hasConflict = false;
@@ -371,8 +394,11 @@ bool Compat_Scan() {
     char iniSource[96] = "-";
     bool iniRead = false;
 
-    static char s_iniBuf[32768];
-    for (int pass = 0; pass < kIniDriveCount && !iniRead; ++pass) {
+    // Solo se usa al arrancar: reservarlo aqui quita 32 KB de la imagen.
+    const int kIniBufBytes = 32768;
+    char* iniBuf = static_cast<char*>(SysMem_Alloc(kIniBufBytes + sizeof(DashList)));
+    if (!iniBuf) LogError("[COMPAT] Sin memoria para leer %s.", iniFileName);
+    for (int pass = 0; iniBuf && pass < kIniDriveCount && !iniRead; ++pass) {
         int idx = pass;
         if (pass == 0 && activeIdx >= 0) {
             idx = activeIdx;
@@ -383,27 +409,21 @@ bool Compat_Scan() {
         if (idx < 0 || idx >= kIniDriveCount) continue;
         const IniDrive& drv = kIniDrives[idx];
         int len = 0;
-        if (LoadIniFromDrive(drv.name, drv, iniFileName, s_iniBuf, sizeof(s_iniBuf), &len)) {
+        if (LoadIniFromDrive(drv.name, drv, iniFileName, iniBuf, kIniBufBytes, &len)) {
             iniRead = true;
             _snprintf(iniSource, sizeof(iniSource), "%s\\%s", drv.name, iniFileName);
             iniSource[sizeof(iniSource) - 1] = '\0';
-            const bool foreign = ScanIniText(s_iniBuf, iniPlugin, sizeof(iniPlugin));
-            if (foreign) {
-                g_foreignHid = true;
-                g_hasConflict = true;
-            }
+            DashList& dashes = *reinterpret_cast<DashList*>(iniBuf + kIniBufBytes);
+            dashes.count = 0;
+            Dash_ScanIni(iniBuf, dashes);           // antes: ScanIniText parte las lineas
+            for (int d = 0; d < dashes.count; ++d) if (dashes.e[d].isDefault) g_dashKind = dashes.e[d].kind;
+            if (ScanIniText(iniBuf, iniPlugin, sizeof(iniPlugin))) SetConflict(iniPlugin);
         }
     }
+    SysMem_Free(iniBuf);
 
     if (g_foreignHid) {
-#if defined(ANYLINK_PEERPRESSURE) && ANYLINK_PEERPRESSURE
-        const char* conflictIni = "pploader.ini";
-#else
-        const char* conflictIni = "launch.ini";
-#endif
-        _snprintf(g_text, sizeof(g_text) - 1,
-                  "Conflicting HID driver active: %s. Remove it from %s and reboot.", iniPlugin, conflictIni);
-        g_text[sizeof(g_text) - 1] = '\0';
+        // El texto ya lo puso SetConflict.
     } else if (secActive) {
         _snprintf(g_text, sizeof(g_text) - 1,
                   "XeUnshackle: built-in UsbdSecPatch active (compatible).");
@@ -465,10 +485,56 @@ const char* Compat_GetText() {
     return g_text;
 }
 
+unsigned int Compat_CloudModules() {
+    unsigned int mask = 0u;
+    for (int i = 0; i < 3; ++i) if (Compat_IsModuleLoaded(kCloudModules[i])) mask |= 1u << i;
+    return mask;
+}
+
+void Compat_LogSharing(void* self, unsigned int bootTitleId) {
+    HookUse uses[5];
+    char guideOwner[48], padOwner[48];
+    int iat = 0;
+    const int guideUses = GuidePanel_HookUses(uses, 5, &iat);
+    const int guide = ShareOf(self, uses, guideUses, guideOwner, sizeof(guideOwner));
+    const int padUses = Xv_HookUses(uses, 5);
+    const int pads = ShareOf(self, uses, padUses, padOwner, sizeof(padOwner));
+    const char* const dash = Dash_Name(g_dashKind);
+    LogInfo("[DASH] inicio=0x%08X %s=%s; Guia: %s %s (hud %d/2, plugin de la Guia: %s); mandos: %s %s (otro plugin: %s).",
+            bootTitleId, CompatIniFileName(), dash[0] ? dash : (g_dashKind == DASH_OTHER ? "otro" : "sin dato"),
+            guideUses ? HookShare_Text(guide) : "apagada", guideOwner, iat, g_guidePlugin[0] ? g_guidePlugin : "no",
+            padUses ? HookShare_Text(pads) : "apagados", padOwner, g_padPlugin[0] ? g_padPlugin : "no");
+    // El panel vive con uno solo de sus ganchos: solo se avisa si no le queda ninguno.
+    if (guideUses != 0 && guide == HOOK_CEDED && !GuidePanel_HasHooks()) ShowConsoleNotification(LT(LT_YIELD_GUIDE));
+    if (padUses != 0 && !Xv_IsAvailable() && pads == HOOK_CEDED) ShowConsoleNotification(LT(LT_YIELD_PADS));
+}
+
 void Compat_NotifyOnce() {
     // Solo avisar si hay un driver HID ajeno real. El parche integrado de
     // XeUnshackle es compatible y no debe generar ningun aviso al arrancar.
     if (!g_hasConflict || g_notified) return;
     g_notified = true;
     ShowConsoleNotification(LT(LT_CONFLICT));
+}
+
+void Compat_ScanModules(void* self) {
+    if (!ForEachLoadedModule(self, OnModule)) {
+        LogInfo("[COMPAT] No se pudo recorrer la lista de modulos cargados.");
+    }
+    Compat_NotifyOnce();
+#if !ANYLINK_INCLUDE_USBDSEC
+    // A estas alturas XeUnshackle ya tuvo tiempo de parchear.
+    const bool active = UsbdSecPatchActive();
+    Compat_SetUsbdSecPatchActive(active);
+    if (!active) {
+        LogError("[COMPAT] El parche USB de XeUnshackle no esta activo: la consola puede rechazar "
+                 "mandos y adaptadores no oficiales. AnyLink no lo escribe en esta variante.");
+        if (!g_hasConflict) {
+            _snprintf(g_text, sizeof(g_text) - 1,
+                      "XeUnshackle USB patch is not active. Run XeUnshackle again.");
+            g_text[sizeof(g_text) - 1] = '\0';
+        }
+        ShowConsoleNotification(LT(LT_SEC_MISSING));
+    }
+#endif
 }

@@ -392,6 +392,8 @@ static struct hud_state g_hud_last;
 static u8 g_hud_force = 1; /* publish on the next pass even if nothing changed */
 static u64 g_hud_next;     /* the next periodic publish while the panel is up */
 
+extern "C" int aj_ui_lang(void); /* ampjack_bridge.cpp: Lang_Get() */
+
 static u8 clamp8(u32 v, u32 max)
 {
 	return (u8)(v > max ? max : v);
@@ -405,6 +407,7 @@ static void hud_fill(struct hud_state *h, int pad, u64 now)
 
 	memset(h, 0, sizeof(*h));
 	h->visible = g_visible;
+	h->lang = (u8)aj_ui_lang(); /* in the state, so a change of language repaints at once */
 	if (g_visible == PN_BADGE) {
 		/* only what the mark shows, so the mic meter and the like do not republish (and
 		 * redraw) it while it is the only thing up */

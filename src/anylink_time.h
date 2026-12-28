@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // AnyLink 360: unica fuente de tiempo monotono real en milisegundos para el

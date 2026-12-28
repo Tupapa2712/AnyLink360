@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "ampjack/aj_msvc_compat.h"
 #include <xecore/xboxkrnl.h>
 #include "ampjack/xbox360/kernel_360.h"
@@ -32,13 +33,21 @@ extern "C" {
 
 #include "ampjack_bridge.h"
 #include "xinput_virtual.h"
+#include "remap.h"
+#include "title_profile.h"
 #include "config_store.h"
+#include "lang.h"
+#include "gip_guitar_policy.h"
 #include "xbox_hooks.h"
 #include "hid_parse.h"
+#include "hid_device_class_policy.h"
+#include "pad_snapshot.h"
 #include "logger.h"
 #include "compat.h"
 #include "anylink_time.h"
 #include "voice_sync.h"
+#include "health.h"
+#include "usb_bt_driver.h"
 #include "usb_enet.h"
 extern bool UsbBt_BlocksUsbdRescan();
 
@@ -69,9 +78,11 @@ struct AjSlotState {
     DWORD boundAtMs;
     volatile LONG firstReportLogged;
     volatile LONG noReportWarned;
+    volatile LONG isGuitar;     // guitarra GIP: subtipo XInput propio en esta ranura
 };
 
 static AjSlotState g_ajSlots[kMaxAjPads];
+static volatile LONG g_ajTitleId = 0;
 static volatile LONG g_ajInited = 0;
 static volatile LONG g_ajThreadsRunning = 0;
 static volatile LONG g_ajClaimAllowed = 0;
@@ -213,6 +224,7 @@ static void AjLogSink(const char* line) {
 static DWORD __stdcall AjXamThread(LPVOID param) {
     (void)param;
     while (!InterlockedCompareExchange(&g_ajStopRequested, 0, 0)) {
+        Health_Beat(HT_AJXAM, "bucle");
         LONGLONG timeout = -100LL * 10000LL; // 100 ms
         KeWaitForSingleObject(&g_ajXamEvent, 0, 0, FALSE, &timeout);
         if (InterlockedCompareExchange(&g_ajStopRequested, 0, 0))
@@ -267,7 +279,9 @@ static DWORD __stdcall AjXamThread(LPVOID param) {
 static DWORD __stdcall AjBootRescanThread(LPVOID param) {
     (void)param;
     if (!InterlockedCompareExchange(&g_ajStopRequested, 0, 0)) {
+        Health_StackMark(HS_AJ_RESCAN);
         xw_bridge_boot_rescan();
+        Health_StackLeave(HS_AJ_RESCAN);
     }
     return 0;
 }
@@ -303,8 +317,10 @@ static DWORD __stdcall AjDriverThread(LPVOID param) {
             curPrio = wantPrio;
         }
 
+        Health_Beat(HT_AMPJACK, "mandos");
         xw_bridge_tick();
         xa_bridge_tick();
+        Health_Beat(HT_AMPJACK, "voz y panel");
         xv_poll();
         panel_poll();
         hud_poll();
@@ -312,8 +328,11 @@ static DWORD __stdcall AjDriverThread(LPVOID param) {
         xq_poll();
         xs_poll();
 
-        xa_sleep_ms(audioLive ? 1u : 2u);
+        // Sin mandos no hay nada que atender deprisa: 10 ms bastan para ver uno nuevo.
+        const bool idle = !audioLive && !xw_bridge_port_used() && !xa_bridge_running();
+        xa_sleep_ms(audioLive ? 1u : (idle ? 10u : 2u));
     }
+    Health_Stop(HT_AMPJACK);
     if (kt && curPrio != 9) {
         KeSetBasePriorityThread(kt, (LONG)(9 - kt[0xC9]));
         kt[0xCA] = origCeiling;
@@ -326,6 +345,22 @@ static DWORD __stdcall AjDriverThread(LPVOID param) {
 // Gate universal para la re-oferta USBD de AmpJack xw: nunca mientras
 // BT-COLD/BT-RECOVER/ENET-COLD o un dispositivo BT/Ethernet gestionado o en
 // transicion este activo. xw solo considera ademas nodos Microsoft 0x045E.
+unsigned char Aj_UsbdProcessor(void) {
+    const unsigned char cpu = UsbdDpc_TargetProcessor();
+    return cpu != 0u ? cpu : 3u;    // antes de arrancar Bluetooth: el de los kernels vistos
+}
+
+void Aj_HudBeat(int running) {
+    if (running) Health_Beat(HT_HUD, "bucle");
+    else Health_Stop(HT_HUD);
+}
+
+typedef char assert_aj_stack_ids[(HS_AJ_TEAM == HS_AJ_FILES + AJ_STACK_TEAM && HS_AJ_INIT == HS_AJ_FILES + AJ_STACK_INIT) ? 1 : -1];
+void Aj_StackMark(int which, int running) {
+    if (running) Health_StackMark(HS_AJ_FILES + which);
+    else Health_StackLeave(HS_AJ_FILES + which);
+}
+
 int Aj_UsbdRescanBlocked(void) {
     return (UsbBt_BlocksUsbdRescan() || UsbEnet_BlocksUsbdRescan()) ? 1 : 0;
 }
@@ -388,7 +423,11 @@ int detour_install(struct detour* d, const char* name, void* target, const void*
 void detour_remove(struct detour* d) {
     if (!d || !d->aj_rec) return;
     TrampolineHookRecord* rec = (TrampolineHookRecord*)d->aj_rec;
-    RestoreChainedTrampoline(*rec);
+    // Con otro plugin encima el registro sigue ocupado y el trampolin en pie.
+    if (!RestoreChainedTrampoline(*rec)) {
+        d->aj_rec = NULL;
+        return;
+    }
     int idx = (int)(rec - g_ajHookRecs);
     if (idx >= 0 && idx < kMaxAjDetours) {
         InterlockedExchange(&g_ajDetourUsed[idx], 0);
@@ -403,6 +442,7 @@ int aj_pad_alloc_slot(int is_wireless, u16 vid, u16 pid) {
             AjSlotState& st = g_ajSlots[i];
             InterlockedExchange(&st.ready, 0);
             InterlockedExchange(&st.isWireless, is_wireless ? 1 : 0);
+            InterlockedExchange(&st.isGuitar, 0);
             st.vid = vid;
             st.pid = pid;
             InterlockedIncrement(&st.stateSeq);
@@ -440,6 +480,7 @@ void aj_pad_free_slot(int slot) {
     memset(&st.pad, 0, sizeof(st.pad));
     BARRIER();
     InterlockedIncrement(&st.stateSeq);
+    InterlockedExchange(&st.isGuitar, 0);
     InterlockedExchange(&st.allocated, 0);
 }
 
@@ -488,6 +529,11 @@ int xa_xinput_bind(int slot) {
                 (user >= 0) ? (user + 1) : 0);
     }
     return 0;
+}
+
+void xa_xinput_set_guitar(int slot, bool guitar) {
+    if (slot < 0 || slot >= kMaxAjPads) return;
+    InterlockedExchange(&g_ajSlots[slot].isGuitar, guitar ? 1 : 0);
 }
 
 void xa_xinput_unbind(int slot) {
@@ -543,6 +589,8 @@ void xa_xinput_update(int slot, const struct gip_gamepad_state* s) {
     st.pad.hat = 0xFF;
     st.pad.battery = 0xFF;
     st.pad.valid = 1;
+    TitleProfile_Direct(TPROF_AMPJACK, static_cast<u32>(slot), st.vid, st.pid,
+                        st.isGuitar != 0 ? HID_CLASS_GUITAR : HID_CLASS_GAMEPAD, st.pad);
     if (s->guide && !st.lastGuide) {
         InterlockedExchange(&st.guideEdge, 1);
     }
@@ -722,11 +770,46 @@ void AmpJack_LogTitleTransition(unsigned int oldTitleId, unsigned int newTitleId
     }
 }
 
+u32 xa_guitar_tilt(void) {
+    return static_cast<u32>(Config_GetGuitar()) & 0xFFFFu;
+}
+
+void AmpJack_SetTitle(unsigned int titleId) {
+    InterlockedExchange(&g_ajTitleId, static_cast<LONG>(titleId));
+}
+
+// Una linea cada vez que cambia lo que ve el juego de una guitarra GIP.
+static void LogGuitarPolicy() {
+    static u32 s_slots = 0, s_title = 0, s_cfg = 0;
+    static bool s_global = false;
+    u32 slots = 0;
+    for (int i = 0; i < kMaxAjPads; ++i) {
+        if (AmpJack_IsSlotReady(i) && InterlockedCompareExchange(&g_ajSlots[i].isGuitar, 0, 0) != 0)
+            slots |= 1u << i;
+    }
+    const u32 title = static_cast<u32>(InterlockedCompareExchange(&g_ajTitleId, 0, 0));
+    const u32 packed = Config_GetGuitar();
+    const bool global = Remap_GetGuitarMode();
+    if (slots == s_slots && title == s_title && packed == s_cfg && global == s_global) return;
+    s_slots = slots;
+    s_title = title;
+    s_cfg = packed;
+    s_global = global;
+    if (slots == 0u) return;
+    GuitarConfig cfg;
+    Guitar_Unpack(packed, &cfg);
+    LogInfo("[AJ] Guitarra GIP: ranuras=0x%X titulo=0x%08X subtipo=%u selector en LT=%d inclinacion=%u/%u",
+            slots, title, Guitar_XinputSubtype(&cfg, title, global),
+            Guitar_PickupToLt(&cfg, title) ? 1 : 0,
+            static_cast<unsigned>(cfg.tiltOn), static_cast<unsigned>(cfg.tiltOff));
+}
+
 void AmpJack_TickPassive() {
     if (!InterlockedCompareExchange(&g_ajInited, 0, 0))
         return;
 
     aj_log_drain(AjLogSink);
+    LogGuitarPolicy();
 
     const DWORD nowMs = AnyLink_NowMs();
     const bool verbose = Config_GetDiagVerbose();
@@ -816,20 +899,14 @@ void AmpJack_TickPassive() {
 
     LONG mask = InterlockedExchange(&g_ajNotifyMask, 0);
     if (mask != 0) {
-        static const wchar_t* const kMsgs[XA_NOTIFY_COUNT] = {
-            L"AnyLink 360: AmpJack GIP audio active",
-            L"AnyLink 360: Xbox Wireless Adapter ready",
-            L"AnyLink 360: Xbox Wireless Adapter firmware missing",
-            L"AnyLink 360: Copy xone_dongle_02fe.bin to Apps\\AnyLink 360\\firmware",
-            L"AnyLink 360: Copy xone_dongle_02e6.bin to Apps\\AnyLink 360\\firmware",
-            L"AnyLink 360: Xbox controller connected",
-            L"AnyLink 360: All 4 controller slots are full",
-            L"AnyLink 360: Headset microphone muted",
-            L"AnyLink 360: Headset microphone unmuted"
+        // Mismo orden que XA_NOTIFY_*.
+        static const LangText kMsgs[XA_NOTIFY_COUNT] = {
+            LT_AJ_AUDIO, LT_AJ_XW_READY, LT_AJ_XW_NO_FW, LT_AJ_COPY_02FE, LT_AJ_COPY_02E6,
+            LT_AJ_PAD_ON, LT_AJ_SLOTS_FULL, LT_AJ_MIC_OFF, LT_AJ_MIC_ON
         };
         for (int i = 0; i < XA_NOTIFY_COUNT; ++i) {
-            if ((mask & (1L << i)) && kMsgs[i]) {
-                ShowConsoleNotification(kMsgs[i]);
+            if (mask & (1L << i)) {
+                ShowConsoleNotification(LT(kMsgs[i]));
             }
         }
     }
@@ -845,8 +922,10 @@ void AmpJack_Shutdown() {
     InterlockedExchange(&g_ajStopRequested, 1);
     KeSetEvent(&g_ajXamEvent, 0, FALSE);
 
+    // Una transferencia USB sincrona tarda hasta 1,5 s en rendirse (1 s y su cancelacion).
+    bool driverStopped = true;
     if (g_ajDriverThread) {
-        WaitForSingleObject(g_ajDriverThread, 500);
+        driverStopped = WaitForSingleObject(g_ajDriverThread, 3000) == WAIT_OBJECT_0;
         NtClose(g_ajDriverThread);
         g_ajDriverThread = NULL;
     }
@@ -861,6 +940,10 @@ void AmpJack_Shutdown() {
         hud_shutdown();
         xv_shutdown();
     }
+    if (!driverStopped) {
+        LogError("[AMPJACK] El hilo no ha parado en 3 s: su memoria se queda reservada.");
+        return;
+    }
     xt_shutdown();
     xa_bridge_shutdown();
     xw_bridge_shutdown();
@@ -873,19 +956,27 @@ void AmpJack_SetCloudCompatibility(bool enabled) {
     const LONG had = InterlockedExchange(&g_ajCloudCompat, want);
     if (had == want)
         return;
-    if (InterlockedCompareExchange(&g_ajInited, 0, 0) == 0)
+    if (InterlockedCompareExchange(&g_ajInited, 0, 0) == 0) {
+        LogInfo("[CLOUD-BC] AmpJack no inicializado: sin cambios.");
         return;
+    }
     if (enabled) {
         // Pausar solo las capas opcionales que pueden chocar con el juego en
         // la nube. HUD/VdSwap, Guía/XUI, XVoiced y MEC se quiescen; el
         // mapeo de mandos, USB/HID, BT y USB Ethernet siguen activos.
         hud_quiesce();
+        LogInfo("[CLOUD-BC] hud_quiesce OK.");
         xv_quiesce();
+        LogInfo("[CLOUD-BC] xv_quiesce OK.");
         xg_quiesce();
+        LogInfo("[CLOUD-BC] xg_quiesce OK.");
     } else {
         hud_resume();
+        LogInfo("[CLOUD-BC] hud_resume OK.");
         xv_resume();
+        LogInfo("[CLOUD-BC] xv_resume OK.");
         xg_resume();
+        LogInfo("[CLOUD-BC] xg_resume OK.");
     }
     LogInfo("[CLOUD] Compatibilidad GodStix 0xFFFF011D: HUD/Guia/voz/MEC %s.",
             enabled ? "pausados" : "reanudados");
@@ -1013,6 +1104,11 @@ extern "C" int AmpJack_IsIsochActive(void) {
     return xw_bridge_audio_active();
 }
 
+// Idioma de los textos del panel de auriculares (panel_360.c).
+extern "C" int aj_ui_lang(void) {
+    return static_cast<int>(Lang_Get());
+}
+
 extern "C" int aj_has_any_device(void) {
     if (InterlockedCompareExchange(&g_ajAttachedCount, 0, 0) > 0) {
         return 1;
@@ -1030,26 +1126,31 @@ bool AmpJack_IsSlotReady(int slot) {
     return InterlockedCompareExchange(&g_ajSlots[slot].ready, 0, 0) != 0;
 }
 
+u8 AmpJack_GetSlotGuitarSubtype(int slot, bool globalGuitar) {
+    if (slot < 0 || slot >= kMaxAjPads) return 0u;
+    if (InterlockedCompareExchange(&g_ajSlots[slot].isGuitar, 0, 0) == 0) return 0u;
+    GuitarConfig cfg;
+    Guitar_Unpack(Config_GetGuitar(), &cfg);
+    return static_cast<u8>(Guitar_XinputSubtype(
+        &cfg, static_cast<u32>(InterlockedCompareExchange(&g_ajTitleId, 0, 0)), globalGuitar));
+}
+
 bool AmpJack_GetSlotPadState(int slot, HidPadState& out) {
     if (slot < 0 || slot >= kMaxAjPads || !AmpJack_IsSlotReady(slot)) {
         memset(&out, 0, sizeof(out));
         return false;
     }
     AjSlotState& st = g_ajSlots[slot];
-    for (int tries = 0; tries < 4; ++tries) {
-        LONG seq1 = InterlockedCompareExchange(&st.stateSeq, 0, 0);
-        if (seq1 & 1) continue;
-        BARRIER();
-        HidPadState snap = st.pad;
-        BARRIER();
-        LONG seq2 = InterlockedCompareExchange(&st.stateSeq, 0, 0);
-        if (seq1 == seq2) {
-            out = snap;
-            return snap.valid != 0;
-        }
+    PadSnapshot_Read(&st.stateSeq, &st.pad, &out);
+    // Al leer y no al recibir: cambia con el juego aunque la guitarra
+    // no envie otro reporte.
+    if (InterlockedCompareExchange(&st.isGuitar, 0, 0) != 0) {
+        GuitarConfig cfg;
+        Guitar_Unpack(Config_GetGuitar(), &cfg);
+        if (!Guitar_PickupToLt(&cfg, static_cast<u32>(InterlockedCompareExchange(&g_ajTitleId, 0, 0))))
+            out.leftTrigger = 0u;
     }
-    memset(&out, 0, sizeof(out));
-    return false;
+    return out.valid != 0;
 }
 
 void AmpJack_SetSlotRumble(int slot, u8 left, u8 right) {

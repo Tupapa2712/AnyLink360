@@ -13,6 +13,7 @@
 #include <stdlib.h>
 
 #include "gip.h"
+#include "../../gip_guitar_policy.h"
 #include "gip_rsa.h"
 #include "../micro-ecc/uECC.h"
 
@@ -606,19 +607,62 @@ static int auth_rx(struct gip_client *gc, const u8 *data, u32 len)
 
 /* ---- client lifecycle ------------------------------------------------------------ */
 
+/* What some wired third-party pads need to start. The packets, the VID:PIDs and why are
+ * documented in Linux's xpad.c and SDL's SDL_hidapi_xboxone.c; written from those facts. */
+#define VID_PDP 0x0e6f
+#define VID_HORI 0x0f0d
+#define VID_POWERA 0x20d6
+#define VID_POWERA_ALT 0x24c6
+
+/* PDP and PowerA pads may never announce themselves (SDL: ControllerSendsAnnouncement) */
+static bool pad_may_not_announce(const struct gip_client *gc)
+{
+	return gc->usb_vid == VID_PDP || gc->usb_vid == VID_POWERA || gc->usb_vid == VID_POWERA_ALT;
+}
+
+/* these PowerA pads send no input until their motors have really turned */
+static bool pad_needs_motor_pulse(const struct gip_client *gc)
+{
+	return gc->usb_vid == VID_POWERA_ALT &&
+	       (gc->usb_pid == 0x541a || gc->usb_pid == 0x542a || gc->usb_pid == 0x543a);
+}
+
+/* these wait for their identify packet to be acknowledged. When it did arrive,
+ * acknowledge() has done so already */
+static bool pad_needs_identify_ack(const struct gip_client *gc)
+{
+	return (gc->usb_vid == VID_PDP && gc->usb_pid == 0x0165) ||
+	       (gc->usb_vid == VID_HORI && gc->usb_pid == 0x0067);
+}
+
+bool gip_has_trigger_motors(const struct gip_client *gc)
+{
+	return (gc->usb_vid ? gc->usb_vid : gc->vendor) == 0x045e;
+}
+
 static int start_gamepad(struct gip_client *gc)
 {
+	static const u8 identify_ack[9] = { 0x00, GIP_CMD_IDENTIFY, GIP_OPT_INTERNAL, 0x3a, 0, 0, 0,
+					    0x80, 0x00 };
+	static const u8 motor_pulse[9] = { 0x00, 0x0f, 0, 0, 0x1d, 0x1d, 0xff, 0x00, 0x00 };
 	static const u8 power_on[1] = { 0x00 };
 	static const u8 led_on[3] = { 0x00, 0x01, GIP_LED_BRIGHTNESS_DEFAULT };
 	/* all motors off; also required by some gamepads before they send input */
 	static const u8 rumble_stop[9] = { 0x00, 0x0f, 0, 0, 0, 0, 0xff, 0x00, 0xeb };
 	static const u8 simple_auth_done[2] = { 0x01, 0x00 };
-	int err;
+	/* a silent PDP or PowerA pad won't answer the long handshake either: it gets the short
+	 * one that xpad and SDL send, which PDP pads need before they report input */
+	const bool short_auth = gc->simple_auth || (gc->fallback && pad_may_not_announce(gc));
+	int err = 0;
 
-	err = send_cmd(gc, GIP_CMD_POWER, GIP_OPT_INTERNAL, power_on, sizeof(power_on));
+	if (gc->fallback && pad_needs_identify_ack(gc))
+		err = send_cmd(gc, GIP_CMD_ACKNOWLEDGE, GIP_OPT_INTERNAL, identify_ack,
+			       sizeof(identify_ack));
+	if (!err)
+		err = send_cmd(gc, GIP_CMD_POWER, GIP_OPT_INTERNAL, power_on, sizeof(power_on));
 	if (!err)
 		err = send_cmd(gc, GIP_CMD_LED, GIP_OPT_INTERNAL, led_on, sizeof(led_on));
-	if (!err && gc->simple_auth && !gc->tr->no_auth) {
+	if (!err && short_auth && !gc->tr->no_auth) {
 		/* Razer Wolverine V2: no iniciar ECDH (lo deja parpadeando para
 		 * siempre); completar la negociacion corta como hace xpad/Windows. */
 		err = send_cmd(gc, GIP_CMD_AUTHENTICATE, GIP_OPT_INTERNAL,
@@ -629,8 +673,16 @@ static int start_gamepad(struct gip_client *gc)
 		sha256_init(&gc->auth.transcript);
 		err = auth_send_hello(gc, false);
 	}
-	if (!err)
+	if (!err && pad_needs_motor_pulse(gc)) {
+		err = send_cmd(gc, GIP_CMD_RUMBLE, 0, motor_pulse, sizeof(motor_pulse));
+		if (!err) {
+			/* gip_poll sends the stop, GIP_GP_RUMBLE_DELAY_MS later */
+			gip_rumble_resend(gc);
+			gc->rumble_last = xa_now_ms();
+		}
+	} else if (!err) {
 		err = send_cmd(gc, GIP_CMD_RUMBLE, 0, rumble_stop, sizeof(rumble_stop));
+	}
 	/* wired: the controller reports input once it's powered on, so it's ready now; a
 	 * handshake (if any) runs alongside and only matters for the headset jack, which
 	 * Microsoft pads keep hidden until the host starts it */
@@ -660,6 +712,7 @@ static int handle_announce(struct gip_client *gc, const u8 *data, u32 len)
 		       gc->id);
 		gc->fallback = false;
 		gc->identified = gc->gamepad = false;
+		gc->auth.done = false; /* the short handshake above; now it gets its normal start */
 	}
 	/* wired: give the identify answer its own time before the fallback start kicks in */
 	if (gc->started && !gc->identified)
@@ -667,6 +720,18 @@ static int handle_announce(struct gip_client *gc, const u8 *data, u32 len)
 	if (gc->identified)
 		return 0;
 	return send_cmd(gc, GIP_CMD_IDENTIFY, GIP_OPT_INTERNAL, NULL, 0);
+}
+
+/* "PDP.Xbox.Guitar.Jaguar" (Riffmaster, RB4 Jaguar), "MadCatz.Xbox.Guitar.Stratocaster" */
+static bool class_is_guitar(const u8 *name, u16 len)
+{
+	static const char tag[] = ".Xbox.Guitar.";
+	const u16 tag_len = sizeof(tag) - 1;
+
+	for (u16 i = 0; i + tag_len <= len; i++)
+		if (!memcmp(name + i, tag, tag_len))
+			return true;
+	return false;
 }
 
 static int handle_identify(struct gip_client *gc, const u8 *data, u32 len)
@@ -697,9 +762,13 @@ static int handle_identify(struct gip_client *gc, const u8 *data, u32 len)
 		xa_log("gip: client %d class %.*s\n", gc->id, str_len, (const char *)base + off);
 		if (str_len == 26 && !memcmp(base + off, "Windows.Xbox.Input.Gamepad", 26))
 			gc->gamepad = true;
+		if (class_is_guitar(base + off, str_len))
+			gc->guitar = gc->gamepad = true;
 		off += str_len;
 	}
 
+	if (gc->guitar)
+		xa_log("gip: client %d is a guitar: Xbox 360 guitar layout\n", gc->id);
 	gc->identified = true;
 	return gc->gamepad ? start_gamepad(gc) : 0;
 }
@@ -716,7 +785,7 @@ static void reset_session(struct gip_client *gc)
 	free_chunk(&gc->hin);
 	free_chunk(&gc->hout);
 	memset(&gc->hs, 0, sizeof(gc->hs));
-	gc->identified = gc->gamepad = gc->ready = gc->fallback = gc->asked_identify = false;
+	gc->identified = gc->gamepad = gc->guitar = gc->ready = gc->fallback = gc->asked_identify = false;
 	gc->vendor = gc->product = gc->version = 0;
 	memset(&gc->auth, 0, sizeof(gc->auth));
 	memset(&gc->state, 0, sizeof(gc->state));
@@ -763,6 +832,8 @@ static void hs_poll(struct gip_client *gc);
 /* wired: a controller that hasn't announced itself (or didn't answer the identify request)
  * by then is started anyway, the way xpad drives every wired GIP pad: power on, then input */
 #define GIP_WIRED_START_FALLBACK_MS 1500
+/* the same for the brands known not to announce: asked sooner who they are */
+#define GIP_WIRED_NO_ANNOUNCE_MS 500
 
 void gip_poll(struct gip_client *gc)
 {
@@ -772,7 +843,8 @@ void gip_poll(struct gip_client *gc)
 	hs_poll(gc);
 
 	if (gc->tr->wired && !gc->identified && gc->started && !gc->asked_identify &&
-	    now > gc->started + GIP_WIRED_START_FALLBACK_MS) {
+	    now > gc->started + (pad_may_not_announce(gc) ? GIP_WIRED_NO_ANNOUNCE_MS
+							  : GIP_WIRED_START_FALLBACK_MS)) {
 		/* it announced itself before we listened: ask it who it is */
 		xa_log("gip: client %d sent no announce, asking it to identify itself\n", gc->id);
 		gc->asked_identify = true;
@@ -826,8 +898,33 @@ static int handle_virtual_key(struct gip_client *gc, const u8 *data, u32 len)
 	return 0;
 }
 
+/* Rock Band 4 guitar input; layout and rules in gip_guitar_policy.h. The analog parts go
+ * where an Xbox 360 guitar has them: whammy on the right stick X (released -32768), tilt on
+ * the right stick Y as a switch, like the Guitar Hero II X-plorer's, and the pickup switch
+ * on the left trigger (the bridge drops it in the games where it does harm) */
+static int handle_guitar_input(struct gip_client *gc, const u8 *data, u32 len)
+{
+	struct GuitarInput in;
+	u32 tilt = xa_guitar_tilt();
+
+	if (!Guitar_Decode(data, len, tilt >> 8, tilt & 0xff, gc->state.stick_right_y != 0, &in))
+		return -XA_EINVAL;
+
+	gc->state.buttons = in.buttons;
+	gc->state.trigger_left = (u16)(in.pickup << 2); /* GIP units, 0..1023 */
+	gc->state.trigger_right = 0;
+	gc->state.stick_left_x = 0;
+	gc->state.stick_left_y = 0;
+	gc->state.stick_right_x = in.whammy;
+	gc->state.stick_right_y = in.tilted ? 32767 : 0;
+	report(gc);
+	return 0;
+}
+
 static int handle_input(struct gip_client *gc, const u8 *data, u32 len)
 {
+	if (gc->guitar)
+		return handle_guitar_input(gc, data, len);
 	if (len < 14 || !gc->gamepad)
 		return -XA_EINVAL;
 

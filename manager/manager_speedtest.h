@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Test de velocidad de Internet del Manager (Fase E).
@@ -27,8 +28,8 @@ struct AnyLinkSpeedTestSnapshot {
     unsigned long  downloadMs;
     unsigned long  downloadMbpsX100; // Mbps * 100 (2 decimales)
     char           server[64];
-    char           message[192];
-    char           errorText[160];
+    char           message[320];   // mensaje de ui_msg.h, sin traducir
+    char           errorText[320];
 };
 
 void AnyLinkSpeedTest_Init();

@@ -1,0 +1,48 @@
+--- a/src/guide_panel.cpp	2026-12-25 00:25:01.233780566 +0000
++++ b/src/guide_panel.cpp	2026-12-25 00:25:20.311168091 +0000
+@@ -168,14 +168,27 @@
+ }
+ 
+ // mflr r7; lis r12,hi; ori r12,r12,lo; mtctr r12; bctr. No toca r3-r6 ni LR.
+-static void BuildSceneCreateEntry(u32 hookAddress) {
++// Devuelve false si no se pudo escribir o verificar: entonces no se instala el
++// trampolin de 855 (fail-closed) y la Guide sigue por 714/745.
++static bool BuildSceneCreateEntry(u32 hookAddress) {
+     u32* code = reinterpret_cast<u32*>(Stub_GuideSceneCreateEntry);
+-    code[0] = 0x7CE802A6u;
+-    code[1] = 0x3D800000u | (hookAddress >> 16);
+-    code[2] = 0x618C0000u | (hookAddress & 0xFFFFu);
+-    code[3] = 0x7D8903A6u;
+-    code[4] = 0x4E800420u;
+-    FlushPowerPCCache(code, 5u * sizeof(u32));
++    if (hookAddress == 0u || !IsMemoryAddressValid(code) || !IsMemoryAddressValid(code + 4)) {
++        return false;
++    }
++    __try {
++        code[0] = 0x7CE802A6u;
++        code[1] = 0x3D800000u | (hookAddress >> 16);
++        code[2] = 0x618C0000u | (hookAddress & 0xFFFFu);
++        code[3] = 0x7D8903A6u;
++        code[4] = 0x4E800420u;
++        FlushPowerPCCache(code, 5u * sizeof(u32));
++        return code[0] == 0x7CE802A6u && code[4] == 0x4E800420u &&
++               ((code[1] & 0xFFFFu) << 16 | (code[2] & 0xFFFFu)) == hookAddress;
++    } __except (EXCEPTION_EXECUTE_HANDLER) {
++        LogError("[GUIDE] Excepcion al generar el stub de entrada de 855: 0x%08X",
++                 static_cast<unsigned>(GetExceptionCode()));
++        return false;
++    }
+ }
+ 
+ // #62: red de seguridad para XeUnShackle/XB Guard: si el clic de WMC no pasa
+@@ -1372,8 +1385,8 @@
+         if (target) {
+             g_sceneTrampolineTried = true;
+             g_origAddr[H_SCENE_CREATE] = reinterpret_cast<u32>(Stub_GuideXuiSceneCreate);
+-            BuildSceneCreateEntry(reinterpret_cast<u32>(Hook_XuiSceneCreate));
+-            if (InstallChainedTrampoline(
++            const bool entryOk = BuildSceneCreateEntry(reinterpret_cast<u32>(Hook_XuiSceneCreate));
++            if (entryOk && InstallChainedTrampoline(
+                     target,
+                     reinterpret_cast<void*>(Stub_GuideSceneCreateEntry),
+                     reinterpret_cast<void*>(Stub_GuideXuiSceneCreate),

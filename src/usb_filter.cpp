@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "usb_filter.h"
 #include "hid_parse.h"
 
@@ -55,6 +56,20 @@ bool UsbFilter_IsColdBoot24GHzAllowlisted(u16 vid, u16 pid) {
     return false;
 }
 
+// Adaptadores raphnet para mandos de Wii (Classic, guitarras). PIDs de usb.ids y de
+// SDL_GameControllerDB. No entra el fabricante entero: con el mismo VID hay adaptadores
+// de N64 y GameCube, ratones, teclados, reles y sensores, que siguen como estaban.
+bool UsbFilter_IsRaphnetWii(u16 vid, u16 pid) {
+    if (vid != 0x289Bu) return false;
+    switch (pid) {
+        case 0x0010u: case 0x0012u: case 0x0014u:   // WUSBMote 1.2, 1.2.1 y 1.3, modo joystick
+        case 0x002Bu: case 0x002Cu: case 0x0080u:   // Wii Classic Adapter y V3
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid) {
     if (vid == 0x045Eu) return false; // Microsoft: nativo XInput/GIP, nunca resetear
     if (vid == 0x2357u) return false; // dongle Bluetooth
@@ -86,7 +101,7 @@ bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid) {
         case 0x1BADu: // mandos Xbox de terceros
             return true;
         default:
-            return false;
+            return UsbFilter_IsRaphnetWii(vid, pid);
     }
 }
 
@@ -217,8 +232,11 @@ bool UsbFilter_ShouldClaim(
         if (isKbm) {
             return keyboardMouse;
         }
-        const bool known = UsbFilter_IsKnownGamepadVid(vid);
+        const bool raphnetWii = UsbFilter_IsRaphnetWii(vid, pid);
+        const bool known = raphnetWii || UsbFilter_IsKnownGamepadVid(vid);
         if (!known && !genericMode) return false;
+        // Las demas interfaces HID de raphnet son de configuracion: serian un mando fantasma.
+        if (raphnetWii && ifNumber != 0u && !genericMode) return false;
         // Dongles 2.4GHz multi-interfaz (ej. GameSir Cyclone 2 0x3537:0x100B)
         // exponen XInput/gamepad en if=0 y una interfaz HID vendor/config secundaria
         // en if!=0; no reclamar interfaces HID secundarias evita duplicar el mando.

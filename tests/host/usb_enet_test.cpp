@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // AnyLink 360 Fase E2 - pruebas host de logica pura USB Ethernet.
 #include "src/usb_enet_logic.h"
 #include "src/usb_cold_owner_policy.h"
+#include "src/enet_nic_policy.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -1163,7 +1165,116 @@ static void TestEnetColdFastBtDeferAndLateHubRecheck() {
        "tras 6000 ms sin voiceBusy en dash custom, ENET-COLD se desbloquea");
 }
 
+// #59: errores seguidos en RX/interrupcion no pueden reenviarse sin limite.
+static void TestErrorResubmitPolicy() {
+    typedef UsbEnetErrorResubmitPolicy P;
+    const uint32_t kErr = 0xC0000001u, kCancelled = 0xC0000120u;
+    uint32_t errors = 0u;
+    ck(P::AllowImmediate(errors, 0u) && errors == 0u, "RX correcto se reenvia siempre");
+    for (uint32_t i = 0u; i < P::kMaxImmediateErrors; ++i)
+        ck(P::AllowImmediate(errors, kErr), "un error aislado se reenvia al momento");
+    ck(!P::AllowImmediate(errors, kErr), "tras 8 errores seguidos la peticion se aparca");
+    ck(P::AllowImmediate(errors, kCancelled) && !P::AllowImmediate(errors, kErr),
+       "una cancelacion se reenvia y no reinicia la cuenta");
+    ck(!P::AllowImmediate(errors, 0xC000009Du), "dispositivo desconectado tambien se aparca");
+    ck(P::AllowImmediate(errors, 0u) && P::AllowImmediate(errors, kErr) && errors == 1u,
+       "un RX correcto reinicia la cuenta");
+
+    // Endpoint parado: 48 peticiones que siempre fallan. Los completados por
+    // ronda del temporizador quedan acotados.
+    errors = 0u;
+    uint32_t inFlight = 48u, completions = 0u;
+    while (inFlight != 0u && completions < 100000u) {
+        ++completions;
+        if (!P::AllowImmediate(errors, kErr)) --inFlight;
+    }
+    ck(completions == 48u + P::kMaxImmediateErrors, "endpoint parado: 56 completados y se detiene");
+    inFlight = 48u; completions = 0u; // el temporizador repone las 48
+    while (inFlight != 0u && completions < 100000u) {
+        ++completions;
+        if (!P::AllowImmediate(errors, kErr)) --inFlight;
+    }
+    ck(completions == 48u, "cada reposicion de 1 s da como mucho 48 completados");
+}
+
+static void TestTransferTrace() {
+    typedef UsbEnetTransferTrace T;
+    T t;
+    memset(&t, 0, sizeof(t));
+    T::Event e;
+    t.Record(true, T::TxSubmit, 60u, 0u, 0xA0001000u, 0u, 5u);
+    ck(!t.Pop(e), "sin enlace no registra nada");
+    t.ObserveLink(true);
+    for (uint32_t i = 0u; i < 20u; ++i) {
+        t.Record(true, T::TxSubmit, 60u + i, 0u, 0xA0001000u, 0u, i);
+        t.Record(true, T::TxComplete, 60u + i, 60u + i, 0xA0001000u, 0u, i);
+        t.Record(true, T::RxComplete, 0x6000u, 100u + i, 0xA0002000u, i == 0u ? 0xC0000001u : 0u, i);
+    }
+    uint32_t n[3] = { 0u, 0u, 0u };
+    bool order = true, first = true;
+    while (t.Pop(e)) {
+        ++n[e.kind];
+        if (e.seq != n[e.kind]) order = false;
+        if (e.kind == T::RxComplete && e.seq == 1u)
+            first = e.length == 0x6000u && e.transferred == 100u && e.buffer == 0xA0002000u && e.status == 0xC0000001u;
+    }
+    ck(n[0] == 5u && n[1] == 5u && n[2] == 5u, "solo las 5 primeras de cada tipo");
+    ck(order && first, "eventos en orden y con sus datos");
+    t.ObserveLink(true);
+    t.Record(true, T::RxComplete, 1u, 1u, 1u, 0u, 1u);
+    ck(!t.Pending(), "sin bajada de enlace no se rearma");
+    t.ObserveLink(false);
+    t.ObserveLink(true);
+    t.Record(true, T::RxComplete, 1u, 1u, 1u, 0u, 1u);
+    ck(t.Pop(e) && e.seq == 1u, "se rearma al volver a subir el enlace");
+    t.ObserveLink(false);
+    t.ObserveLink(true);
+    for (uint32_t i = 0u; i < 5u; ++i) t.Record(false, T::TxSubmit, 1u, 0u, 1u, 0u, 1u);
+    t.Record(true, T::TxSubmit, 1u, 0u, 1u, 0u, 1u);
+    ck(!t.Pending(), "con diag_verbose=0 no guarda; al activarlo tarde no numera mal");
+}
+
+static void TestDetachGate() {
+    EnetDetachGate g = { 0u, 0u };
+    unsigned int scan = g.generation;
+    ck(g.AllowsScanAttach(scan), "sin NicDetach el escaneo puede adjuntar");
+    g.Begin();
+    ck(!g.AllowsScanAttach(scan) && !g.AllowsScanAttach(g.generation),
+       "durante NicDetach el escaneo no adjunta a nadie");
+    g.Begin();
+    g.End();
+    ck(!g.AllowsScanAttach(g.generation), "con dos NicDetach a la vez espera a los dos");
+    g.End();
+    ck(!g.AllowsScanAttach(scan), "un escaneo anterior al NicDetach queda invalidado");
+    ck(g.AllowsScanAttach(g.generation), "el escaneo siguiente vuelve a adjuntar");
+    g.End();
+    ck(g.active == 0u, "End de mas no desborda");
+}
+
+static void TestTxStall() {
+    UsbEnetTxStall s = { 0u, 0u, 0u, false };
+    bool any = false;
+    for (uint32_t t = 0u; t < 60000u; t += 500u) any = s.Step(t, true, 2u, t / 500u) || any;
+    for (uint32_t t = 60000u; t < 90000u; t += 500u) any = s.Step(t, true, 0u, 119u) || any;
+    for (uint32_t t = 90000u; t < 120000u; t += 500u) any = s.Step(t, false, 4u, 119u) || any;
+    ck(!any, "atasco TX: ni con trafico, ni en reposo, ni sin enlace");
+    uint32_t first = 0u, count = 0u;
+    for (uint32_t t = 120000u; t < 200000u; t += 500u) {
+        if (!s.Step(t, true, 4u, 119u)) continue;
+        if (count++ == 0u) first = t;
+    }
+    ck(first == 128000u && count == 3u, "atasco TX: a los 8 s y como mucho tres veces");
+    UsbEnetTxStall own = { 0u, 0u, 0u, false };
+    first = 0u;
+    for (uint32_t t = 500u; t < 60000u && first == 0u; t += 500u) if (own.Step(t, true, 4u, 7u, true)) first = t;
+    ck(first == 40500u, "atasco TX: un chipset que se recupera solo va primero");
+    UsbEnetTxStall w = { 0u, 0u, 0u, false };
+    w.Step(0xFFFFF000u, true, 1u, 5u);
+    ck(!w.Step(0xFFFFFF00u, true, 1u, 5u) && w.Step(0x00001000u, true, 1u, 5u), "atasco TX: vuelta del reloj");
+}
+
 int main() {
+    TestTxStall();
     TestAllowlist();
     TestAx88179Parser();
     TestRtl8153Parser();
@@ -1182,6 +1293,9 @@ int main() {
     TestUnrecognizedCacheFallbackAndTxStability();
     TestAx88179Rev0200AndExpandedAdapters();
     TestEnetColdFastBtDeferAndLateHubRecheck();
+    TestErrorResubmitPolicy();
+    TestTransferTrace();
+    TestDetachGate();
     printf("checks=%d fails=%d\n", checks, fails);
     return fails ? 1 : 0;
 }

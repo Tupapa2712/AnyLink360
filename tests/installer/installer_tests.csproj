@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+  <!-- Pruebas del instalador de PC sin consola ni red: tests\installer\run.cmd -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <StartupObject>AnyLink360Installer.Tests</StartupObject>
+    <AssemblyName>installer_tests</AssemblyName>
+    <AssemblyVersion>6.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Tests.cs" />
+    <Compile Include="FormTests.cs" />
+    <Compile Include="FtpServer.cs" />
+    <Compile Include="UninstallTests.cs" />
+    <Compile Include="..\..\installer\src\*.cs" />
+  </ItemGroup>
+</Project>

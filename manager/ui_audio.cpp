@@ -1,10 +1,13 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui_audio.h"
+#include "ui_sounds_data.h"
+#include "../src/anylink_time.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
-static const double kUiPi = 3.14159265358979323846;
+static const unsigned int kUserMax = 48000u;        // 1 s por WAV del usuario
 
 bool UiAudio_LoadWavMono48k(const char* path, short* dst, unsigned int maxSamples, unsigned int& outSamples) {
     outSamples = 0;
@@ -66,7 +69,8 @@ bool UiAudio_LoadWavMono48k(const char* path, short* dst, unsigned int maxSample
     }
 
     unsigned int frames = dataSize / static_cast<unsigned int>(channels * 2);
-    if (frames > maxSamples) frames = maxSamples;
+    const bool cut = frames > maxSamples;
+    if (cut) frames = maxSamples;
 
     fseek(f, dataPos, SEEK_SET);
     unsigned char raw[4096];
@@ -92,35 +96,60 @@ bool UiAudio_LoadWavMono48k(const char* path, short* dst, unsigned int maxSample
         readFrames += chunkFrames;
     }
     fclose(f);
+    if (cut) UiSound_FadeCut(dst, readFrames);
     outSamples = readFrames;
     return readFrames > 0;
 }
 
-UiAudio::UiAudio()
-    : m_engine(NULL), m_master(NULL), m_voice(NULL),
-      m_moveSamples(0), m_clickSamples(0), m_backSamples(0) {
-    memset(m_move, 0, sizeof(m_move));
-    memset(m_click, 0, sizeof(m_click));
-    memset(m_back, 0, sizeof(m_back));
+UiAudio::UiAudio() : m_engine(NULL), m_master(NULL), m_userFiles(0), m_on(true), m_volume(UISND_VOLUME_DEFAULT) {
+    memset(m_voice, 0, sizeof(m_voice));
+    memset(m_pcm, 0, sizeof(m_pcm));
+    memset(m_samples, 0, sizeof(m_samples));
 }
 
 UiAudio::~UiAudio() {
     Shutdown();
 }
 
-static void GenerateTone(short* dst, unsigned int samples, double f0, double f1,
-                         double decay, double amp, double attackSec) {
-    double phase = 0.0;
-    for (unsigned int i = 0; i < samples; ++i) {
-        const double t = static_cast<double>(i) / 48000.0;
-        const double p = (samples > 1) ? (static_cast<double>(i) / static_cast<double>(samples - 1)) : 0.0;
-        const double f = f0 + (f1 - f0) * p;
-        phase += 2.0 * kUiPi * f / 48000.0;
-        double env = exp(-t * decay);
-        if (attackSec > 0.0 && t < attackSec) {
-            env *= (t / attackSec);
+// Lo que no quepa en memoria se queda sin sonar.
+void UiAudio::Load() {
+    static const char* const kDirs[7] = {
+        "Hdd:\\Apps\\AnyLink 360 Manager\\Sounds", "Hdd:\\Apps\\AnyLink 360\\Sounds",
+        "Usb0:\\Apps\\AnyLink 360 Manager\\Sounds", "Usb1:\\Apps\\AnyLink 360 Manager\\Sounds",
+        "Usb2:\\Apps\\AnyLink 360 Manager\\Sounds", "Usb3:\\Apps\\AnyLink 360 Manager\\Sounds",
+        "IntMu:\\Apps\\AnyLink 360 Manager\\Sounds"
+    };
+    typedef char SameCount[sizeof(kUiPcm) / sizeof(kUiPcm[0]) == UISND_COUNT ? 1 : -1];
+    bool user[UISND_COUNT];
+    memset(user, 0, sizeof(user));
+    short* temp = static_cast<short*>(malloc(kUserMax * sizeof(short)));
+    for (int d = 0; temp && d < 7; ++d) {
+        if (GetFileAttributesA(kDirs[d]) == 0xFFFFFFFFu) continue;
+        for (int i = 0; i < UISND_COUNT; ++i) {
+            char path[96];
+            _snprintf(path, sizeof(path) - 1u, "%s\\%s", kDirs[d], UiSound_File(i));
+            path[sizeof(path) - 1u] = '\0';
+            unsigned int n = 0u;
+            if (user[i] || !UiAudio_LoadWavMono48k(path, temp, kUserMax, n)) continue;
+            m_pcm[i] = static_cast<short*>(malloc(n * sizeof(short)));
+            if (!m_pcm[i]) continue;
+            memcpy(m_pcm[i], temp, n * sizeof(short));
+            m_samples[i] = n;
+            user[i] = true;
+            ++m_userFiles;
         }
-        dst[i] = static_cast<short>(32767.0 * amp * env * sin(phase));
+    }
+    free(temp);
+    for (int i = 0; i < UISND_COUNT; ++i) {
+        if (user[i]) continue;
+        const int own = UiSound_UserFallback(i);
+        const bool copy = own != UISND_NONE && user[own];
+        const unsigned int n = copy ? m_samples[own] : kUiPcm[i].samples * 2u;
+        m_pcm[i] = static_cast<short*>(malloc(n * sizeof(short)));
+        if (!m_pcm[i]) continue;
+        if (copy) memcpy(m_pcm[i], m_pcm[own], n * sizeof(short));
+        else UiSound_Double(kUiPcm[i].data, kUiPcm[i].samples, m_pcm[i]);
+        m_samples[i] = n;
     }
 }
 
@@ -130,6 +159,7 @@ bool UiAudio::Initialize() {
         return false;
     }
     if (m_engine->CreateMasteringVoice(&m_master) != S_OK) {
+        m_master = NULL;
         Shutdown();
         return false;
     }
@@ -142,83 +172,23 @@ bool UiAudio::Initialize() {
     wf.wBitsPerSample  = 16;
     wf.nBlockAlign     = 2;
     wf.nAvgBytesPerSec = 96000;
-    if (m_engine->CreateSourceVoice(&m_voice, &wf) != S_OK) {
-        Shutdown();
-        return false;
+    for (int i = 0; i < UiSoundVoices::COUNT; ++i) {
+        if (m_engine->CreateSourceVoice(&m_voice[i], &wf) != S_OK) m_voice[i] = NULL;
     }
-
-    static const char* kMovePaths[] = {
-        "Hdd:\\Apps\\AnyLink 360 Manager\\Sounds\\move.wav",
-        "Hdd:\\Apps\\AnyLink 360\\Sounds\\move.wav",
-        "Usb0:\\Apps\\AnyLink 360 Manager\\Sounds\\move.wav",
-        "Usb1:\\Apps\\AnyLink 360 Manager\\Sounds\\move.wav",
-        "Usb2:\\Apps\\AnyLink 360 Manager\\Sounds\\move.wav",
-        "Usb3:\\Apps\\AnyLink 360 Manager\\Sounds\\move.wav",
-        "IntMu:\\Apps\\AnyLink 360 Manager\\Sounds\\move.wav"
-    };
-    static const char* kClickPaths[] = {
-        "Hdd:\\Apps\\AnyLink 360 Manager\\Sounds\\click.wav",
-        "Hdd:\\Apps\\AnyLink 360\\Sounds\\click.wav",
-        "Usb0:\\Apps\\AnyLink 360 Manager\\Sounds\\click.wav",
-        "Usb1:\\Apps\\AnyLink 360 Manager\\Sounds\\click.wav",
-        "Usb2:\\Apps\\AnyLink 360 Manager\\Sounds\\click.wav",
-        "Usb3:\\Apps\\AnyLink 360 Manager\\Sounds\\click.wav",
-        "IntMu:\\Apps\\AnyLink 360 Manager\\Sounds\\click.wav"
-    };
-    static const char* kBackPaths[] = {
-        "Hdd:\\Apps\\AnyLink 360 Manager\\Sounds\\back.wav",
-        "Hdd:\\Apps\\AnyLink 360\\Sounds\\back.wav",
-        "Usb0:\\Apps\\AnyLink 360 Manager\\Sounds\\back.wav",
-        "Usb1:\\Apps\\AnyLink 360 Manager\\Sounds\\back.wav",
-        "Usb2:\\Apps\\AnyLink 360 Manager\\Sounds\\back.wav",
-        "Usb3:\\Apps\\AnyLink 360 Manager\\Sounds\\back.wav",
-        "IntMu:\\Apps\\AnyLink 360 Manager\\Sounds\\back.wav"
-    };
-
-    m_moveSamples = 0;
-    for (int i = 0; i < 7 && m_moveSamples == 0; ++i) {
-        UiAudio_LoadWavMono48k(kMovePaths[i], m_move, 2400, m_moveSamples);
-    }
-    if (m_moveSamples == 0) {
-        // Blip de navegacion estilo Xbox original: grave, corto y calido.
-        m_moveSamples = 1920;
-        GenerateTone(m_move, m_moveSamples, 340.0, 300.0, 45.0, 0.18, 0.003);
-    }
-
-    m_clickSamples = 0;
-    for (int i = 0; i < 7 && m_clickSamples == 0; ++i) {
-        UiAudio_LoadWavMono48k(kClickPaths[i], m_click, 4800, m_clickSamples);
-    }
-    if (m_clickSamples == 0) {
-        // Confirmar estilo Xbox original: 60 ms, fundamental 620 Hz + quinta suave.
-        m_clickSamples = 2880;
-        for (unsigned int i = 0; i < m_clickSamples; ++i) {
-            const double t = static_cast<double>(i) / 48000.0;
-            double env = exp(-t * 28.0);
-            if (t < 0.003) env *= (t / 0.003);
-            const double s = 0.72 * sin(2.0 * kUiPi * 620.0 * t) +
-                             0.28 * sin(2.0 * kUiPi * 930.0 * t);
-            m_click[i] = static_cast<short>(32767.0 * 0.20 * env * s);
-        }
-    }
-
-    m_backSamples = 0;
-    for (int i = 0; i < 7 && m_backSamples == 0; ++i) {
-        UiAudio_LoadWavMono48k(kBackPaths[i], m_back, 4800, m_backSamples);
-    }
-    if (m_backSamples == 0) {
-        // Atras estilo Xbox original: barrido descendente 420 -> 230 Hz.
-        m_backSamples = 2880;
-        GenerateTone(m_back, m_backSamples, 420.0, 230.0, 30.0, 0.17, 0.003);
-    }
-
+    m_voices.Reset();
+    Load();
     return true;
 }
 
+// Solo al salir del Manager: al reiniciar la consola no se pasa por aqui.
 void UiAudio::Shutdown() {
-    if (m_voice) {
-        m_voice->DestroyVoice();
-        m_voice = NULL;
+    if (m_master && m_voices.AnyBusy(AnyLink_NowMs())) {
+        m_master->SetVolume(0.0f);          // que el corte no chasquee: dos bloques de 5,3 ms
+        Sleep(12);
+    }
+    for (int i = 0; i < UiSoundVoices::COUNT; ++i) {
+        if (m_voice[i]) m_voice[i]->DestroyVoice();
+        m_voice[i] = NULL;
     }
     if (m_master) {
         m_master->DestroyVoice();
@@ -228,29 +198,45 @@ void UiAudio::Shutdown() {
         m_engine->Release();
         m_engine = NULL;
     }
+    for (int i = 0; i < UISND_COUNT; ++i) {     // ya nadie los lee
+        free(m_pcm[i]);
+        m_pcm[i] = NULL;
+        m_samples[i] = 0u;
+    }
+    m_userFiles = 0;
+    m_voices.Reset();
 }
 
-void UiAudio::PlayBuffer(const short* data, unsigned int samples) {
-    if (!m_voice || !data || samples == 0) return;
+int UiAudio::Ready() const {
+    int n = 0;
+    for (int i = 0; i < UISND_COUNT; ++i) if (m_pcm[i]) ++n;
+    return m_voice[0] && m_voice[UiSoundVoices::NAV] ? n : 0;
+}
+
+void UiAudio::SetSettings(bool on, int volume) {
+    m_on = on;
+    m_volume = UiSound_ValidVolume(volume);
+}
+
+void UiAudio::EndFrame(unsigned int nowMs, const UiSoundFrame& frame, bool quiet) {
+    int sound[2];
+    const int n = m_picker.End(nowMs, frame, quiet, sound);
+    for (int i = 0; i < n; ++i) Play(sound[i], nowMs);
+}
+
+void UiAudio::Play(int sound, unsigned int nowMs) {
+    if (!m_on || sound < 0 || sound >= UISND_COUNT || !m_pcm[sound] || m_samples[sound] == 0u) return;
+    const int at = m_voices.Take(sound, nowMs, m_samples[sound] / 48u);
+    if (at < 0 || !m_voice[at]) return;
+    XAUDIO2_VOICE_STATE st;
+    memset(&st, 0, sizeof(st));
+    m_voice[at]->GetState(&st);
+    if (st.BuffersQueued != 0u) return;     // la consola va atrasada: no se acumula
     XAUDIO2_BUFFER buf;
     memset(&buf, 0, sizeof(buf));
-    buf.AudioBytes = samples * 2u;
-    buf.pAudioData = reinterpret_cast<const BYTE*>(data);
+    buf.AudioBytes = m_samples[sound] * 2u;
+    buf.pAudioData = reinterpret_cast<const BYTE*>(m_pcm[sound]);
     buf.Flags      = XAUDIO2_END_OF_STREAM;
-    m_voice->Stop(0);
-    m_voice->FlushSourceBuffers();
-    m_voice->SubmitSourceBuffer(&buf);
-    m_voice->Start(0);
-}
-
-void UiAudio::PlayMove() {
-    PlayBuffer(m_move, m_moveSamples);
-}
-
-void UiAudio::PlayClick() {
-    PlayBuffer(m_click, m_clickSamples);
-}
-
-void UiAudio::PlayBack() {
-    PlayBuffer(m_back, m_backSamples);
+    m_voice[at]->SetVolume(static_cast<float>(m_volume) / 100.0f);
+    if (m_voice[at]->SubmitSourceBuffer(&buf) == S_OK) m_voice[at]->Start(0);
 }

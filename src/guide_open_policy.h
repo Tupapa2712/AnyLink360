@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politica pura para abrir el panel de AnyLink cuando la Guia ya termino de

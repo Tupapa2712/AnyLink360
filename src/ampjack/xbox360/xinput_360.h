@@ -31,6 +31,8 @@ bool xa_xinput_drain(unsigned int ms);
 bool xa_xinput_quiesce(void);
 
 int  xa_xinput_bind(int slot);
+/* the pad in this slot is a guitar: report XInput subtype Guitar for it (set before bind) */
+void xa_xinput_set_guitar(int slot, bool guitar);
 void xa_xinput_unbind(int slot);
 int  xa_xinput_bind_headset(int slot, bool connect);
 bool xa_xinput_active(int slot);

@@ -1,0 +1,15 @@
+# Firmware del AIC8800D80: NO esta en git. Origen: https://github.com/radxa-pkg/aic8800 commit d0b8883ce132d1d80b81ba1677a62ddf1f1d2cd9
+# carpeta src/USB/driver_fw/fw/aic8800D80/. Titular: AICSemi. Licencia de redistribucion sin aclarar (docs/LICENCIAS_v6.md).
+# Los _mcu1 (chips con la MCU de revision 1) son los del SDK V3: https://github.com/shenmintao/aic8800d80 rama legacy-mcu1
+# commit 13c0c77520e42fe33978a29976d5c9ea8a20ccc4, carpeta fw/aic8800D80/ (de Radxa 254d47e6a131dbed5ba32131972f4719f3e1c7fe).
+# Alli se llaman igual, sin _mcu1.
+# sha256  bytes  archivo
+c5c8c774dfae93aed71f8da7489e35159192135e4929591ea8a945b76deba6bd 358640 fmacfw_8800d80_h_u02.bin
+23f2bed2ac0e8f7bda8f36df7defd30d9b928c97867f6f0f01f28d89dd78d670 358072 fmacfw_8800d80_u02.bin
+a526cbd02fcdc495f049f3ad6b5933cb08cd984b16790c716a060d582fee1a56 1708 fw_adid_8800d80_u02.bin
+f0e2f5bbc17bc327ca7f1574ff55370dfd863d931514347bb4abc18a74f6218f 32700 fw_patch_8800d80_u02.bin
+ca738f5ea5aca6021c4f48b60ff35e835dfdaf072a8490e3ba8ba0a42440e3e5 16136 fw_patch_8800d80_u02_ext0.bin
+9decb77435b7e9713e33e32da483d683b7329ed93b672b2d1b134031d7da5f67 1384 fw_patch_table_8800d80_u02.bin
+1ec680c2b63dcaa0e5d33c5fb6d1857d030f8145c05c385e243760388a61a0da 327037 fmacfw_8800d80_u02_mcu1.bin
+3c5fa5bb678b835adbe42cfe0326074cf8aa5c6d3b93d16d2943b63ad4106b72 25300 fw_patch_8800d80_u02_mcu1.bin
+58c07eb4c79de6e6beff683686495dec152688f7de59816cfbe71a0c664ca7c8 984 fw_patch_table_8800d80_u02_mcu1.bin

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 float4x4 g_mvp : register(c0);
 sampler2D g_tex : register(s0);
 

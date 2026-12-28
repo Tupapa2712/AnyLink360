@@ -1,8 +1,12 @@
+@rem SPDX-License-Identifier: GPL-3.0-or-later
 @echo off
 setlocal
 set XEDK=C:\Program Files (x86)\Microsoft Xbox 360 SDK
 call "%XEDK%\bin\win32\xdkvars.bat" >nul
 cd /d "%~dp0"
+if not exist build mkdir build
+copy /Y "build_config\anylink.xex.xml" "build\anylink.xex.xml" >nul
+if errorlevel 1 exit /b 1
 set MSB="C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe"
 
 echo === VARIANTE RGH/JTAG: UsbdSecPatch incluido (aplica si falta, reversible) ===

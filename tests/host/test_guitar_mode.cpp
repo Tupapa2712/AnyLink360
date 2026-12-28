@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "remap.h"
 #include "hid_parse.h"
 #include <stdio.h>

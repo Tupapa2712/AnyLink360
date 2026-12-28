@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "acl_credits.h"
 #include "bt_hfp.h"
 #include "bt_hid.h"
+#include "bt_link_ctl.h"
 #include "usb_bt_driver.h"
 
 // Opcodes HCI Fase 2.3 (host-order; enviados en wire como Little-Endian vía BT_LE16)
@@ -10,6 +13,7 @@ static const u16 HCI_OP_DISCONNECT               = 0x0406u;
 // Cancela un page saliente cuando el dispositivo inicia la conexion entrante.
 static const u16 HCI_OP_CREATE_CONNECTION_CANCEL = 0x0408u;
 static const u16 HCI_OP_ACCEPT_CONN_REQ          = 0x0409u;
+static const u16 HCI_OP_REJECT_CONN_REQ          = 0x040Au;
 static const u16 HCI_OP_LINK_KEY_REQ_REPLY       = 0x040Bu;
 static const u16 HCI_OP_LINK_KEY_REQ_NEG_REPLY   = 0x040Cu;
 static const u16 HCI_OP_PIN_CODE_REQ_REPLY       = 0x040Du;
@@ -190,6 +194,23 @@ public:
 
     bool BeginConnection(const BtDiscoveredDevice& dev, bool manual = true);
     void CancelOrDisconnect();
+    // Peticiones del usuario: cortan ese dispositivo (audio, mando o BLE), o cancelan su
+    // intento, y lo dejan retenido: no vuelve solo hasta Conectar o hasta su boton.
+    bool UserDisconnect(const u8 bdAddr[6]);
+    void UserDisconnectAudio();
+    u32  UserDisconnectPads();
+    u32  CloseAll();                    // sin retener: se reinicia la consola o el adaptador
+    bool IsClosingAny() const { return m_ctl.Any(); }
+    // El adaptador ya puede recibir una conexion nueva con ese dispositivo.
+    bool CanConnect(const u8 bdAddr[6]) const { return m_ctl.CanConnect(bdAddr); }
+    const BtLinkCtl& LinkCtl() const { return m_ctl; }
+    bool GetAudioPeer(u8 outAddr[6]) const {
+        if (m_aclHandle == 0u && m_state != BT_CONN_ACL_PENDING) return false;
+        memcpy(outAddr, m_aclHandle != 0u ? m_aclPeerAddr : m_target.bdAddr, 6);
+        return true;
+    }
+    // 0 = sin enlace, 1 = abriendose, 2 = listo.
+    int  LinkLevel(const u8 bdAddr[6]) const;
     void StopStreamOnError(const char* reason);
 
     void OnHciEvent(const u8* evt, u16 len);
@@ -221,20 +242,29 @@ public:
     bool        IsStreamActive() const { return m_streamActive; }
     bool        IsHidConnection() const { return m_hidDetected; }
     bool        CanSendMediaPacket() const;
+    bool        HasSpareAclCredit() const;
     u16         GetMaxAclDataLen() const { return m_maxAclDataLen; }
     u16         GetRemoteMediaMtu() const { return m_remoteMediaMtu; }
     u16         GetAclCreditsAvailable() const {
-        return (m_maxAclPackets > m_inFlightAclPackets)
-            ? static_cast<u16>(m_maxAclPackets - m_inFlightAclPackets)
+        return (m_maxAclPackets > m_credits.total)
+            ? static_cast<u16>(m_maxAclPackets - m_credits.total)
             : 0u;
     }
     u16         GetAclCreditsMax() const { return m_maxAclPackets; }
     u16         GetAudioAclHandle() const { return m_aclHandle; }
-    u32         GetAclCompletedCount() const { return m_aclCompletedCount; }
+    u32         GetAclCompletedCount() const { return m_credits.completed; }
+    // HCI_Reset hecho o adaptador retirado: ya no hay paquetes en vuelo.
+    void        OnControllerReset() { m_credits.ResetAll(); m_creditRecoveryLogs = 0u; }
+    // El paquete no salio por USB: su credito vuelve.
+    void        OnAclTxDropped(u16 aclHandle) { m_credits.OnDropped(static_cast<u16>(aclHandle & 0x0FFFu)); }
+    // Se descarto algun evento HCI (cola llena): puede faltar un aviso de completados.
+    void        OnHciEventsLost() { m_credits.lossHint = true; }
     u16         GetRtpSeqNum() const { return m_rtpSeqNum; }
     u32         GetRtpTimestamp() const { return m_rtpTimestamp; }
     int         GetNegotiatedSampleRate() const { return m_sampleRate; }
     u8          GetNegotiatedBitpool() const { return m_bitpool; }
+    u8          GetMinimumBitpool() const { return m_minBitpool; }
+    void        SetMediaPacketUs(u32 us) { m_mediaPacketUs = us; }
     bool        IsJointStereo() const { return m_jointStereo; }
     u16         GetAclHandle() const { return m_aclHandle; }
     const char* GetTargetMac() const { return m_target.macStr; }
@@ -282,6 +312,13 @@ private:
     void HandleSdpRequest(const u8* data, u16 len);
     void HandleAvdtpSignaling(const u8* data, u16 len);
     void CheckChannelsReady();
+    void AccountLinkEvent(const u8* evt, u16 len);
+    bool CtlOnEvent(const u8* evt, u16 len);
+    void CtlRun();
+    void CtlTick(u32 elapsedMs);
+    void CtlClose(u16 handle, const u8 bdAddr[6], bool le);
+    void CloseLocal(u16 handle);
+    void CancelHidPage();
 
     bool SendL2capData(u16 remoteCid, const u8* payload, u16 payloadLen);
     bool SendL2capSignalOnHandle(u16 aclHandle, u8 code, u8 sigId, const u8* payload, u16 payloadLen);
@@ -339,16 +376,18 @@ private:
 
     u16                m_maxAclDataLen;
     u16                m_maxAclPackets;
-    u16                m_inFlightAclPackets;
     u16                m_remoteMediaMtu;
-    u32                m_creditWaitMs;
-    u32                m_aclCompletedCount;
+    AclCredits         m_credits;
+    BtLinkCtl          m_ctl;
+    u32                m_creditRecoveryLogs;
     u8                 m_l2capTxErrLogCount;
 
     u8                 m_localSeid;
     u8                 m_remoteSeid;
     int                m_sampleRate;
     u8                 m_bitpool;
+    u8                 m_minBitpool;
+    u32                m_mediaPacketUs;     // duracion de un paquete de audio; 0: sin saber
     bool               m_jointStereo;
     u8                 m_audioQuality;
     u16                m_rtpSeqNum;

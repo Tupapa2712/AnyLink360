@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include <stddef.h>
 #include "../src/launch_ini_editor.h"
+#include "install_logic.h"
+#include "../src/common/dash_detect.h"
+#include "../src/common/hack_detect.h"
 
 enum AnyLinkInstallHackType {
     ANYLINK_HACK_RGH = 0,
@@ -32,9 +36,11 @@ struct AnyLinkInstallerOptions {
     int  sourceMode;        // AnyLinkInstallSource
     int  driveMode;         // AnyLinkInstallDrive
     int  pluginSlot;        // 0 = Auto (first free), 1..5 = plugin1..plugin5
-    bool removeConflicts;   // Quitar UsbdSecPatch/HIDDriver/BT360/etc.
-    bool installBtFirmware; // Instalar pack de 60 firmwares BT
+    unsigned int removeSlots; // slots que el usuario marco para quitar; bit 0 = plugin1
     bool enableUsbEth;      // Activar USB Ethernet en config.ini
+    int  dash;              // DashKind; DASH_AUTO = el que se detecte
+    bool hackManual;        // hackType no es lo detectado: se guarda en config.ini
+    bool repair;            // Solo volver a dejar AnyLink en su slot (6.0 fase 7)
 };
 
 struct AnyLinkInstallerEnv {
@@ -42,6 +48,7 @@ struct AnyLinkInstallerEnv {
     char           iniPath[260];
     int            detectedHack;
     bool           detectedHackConfident;
+    HackResult     found;            // lo que se ve, sin contar lo elegido a mano
     int            totalConflicts;
     bool           oldAnyLinkFound;
     char           oldAnyLinkPath[260];
@@ -52,6 +59,7 @@ struct AnyLinkInstallerEnv {
     bool           localPpFound;
     bool           localFwFound;
     int            pploaderLineCount;
+    bool           usbIniHidesHdd;   // pploader: hay ini en el USB y tapa al del disco
 };
 
 enum AnyLinkStartupUpdState {
@@ -65,7 +73,7 @@ enum AnyLinkStartupUpdState {
 struct AnyLinkStartupUpdateInfo {
     unsigned long state;
     bool          dismissed;
-    unsigned long remoteVersion;
+    bool          incomplete;          // no hay otra version: a la puesta le faltan archivos
     char          remoteVersionText[32];
     char          currentVersionText[32];
     char          remoteBuildText[32];
@@ -77,7 +85,6 @@ struct AnyLinkInstallerSnapshot {
     unsigned long progress; // 0..100
     int           chosenSlot;
     int           conflictsRemoved;
-    unsigned long firmwareCount;
     char          pluginDest[260];
     char          iniDest[260];
     char          stepText[160];
@@ -96,22 +103,48 @@ bool AnyLinkInstaller_CheckFirstRunNeeded(bool pluginActive, int* outSavedLang);
 // directamente en config.ini preservando todas las demas claves.
 bool AnyLinkInstaller_SaveConfigPrefs(int lang, bool setupDone, int usbEthEnabled, const char* driveRoot);
 
-// Deteccion inteligente del hack instalado en la consola (solo lectura).
+// Guarda solo el idioma en el config.ini en uso (plugin ausente o que no responde).
+bool AnyLinkInstaller_SaveLanguage(int lang);
+
+// Tipo de consola: el elegido a mano en config.ini (hack_type) o el detectado. Con false en
+// outHighConfidence las senales no bastan o se contradicen y hay que preguntar.
 int AnyLinkInstaller_DetectHack(unsigned long activePluginVariant, bool* outHighConfidence);
+
+// Por que el plugin no esta activo (6.0 fase 7).
+struct AnyLinkPluginDiag {
+    int  state;          // PluginState
+    int  hack;           // AnyLinkInstallHackType
+    bool hackConfident;
+    char ini[64];        // ini efectivo
+    char value[192];     // ruta que lista para AnyLink
+    int  slot;           // 0 = no listado
+};
+void AnyLinkInstaller_DiagnosePlugin(bool ipcOk, unsigned long activeVariant, AnyLinkPluginDiag& out);
+
+// Ajustes de si/no de config.ini cuando no hay plugin que los escriba.
+int  AnyLinkInstaller_ReadNumber(const char* key, int defaultValue);
+bool AnyLinkInstaller_WriteNumber(const char* key, int value);
+// Texto; "" si la clave no esta.
+bool AnyLinkInstaller_ReadText(const char* key, char* out, size_t cap);
+// Da letra a todas las unidades que puede tener la consola.
+void AnyLinkInstaller_MountDrives();
+bool AnyLinkInstaller_WriteText(const char* key, const char* value);
+bool AnyLinkInstaller_ReadSetting(const char* key, bool defaultValue);
+bool AnyLinkInstaller_WriteSetting(const char* key, bool value);
 
 // Escanea unidades disponibles, slots actuales en launch.ini/pploader.ini,
 // conflictos (incl. Blue360), versiones anteriores de AnyLink y archivos locales.
 void AnyLinkInstaller_ScanEnvironment(int hackType, int driveMode, unsigned long activePluginVariant, AnyLinkInstallerEnv& out);
 
 // Comprobacion ligera y opcional de actualizacion en GitHub al iniciar.
-void AnyLinkInstaller_StartStartupUpdateCheck(bool pluginActive, unsigned long pluginVersion);
+// No hace nada con manager_update_check=0 en config.ini.
+void AnyLinkInstaller_StartStartupUpdateCheck(const char* pluginPath, unsigned long pluginVariant);
 void AnyLinkInstaller_GetStartupUpdate(AnyLinkStartupUpdateInfo& out);
 void AnyLinkInstaller_DismissStartupUpdate();
 
-// Quita todos los plugins conflictivos (incl. bt360.xex / Blue360, UsbdSecPatch,
-// hiddriver, AmpJack xw/xa, NetUSB360) del launch.ini o pploader.ini actual
-// haciendo backup .bak y preservando [Paths] Default = Aurora y plugins ajenos.
-bool AnyLinkInstaller_CleanConflictsOnly(int hackType, int driveMode,
+// Vacia los slots elegidos (bit 0 = plugin1) del launch.ini o pploader.ini actual, con
+// copia .bak y sin tocar nada mas.
+bool AnyLinkInstaller_ClearSlots(int hackType, int driveMode, unsigned int slotMask,
                                          int* outRemoved, char* outIniPath, size_t iniCap);
 
 // Inicia la instalacion completa en un hilo en segundo plano.
@@ -119,3 +152,6 @@ bool AnyLinkInstaller_Start(const AnyLinkInstallerOptions& opts);
 
 // Reinicio limpio de la consola tras completar la instalacion.
 void AnyLinkInstaller_RebootConsole();
+
+// La instalacion cambia este mismo Manager: ruta de la copia que hay que abrir para acabarla.
+bool AnyLinkInstaller_TakeLaunch(char* out, size_t cap);

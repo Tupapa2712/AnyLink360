@@ -167,6 +167,7 @@ enum AX88179_INIT_STAGE {
 
 class CAx88179_178A : public CUsbEnetChipset {
 public:
+    virtual BOOL RecoversTransmit() const { return TRUE; }
     virtual USHORT GetVendorIdRaw() const;
     virtual BOOL IsImplemented() const;
     virtual BOOL SupportsTransmitAggregation() const;
@@ -447,6 +448,7 @@ enum AX179A_LINK_RESET_STAGE {
 
 class CAx179AFamily : public CUsbEnetChipset {
 public:
+    virtual BOOL RecoversTransmit() const { return TRUE; }
     virtual USHORT GetVendorIdRaw() const;
     virtual USHORT GetProductIdRaw() const;
     virtual BOOL IsImplemented() const;

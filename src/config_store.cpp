@@ -1,7 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "config_store.h"
+#include "boot_profile.h"
+#include "mem_guard.h"
+#include "config_merge.h"
+#include "file_txn.h"
+#include "lang_setting.h"
 #include "logger.h"
+#include "sys_mem.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <stdarg.h>
 
@@ -133,6 +142,13 @@ void SetDefaultConfig(AnyLinkConfig& cfg) {
     cfg.btAudioEnabled = true;
     cfg.ds4AudioEnabled = false; // experimental: audio jack DS4/DualSense por USB
     cfg.btOhciRescan = false; // seguridad: no resetear puertos OHCI ajenos
+    cfg.wifiEnabled = false;  // Wi-Fi USB: apagado por defecto
+    cfg.usbTether = false;
+    memset(cfg.wifiCountry, 0, sizeof(cfg.wifiCountry));
+    cfg.netPrefer = 0u;
+    cfg.netLoopback = false;
+    cfg.usbModeSwitch = 1u;
+    cfg.safeBoot = 1u;
     cfg.btLastCtrl = 0xFF;
     cfg.btLastPort = 0xFF;
     // BLE/HOGP activo por defecto: los mandos Xbox Series/One S y muchos
@@ -140,6 +156,11 @@ void SetDefaultConfig(AnyLinkConfig& cfg) {
     // adaptador soporte LE y lo desactiva solo si no es utilizable.
     cfg.usbEthEnabled = false; // USB Ethernet (17559) apagado por defecto
     cfg.btBleEnabled = true;
+    cfg.bleKeepalive = true;
+    cfg.btWorkerEvent = false; // opt-in
+    cfg.a2dpAdaptiveBitpool = false;
+    cfg.hidSwitchMinimalInit = false; // opt-in (#55)
+    cfg.usbdCfgLenPatch = false;      // opt-in (#53)
     // Los mandos HID conocidos se capturan por defecto para que funcionen sin
     // tener que activar nada en el Manager. Teclado/raton y HID desconocido
     // siguen siendo opt-in para no quitar la entrada nativa.
@@ -153,13 +174,22 @@ void SetDefaultConfig(AnyLinkConfig& cfg) {
     cfg.xinputKernelHooks = true; // ruta completa; desactivar en BadUpdate
     cfg.safeMode = false;        // activar solo en consolas con cuelgues de hooks
     cfg.cloudGamingMode = false; // modo cloud gaming desactivado por defecto
+    cfg.cloudOnce = false;
+    cfg.cloudTest = 0;
+    cfg.cloudExit = CloudExitFix_Defaults();
     cfg.guideQuickPanel = true;   // mini-panel rapido en el menu Guia
     cfg.language = 0;             // 0 EN por defecto
     cfg.uiTheme = 0;              // verde por defecto
+    cfg.managerUpdateCheck = true;
     cfg.managerAdvanced = false;  // interfaz simple por defecto
+    cfg.profiles = true;
+    cfg.profileNotice = false;
+    cfg.rebootClose = true;
     cfg.vibrationScale = 100;     // vibracion al 100 %
     cfg.impulseTriggers = true;   // gatillos de impulso activados (Xbox One/Series)
+    Guitar_Defaults(&cfg.guitar);
     cfg.diagVerbose = false;      // diagnostico verboso apagado por defecto (diag_verbose=0)
+    cfg.memGuardKb = static_cast<u16>(kMemGuardDefaultKb);
     cfg.lastDeviceAddress[0] = '\0';
     cfg.savedDeviceCount = 0;
     memset(cfg.savedDevices, 0, sizeof(cfg.savedDevices));
@@ -201,7 +231,7 @@ static bool ParseHexKey32(const char* hexStr, u8 outKey[16]) {
 // para config.ini, de forma que los ajustes y las Link Keys se conserven aunque
 // la unidad no tenga letra todavia.
 // ---------------------------------------------------------------------------
-static char g_cfgNtBuf[8192];
+static const int kConfigMaxText = 16384;
 static char g_cfgNtUsedDir[260] = "";
 
 static void EnsureNtDirConfig(const char* ntDirPath) {
@@ -298,9 +328,10 @@ static bool TryReadConfigNt(const char* appsDir, char* outBuf, int cap, int* out
     if (!outBuf || cap <= 1) return false;
     char dirs[14][260];
     const int n = BuildConfigNtCandidates(appsDir, dirs, 14);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n * 2; ++i) {
+        const bool pending = (i % 2) == 0;
         char path[260];
-        _snprintf(path, sizeof(path), "%s\\config.ini", dirs[i]);
+        _snprintf(path, sizeof(path), pending ? "%s\\config.ini.new" : "%s\\config.ini", dirs[i / 2]);
         path[sizeof(path) - 1] = '\0';
         __try {
             ANSI_STRING_CFG objName = { static_cast<USHORT>(strlen(path)),
@@ -326,12 +357,16 @@ static bool TryReadConfigNt(const char* appsDir, char* outBuf, int cap, int* out
                     if (len < 0) len = 0;
                     if (len >= cap) len = cap - 1;
                     outBuf[len] = '\0';
+                    if (pending && !ConfigMerge_IsComplete(outBuf)) {
+                        NtClose(hFile);
+                        continue;
+                    }
                     if (outLen) *outLen = len;
                     if (outUsedDir && outUsedSize > 0) {
-                        _snprintf(outUsedDir, outUsedSize, "%s", dirs[i]);
+                        _snprintf(outUsedDir, outUsedSize, "%s", dirs[i / 2]);
                         outUsedDir[outUsedSize - 1] = '\0';
                     }
-                    _snprintf(g_cfgNtUsedDir, sizeof(g_cfgNtUsedDir), "%s", dirs[i]);
+                    _snprintf(g_cfgNtUsedDir, sizeof(g_cfgNtUsedDir), "%s", dirs[i / 2]);
                     g_cfgNtUsedDir[sizeof(g_cfgNtUsedDir) - 1] = '\0';
                     NtClose(hFile);
                     return true;
@@ -344,6 +379,41 @@ static bool TryReadConfigNt(const char* appsDir, char* outBuf, int cap, int* out
     return false;
 }
 
+// Escribe un archivo completo por ruta NT (len 0 = vaciarlo).
+static bool WriteNtFile(const char* path, const char* data, int len) {
+    __try {
+        ANSI_STRING_CFG objName = { static_cast<USHORT>(strlen(path)),
+                                    static_cast<USHORT>(strlen(path) + 1u),
+                                    const_cast<char*>(path) };
+        OBJECT_ATTRIBUTES_CFG objAttr = { NULL, &objName, 0x40u };
+        IO_STATUS_BLOCK_CFG ios;
+        memset(&ios, 0, sizeof(ios));
+        HANDLE hFile = NULL;
+        // FILE_WRITE_DATA | SYNCHRONIZE, FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_NONALERT
+        LONG st = NtCreateFile(&hFile, 0x00100002u, &objAttr, &ios, NULL,
+                               FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               5u, 0x20u);
+        if (st != 0 || hFile == NULL) return false;
+        LONG wst = 0;
+        bool full = true;
+        if (len > 0) {
+            LARGE_INTEGER off;
+            off.HighPart = 0;
+            off.LowPart = 0;
+            memset(&ios, 0, sizeof(ios));
+            wst = NtWriteFile(hFile, NULL, NULL, NULL, &ios,
+                              const_cast<char*>(data), static_cast<ULONG>(len), &off);
+            full = static_cast<int>(ios.Information) == len;
+        }
+        NtClose(hFile);
+        return wst == 0 && full;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Sin renombrado por ruta NT: primero config.ini.new completo, luego
+// config.ini y por ultimo se vacia el .new (un .new completo manda al leer).
 static bool TryWriteConfigNt(const char* appsDir, const char* data, int len) {
     if (!data || len <= 0) return false;
     char dirs[14][260];
@@ -358,31 +428,15 @@ static bool TryWriteConfigNt(const char* appsDir, const char* data, int len) {
         if (parent[0]) EnsureNtDirConfig(parent);
         EnsureNtDirConfig(dirs[i]);
         char path[260];
+        char pending[260];
         _snprintf(path, sizeof(path), "%s\\config.ini", dirs[i]);
         path[sizeof(path) - 1] = '\0';
-        __try {
-            ANSI_STRING_CFG objName = { static_cast<USHORT>(strlen(path)),
-                                        static_cast<USHORT>(strlen(path) + 1u), path };
-            OBJECT_ATTRIBUTES_CFG objAttr = { NULL, &objName, 0x40u };
-            IO_STATUS_BLOCK_CFG ios;
-            memset(&ios, 0, sizeof(ios));
-            HANDLE hFile = NULL;
-            // FILE_WRITE_DATA | SYNCHRONIZE, FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_NONALERT
-            LONG st = NtCreateFile(&hFile, 0x00100002u, &objAttr, &ios, NULL,
-                                   FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                   5u, 0x20u);
-            if (st == 0 && hFile != NULL) {
-                LARGE_INTEGER off;
-                off.HighPart = 0;
-                off.LowPart = 0;
-                memset(&ios, 0, sizeof(ios));
-                LONG wst = NtWriteFile(hFile, NULL, NULL, NULL, &ios,
-                                       const_cast<char*>(data), static_cast<ULONG>(len), &off);
-                NtClose(hFile);
-                if (wst == 0) return true;
-            }
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
+        _snprintf(pending, sizeof(pending), "%s\\config.ini.new", dirs[i]);
+        pending[sizeof(pending) - 1] = '\0';
+        if (!WriteNtFile(pending, data, len)) continue;
+        if (!WriteNtFile(path, data, len)) return false;
+        WriteNtFile(pending, data, 0);
+        return true;
     }
     return false;
 }
@@ -592,26 +646,22 @@ bool ResolveAppsConfigDir(void* pluginModuleHandle, char* outDir, int outDirSize
     return false;
 }
 
+bool MountStorageDrive(const char* path) {
+    const int count = sizeof(kStorageCandidates) / sizeof(kStorageCandidates[0]);
+    for (int i = 0; i < count; ++i) {
+        const StorageCandidate& c = kStorageCandidates[i];
+        if (_strnicmp(path, c.driveName, strlen(c.driveName)) == 0 &&
+            EnsureSymbolicLinkMounted(c.driveName, c.devicePath)) return true;
+    }
+    return false;
+}
+
 bool BootLockExists(const char* appsDir) {
     if (!appsDir || appsDir[0] == '\0') return false;
     char lockPath[260];
     _snprintf(lockPath, sizeof(lockPath), "%s\\boot.lock", appsDir);
     FILE* f = fopen(lockPath, "r");
     if (f) {
-        fclose(f);
-        return true;
-    }
-    return false;
-}
-
-bool CreateBootLock(const char* appsDir) {
-    if (!appsDir || appsDir[0] == '\0') return false;
-    char lockPath[260];
-    _snprintf(lockPath, sizeof(lockPath), "%s\\boot.lock", appsDir);
-    FILE* f = fopen(lockPath, "w");
-    if (f) {
-        fprintf(f, "AnyLink360 boot lock\n");
-        fflush(f);
         fclose(f);
         return true;
     }
@@ -731,6 +781,42 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
         outConfig.ds4AudioEnabled = (val != 0);
     } else if (sscanf(line, "bt_ble_enabled=%d", &val) == 1) {
         outConfig.btBleEnabled = (val != 0);
+    } else if (sscanf(line, "ble_keepalive=%d", &val) == 1) {
+        outConfig.bleKeepalive = (val != 0);
+    } else if (sscanf(line, "bt_worker_event=%d", &val) == 1) {
+        outConfig.btWorkerEvent = (val == 1);
+    } else if (sscanf(line, "hid_switch_minimal_init=%d", &val) == 1) {
+        outConfig.hidSwitchMinimalInit = (val == 1);
+    } else if (sscanf(line, "usbd_cfglen_patch=%d", &val) == 1) {
+        outConfig.usbdCfgLenPatch = (val == 1);
+    } else if (sscanf(line, "wifi=%d", &val) == 1) {
+        outConfig.wifiEnabled = (val == 1);
+    } else if (sscanf(line, "usb_tether=%d", &val) == 1) {
+        outConfig.usbTether = (val == 1);
+    } else if (sscanf(line, "a2dp_adaptive_bitpool=%d", &val) == 1) {
+        outConfig.a2dpAdaptiveBitpool = (val == 1);
+    } else if (strncmp(line, "wifi_country=", 13) == 0) {
+        // Dos letras; cualquier otra cosa es "auto".
+        char cc[3] = { 0, 0, 0 };
+        const char* v = line + 13;
+        if (isalpha(static_cast<unsigned char>(v[0])) && isalpha(static_cast<unsigned char>(v[1])) &&
+            (v[2] == '\0' || isspace(static_cast<unsigned char>(v[2])))) {
+            cc[0] = static_cast<char>(toupper(static_cast<unsigned char>(v[0])));
+            cc[1] = static_cast<char>(toupper(static_cast<unsigned char>(v[1])));
+        }
+        memcpy(outConfig.wifiCountry, cc, sizeof(cc));
+    } else if (strncmp(line, "net_prefer=", 11) == 0) {
+        // Todo lo que no sea "wifi" es "enet".
+        const char* v = line + 11;
+        outConfig.netPrefer = (strncmp(v, "wifi", 4) == 0 &&
+            (v[4] == '\0' || isspace(static_cast<unsigned char>(v[4])))) ? 1u : 0u;
+    } else if (sscanf(line, "diag_net_loopback=%d", &val) == 1) {
+        outConfig.netLoopback = (val == 1);
+    } else if (sscanf(line, "usb_modeswitch=%d", &val) == 1) {
+        // Un valor que no se entiende apaga el cambio de modo.
+        outConfig.usbModeSwitch = (val == 1 || val == 2) ? static_cast<u8>(val) : 0u;
+    } else if (sscanf(line, "safe_boot=%d", &val) == 1) {
+        outConfig.safeBoot = (val == 0 || val == 2) ? static_cast<u8>(val) : 1u;
     } else if (sscanf(line, "hid_enabled=%d", &val) == 1) {
         outConfig.hidEnabled = (val != 0);
     } else if (sscanf(line, "hid_generic=%d", &val) == 1) {
@@ -747,6 +833,29 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
         outConfig.safeMode = (val != 0);
     } else if (sscanf(line, "cloud_gaming_mode=%d", &val) == 1) {
         outConfig.cloudGamingMode = (val != 0);
+        outConfig.cloudOnce = (val == CLOUD_MODE_ONCE);
+    } else if (sscanf(line, "cloud_test=%d", &val) == 1) {
+        outConfig.cloudTest = static_cast<u8>(val > 0 && val < CLOUD_TEST_COUNT ? val : 0);
+    } else if (sscanf(line, "cloud_exit_safe=%d", &val) == 1) {
+        outConfig.cloudExit.safe = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_all=%d", &val) == 1) {
+        outConfig.cloudExit.all = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_early_notify=%d", &val) == 1) {
+        outConfig.cloudExit.earlyNotify = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_enet_detach=%d", &val) == 1) {
+        outConfig.cloudExit.enetDetach = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_enet_sync_detach=%d", &val) == 1) {
+        outConfig.cloudExit.enetSyncDetach = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_enet_offline=%d", &val) == 1) {
+        outConfig.cloudExit.enetOffline = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_bt_quiesce=%d", &val) == 1) {
+        outConfig.cloudExit.btQuiesce = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_usb_quiet=%d", &val) == 1) {
+        outConfig.cloudExit.usbQuiet = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_delay_resume=%d", &val) == 1) {
+        outConfig.cloudExit.delayResume = (val != 0);
+    } else if (sscanf(line, "cloud_exit_fix_hold_ms=%d", &val) == 1) {
+        outConfig.cloudExit.holdMs = val > 0 ? static_cast<unsigned int>(val) : kCloudExitHoldDefaultMs;
     } else if (sscanf(line, "hid_defaults_v2=%d", &val) == 1) {
         st.seenHidDefaultsV2 = (val != 0);
     } else if (sscanf(line, "lang_defaults_v11=%d", &val) == 1) {
@@ -759,18 +868,36 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
         outConfig.guideQuickPanel = (val != 0);
     } else if (sscanf(line, "overlay_enabled=%d", &val) == 1) {
         // compatibilidad con config.ini antiguo: overlay retirado en v5.0 Fase D
-    } else if (sscanf(line, "language=%d", &val) == 1) {
-        outConfig.language = (val >= 0 && val <= 6) ? static_cast<u8>(val) : 0u;
+    } else if (strncmp(line, "language=", 9) == 0) {
+        outConfig.language = static_cast<u8>(LangSetting_OrDefault(line + 9));
     } else if (sscanf(line, "theme=%d", &val) == 1) {
         outConfig.uiTheme = (val >= 0 && val <= 4) ? static_cast<u8>(val) : 0u;
+    } else if (sscanf(line, "manager_update_check=%d", &val) == 1) {
+        outConfig.managerUpdateCheck = (val != 0);
     } else if (sscanf(line, "manager_advanced=%d", &val) == 1) {
         outConfig.managerAdvanced = (val != 0);
+    } else if (sscanf(line, "profiles=%d", &val) == 1) {
+        outConfig.profiles = (val != 0);
+    } else if (sscanf(line, "profile_notice=%d", &val) == 1) {
+        outConfig.profileNotice = (val != 0);
+    } else if (sscanf(line, "reboot_close=%d", &val) == 1) {
+        outConfig.rebootClose = (val != 0);
     } else if (sscanf(line, "vibration_scale=%d", &val) == 1) {
         outConfig.vibrationScale = static_cast<u8>(val < 0 ? 0 : (val > 100 ? 100 : val));
     } else if (sscanf(line, "impulse_triggers=%d", &val) == 1) {
         outConfig.impulseTriggers = (val != 0);
+    } else if (sscanf(line, "guitar_pickup=%17s", strVal) == 1) {
+        outConfig.guitar.pickup = Guitar_ParsePickup(strVal);
+    } else if (sscanf(line, "guitar_subtype=%17s", strVal) == 1) {
+        outConfig.guitar.subtype = Guitar_ParseSubtype(strVal);
+    } else if (sscanf(line, "guitar_tilt_on=%d", &val) == 1) {
+        outConfig.guitar.tiltOn = (val >= 0 && val <= 255) ? static_cast<u8>(val) : 0u;
+    } else if (sscanf(line, "guitar_tilt_off=%d", &val) == 1) {
+        outConfig.guitar.tiltOff = (val >= 0 && val <= 255) ? static_cast<u8>(val) : 0u;
     } else if (sscanf(line, "diag_verbose=%d", &val) == 1) {
         outConfig.diagVerbose = (val != 0);
+    } else if (sscanf(line, "mem_guard_kb=%d", &val) == 1) {
+        outConfig.memGuardKb = static_cast<u16>(MemGuard_ClampKb(val));
     } else if (sscanf(line, "last_device=%17s", strVal) == 1) {
         _snprintf(outConfig.lastDeviceAddress, sizeof(outConfig.lastDeviceAddress), "%s", strVal);
         outConfig.lastDeviceAddress[sizeof(outConfig.lastDeviceAddress) - 1] = '\0';
@@ -804,6 +931,9 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
                 if (ParseHexKey32(rest + 4, outConfig.savedDevices[idx].linkKey)) {
                     outConfig.savedDevices[idx].hasLinkKey = true;
                 }
+            } else if (strncmp(rest, "used=", 5) == 0) {
+                unsigned int used = 0u;
+                if (sscanf(rest + 5, "%u", &used) == 1) outConfig.savedDevices[idx].lastUsed = used;
             } else if (strncmp(rest, "kind=", 5) == 0) {
                 int k = 0;
                 if (sscanf(rest + 5, "%d", &k) == 1 && k >= 0 && k <= 4) {
@@ -822,19 +952,39 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
     if (appsDir && appsDir[0] != '\0') {
         _snprintf(path, sizeof(path), "%s\\config.ini", appsDir);
         path[sizeof(path) - 1] = '\0';
-        f = fopen(path, "r");
+        // Guardado cortado: un .new completo es mas reciente que config.ini.
+        char pending[280];
+        _snprintf(pending, sizeof(pending) - 1, "%s.new", path);
+        pending[sizeof(pending) - 1] = '\0';
+        char* text = static_cast<char*>(SysMem_Alloc(32768u));
+        if (text && FileTxn_ReadText(pending, text, 32768u) == TXN_READ_OK &&
+            ConfigMerge_IsComplete(text)) {
+            f = fopen(pending, "r");
+        }
+        SysMem_Free(text);
+        if (!f) f = fopen(path, "r");
     }
 
     bool readNt = false;
     int ntLen = 0;
     char ntUsed[260] = "";
 #ifdef _XBOX
+    char* ntText = NULL;
     if (!f) {
-        readNt = TryReadConfigNt(appsDir, g_cfgNtBuf, static_cast<int>(sizeof(g_cfgNtBuf)),
+        ntText = static_cast<char*>(SysMem_Alloc(kConfigMaxText));
+        if (!ntText) {
+            // Sin leerlo no se sabe si existe: no se pisa con los valores por defecto.
+            LogError("Sin memoria para leer config.ini; se usan los valores por defecto sin guardar.");
+            return false;
+        }
+        readNt = TryReadConfigNt(appsDir, ntText, kConfigMaxText,
                                  &ntLen, ntUsed, sizeof(ntUsed));
     }
 #endif
     if (!f && !readNt) {
+#ifdef _XBOX
+        SysMem_Free(ntText);
+#endif
         if (path[0] != '\0') {
             LogInfo("No existe %s aun; creando configuracion por defecto.", path);
         } else {
@@ -855,7 +1005,7 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
     }
 #ifdef _XBOX
     else {
-        char* p = g_cfgNtBuf;
+        char* p = ntText;
         while (*p) {
             char line[256];
             int n = 0;
@@ -867,6 +1017,7 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
             ApplyConfigLine(line, outConfig, st);
         }
     }
+    SysMem_Free(ntText);
 #endif
     (void)ntLen;
     const int parsedCount = st.parsedCount;
@@ -947,9 +1098,15 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
         LogInfo("[CFG] Migracion BLE: escaneo LE/HOGP activado por defecto.");
     }
 
+    Guitar_Normalize(&outConfig.guitar);
     if (needSaveAfterMigration) {
         SaveAnyLinkConfig(appsDir, outConfig);
     }
+    Config_SetBleKeepalive(outConfig.bleKeepalive);
+    Config_SetBtWorkerEvent(outConfig.btWorkerEvent);
+    Config_SetA2dpAdaptiveBitpool(outConfig.a2dpAdaptiveBitpool);
+    Config_SetSwitchMinimalInit(outConfig.hidSwitchMinimalInit);
+    Config_SetGuitar(outConfig.guitar);
 
     LogInfo("Configuracion cargada desde %s.",
             (path[0] != '\0') ? path : ((ntUsed[0] != '\0') ? ntUsed : "(NT)"));
@@ -967,12 +1124,19 @@ static void AppendCfg(char* buf, size_t cap, int& len, const char* fmt, ...) {
     len = static_cast<int>(strlen(buf));
 }
 
+#ifdef _XBOX
+static volatile LONG g_cfgSaveLock = 0;
+#endif
+
+#ifndef _XBOX
+bool (*g_configHostSave)(const char* appsDir, const char* text) = NULL;   // pruebas: test_config_53
+#endif
+
 bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
     char cfgBuf[8192];
     int cfgLen = 0;
     cfgBuf[0] = '\0';
     char path[260] = "";
-    FILE* f = NULL;
 
 #ifdef _XBOX
     if (appsDir && appsDir[0] != '\0') {
@@ -989,7 +1153,6 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
         CreateDirectoryA(dirCopy, NULL);
         _snprintf(path, sizeof(path), "%s\\config.ini", appsDir);
         path[sizeof(path) - 1] = '\0';
-        f = fopen(path, "w");
     }
 #endif
 
@@ -1021,6 +1184,18 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
     CFG_APPEND( "bt_audio_enabled=%d\n", config.btAudioEnabled ? 1 : 0);
     CFG_APPEND( "ds4_audio_enabled=%d\n", config.ds4AudioEnabled ? 1 : 0);
     CFG_APPEND( "bt_ble_enabled=%d\n", config.btBleEnabled ? 1 : 0);
+    CFG_APPEND( "ble_keepalive=%d\n", config.bleKeepalive ? 1 : 0);
+    CFG_APPEND( "bt_worker_event=%d\n", config.btWorkerEvent ? 1 : 0);
+    CFG_APPEND( "hid_switch_minimal_init=%d\n", config.hidSwitchMinimalInit ? 1 : 0);
+    CFG_APPEND( "usbd_cfglen_patch=%d\n", config.usbdCfgLenPatch ? 1 : 0);
+    CFG_APPEND( "wifi=%d\n", config.wifiEnabled ? 1 : 0);
+    CFG_APPEND( "usb_tether=%d\n", config.usbTether ? 1 : 0);
+    CFG_APPEND( "a2dp_adaptive_bitpool=%d\n", config.a2dpAdaptiveBitpool ? 1 : 0);
+    CFG_APPEND( "wifi_country=%s\n", config.wifiCountry[0] != '\0' ? config.wifiCountry : "auto");
+    CFG_APPEND( "net_prefer=%s\n", config.netPrefer == 1u ? "wifi" : "enet");
+    CFG_APPEND( "diag_net_loopback=%d\n", config.netLoopback ? 1 : 0);
+    CFG_APPEND( "usb_modeswitch=%u\n", static_cast<unsigned int>(config.usbModeSwitch));
+    CFG_APPEND( "safe_boot=%u\n", static_cast<unsigned int>(config.safeBoot));
     CFG_APPEND( "hid_enabled=%d\n", config.hidEnabled ? 1 : 0);
     CFG_APPEND( "hid_generic=%d\n", config.hidGeneric ? 1 : 0);
     CFG_APPEND( "hid_keyboard_mouse=%d\n", config.hidKeyboardMouse ? 1 : 0);
@@ -1028,16 +1203,36 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
     CFG_APPEND( "xinput_safe_hooks=%d\n", config.xinputSafeHooks ? 1 : 0);
     CFG_APPEND( "xinput_kernel_hooks=%d\n", config.xinputKernelHooks ? 1 : 0);
     CFG_APPEND( "safe_mode=%d\n", config.safeMode ? 1 : 0);
-    CFG_APPEND( "cloud_gaming_mode=%d\n", config.cloudGamingMode ? 1 : 0);
+    CFG_APPEND( "cloud_gaming_mode=%d\n", config.cloudGamingMode ? (config.cloudOnce ? CLOUD_MODE_ONCE : CLOUD_MODE_ON) : CLOUD_MODE_OFF);
+    CFG_APPEND( "cloud_test=%u\n", static_cast<unsigned int>(config.cloudTest));
+    CFG_APPEND( "cloud_exit_safe=%d\n", config.cloudExit.safe ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_all=%d\n", config.cloudExit.all ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_early_notify=%d\n", config.cloudExit.earlyNotify ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_enet_detach=%d\n", config.cloudExit.enetDetach ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_enet_sync_detach=%d\n", config.cloudExit.enetSyncDetach ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_enet_offline=%d\n", config.cloudExit.enetOffline ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_bt_quiesce=%d\n", config.cloudExit.btQuiesce ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_usb_quiet=%d\n", config.cloudExit.usbQuiet ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_delay_resume=%d\n", config.cloudExit.delayResume ? 1 : 0);
+    CFG_APPEND( "cloud_exit_fix_hold_ms=%u\n", config.cloudExit.holdMs);
     CFG_APPEND( "hid_defaults_v2=1\n");
     CFG_APPEND( "guide_quick_panel=%d\n", config.guideQuickPanel ? 1 : 0);
     CFG_APPEND( "language=%u\n", static_cast<unsigned>(config.language));
     CFG_APPEND( "lang_defaults_v11=1\n");
     CFG_APPEND( "theme=%u\n", static_cast<unsigned>(config.uiTheme));
+    CFG_APPEND( "manager_update_check=%d\n", config.managerUpdateCheck ? 1 : 0);
     CFG_APPEND( "manager_advanced=%d\n", config.managerAdvanced ? 1 : 0);
+    CFG_APPEND( "profiles=%d\n", config.profiles ? 1 : 0);
+    CFG_APPEND( "profile_notice=%d\n", config.profileNotice ? 1 : 0);
+    CFG_APPEND( "reboot_close=%d\n", config.rebootClose ? 1 : 0);
     CFG_APPEND( "vibration_scale=%u\n", static_cast<unsigned>(config.vibrationScale));
     CFG_APPEND( "impulse_triggers=%d\n", config.impulseTriggers ? 1 : 0);
+    CFG_APPEND( "guitar_pickup=%s\n", Guitar_PickupName(config.guitar.pickup));
+    CFG_APPEND( "guitar_subtype=%s\n", Guitar_SubtypeName(config.guitar.subtype));
+    CFG_APPEND( "guitar_tilt_on=%u\n", static_cast<unsigned>(config.guitar.tiltOn));
+    CFG_APPEND( "guitar_tilt_off=%u\n", static_cast<unsigned>(config.guitar.tiltOff));
     CFG_APPEND( "diag_verbose=%d\n", config.diagVerbose ? 1 : 0);
+    CFG_APPEND( "mem_guard_kb=%u\n", static_cast<unsigned>(config.memGuardKb));
     CFG_APPEND( "last_device=%s\n", config.lastDeviceAddress);
 
     int saveCount = (config.savedDeviceCount < 0) ? 0 :
@@ -1048,6 +1243,9 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
         CFG_APPEND( "saved_%d_name=%s\n", i, config.savedDevices[i].name);
         CFG_APPEND( "saved_%d_cod=0x%06X\n", i, static_cast<unsigned>(config.savedDevices[i].classOfDevice));
         CFG_APPEND( "saved_%d_kind=%u\n", i, static_cast<unsigned>(config.savedDevices[i].kind));
+        if (config.savedDevices[i].lastUsed != 0u) {
+            CFG_APPEND( "saved_%d_used=%u\n", i, static_cast<unsigned>(config.savedDevices[i].lastUsed));
+        }
         if (config.savedDevices[i].hasLinkKey) {
             char keyHex[33];
             for (int k = 0; k < 16; ++k) {
@@ -1060,23 +1258,47 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
 
 #undef CFG_APPEND
 
-    if (f) {
-        fwrite(cfgBuf, 1u, static_cast<size_t>(cfgLen), f);
-        fflush(f);
-        fclose(f);
-        LogInfo("Configuracion guardada en %s.", path);
-        return true;
-    }
-
 #ifdef _XBOX
-    if (TryWriteConfigNt(appsDir, cfgBuf, cfgLen)) {
-        const char* used = (path[0] != '\0') ? path :
-                           ((g_cfgNtUsedDir[0] != '\0') ? g_cfgNtUsedDir : "(NT)");
+    while (InterlockedCompareExchange(&g_cfgSaveLock, 1, 0) != 0) Sleep(1);
+    char* oldText = static_cast<char*>(SysMem_Alloc(kConfigMaxText));
+    char* merged = static_cast<char*>(SysMem_Alloc(kConfigMaxText));
+    bool saved = false;
+    const char* used = "(NT)";
+    if (oldText && merged) {
+        oldText[0] = '\0';
+        TxnReadResult rd = TXN_READ_MISSING;
+        if (path[0] != '\0') rd = FileTxn_ReadText(path, oldText, kConfigMaxText);
+        if (rd == TXN_READ_MISSING) {
+            int oldLen = 0;
+            char usedDir[260];
+            if (!TryReadConfigNt(appsDir, oldText, kConfigMaxText, &oldLen, usedDir, sizeof(usedDir))) {
+                oldText[0] = '\0';
+            }
+        }
+        // Un archivo que no cabe no se reescribe: se perderia lo que sobra.
+        if (rd != TXN_READ_TOO_BIG && rd != TXN_READ_ERROR &&
+            ConfigMerge_Build(oldText, cfgBuf, "saved_", merged, kConfigMaxText)) {
+            const size_t n = strlen(merged);
+            FileTxnFs fs;
+            if (path[0] != '\0' && FileTxn_WriteConfig(fs, path, merged, n)) {
+                saved = true;
+                used = path;
+            } else if (TryWriteConfigNt(appsDir, merged, static_cast<int>(n))) {
+                saved = true;
+                if (path[0] != '\0') used = path;
+                else if (g_cfgNtUsedDir[0] != '\0') used = g_cfgNtUsedDir;
+            }
+        }
+    }
+    SysMem_Free(oldText);
+    SysMem_Free(merged);
+    InterlockedExchange(&g_cfgSaveLock, 0);
+    if (saved) {
         LogInfo("Configuracion guardada en %s.", used);
         return true;
     }
 #else
-    (void)appsDir;
+    if (g_configHostSave) return g_configHostSave(appsDir, cfgBuf);
 #endif
 
     LogError("No se pudo guardar la configuracion en %s.",
@@ -1165,6 +1387,84 @@ u8 Config_GetMicGainPercent() {
     return static_cast<u8>((g_micCtlVolume < 0) ? 0 : ((g_micCtlVolume > 100) ? 100 : g_micCtlVolume));
 #endif
 }
+
+static volatile LONG g_guitarLive = GUITAR_PICKUP_AUTO << 24 | GUITAR_SUBTYPE_AUTO << 16 |
+                                    GUITAR_TILT_ON_DEFAULT << 8 | GUITAR_TILT_OFF_DEFAULT;
+
+void Config_SetGuitar(const GuitarConfig& guitar) {
+    const LONG packed = static_cast<LONG>(Guitar_Pack(&guitar));
+#ifdef _XBOX
+    InterlockedExchange(&g_guitarLive, packed);
+#else
+    g_guitarLive = packed;
+#endif
+}
+
+u32 Config_GetGuitar() {
+#ifdef _XBOX
+    return static_cast<u32>(InterlockedCompareExchange(&g_guitarLive, 0, 0));
+#else
+    return static_cast<u32>(g_guitarLive);
+#endif
+}
+
+static volatile LONG g_bleKeepaliveLive = 1;
+
+void Config_SetBleKeepalive(bool enabled) {
+#ifdef _XBOX
+    InterlockedExchange(&g_bleKeepaliveLive, enabled ? 1 : 0);
+#else
+    g_bleKeepaliveLive = enabled ? 1 : 0;
+#endif
+}
+
+bool Config_GetBleKeepalive() {
+#ifdef _XBOX
+    return InterlockedCompareExchange(&g_bleKeepaliveLive, 0, 0) != 0;
+#else
+    return g_bleKeepaliveLive != 0;
+#endif
+}
+
+static volatile LONG g_btWorkerEventLive = 0;
+
+void Config_SetBtWorkerEvent(bool enabled) {
+#ifdef _XBOX
+    InterlockedExchange(&g_btWorkerEventLive, enabled ? 1 : 0);
+#else
+    g_btWorkerEventLive = enabled ? 1 : 0;
+#endif
+}
+
+bool Config_GetBtWorkerEvent() {
+#ifdef _XBOX
+    return InterlockedCompareExchange(&g_btWorkerEventLive, 0, 0) != 0;
+#else
+    return g_btWorkerEventLive != 0;
+#endif
+}
+
+static volatile LONG g_switchMinimalInitLive = 0;
+
+void Config_SetSwitchMinimalInit(bool enabled) {
+#ifdef _XBOX
+    InterlockedExchange(&g_switchMinimalInitLive, enabled ? 1 : 0);
+#else
+    g_switchMinimalInitLive = enabled ? 1 : 0;
+#endif
+}
+
+bool Config_GetSwitchMinimalInit() {
+#ifdef _XBOX
+    return InterlockedCompareExchange(&g_switchMinimalInitLive, 0, 0) != 0;
+#else
+    return g_switchMinimalInitLive != 0;
+#endif
+}
+
+static volatile LONG g_a2dpAdaptiveLive = 0;
+void Config_SetA2dpAdaptiveBitpool(bool enabled) { g_a2dpAdaptiveLive = enabled ? 1 : 0; }
+bool Config_GetA2dpAdaptiveBitpool() { return g_a2dpAdaptiveLive != 0; }
 
 static volatile LONG g_diagVerboseLive = 0;
 

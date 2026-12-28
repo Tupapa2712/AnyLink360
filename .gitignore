@@ -27,3 +27,19 @@ installer/bin/
 installer/obj/
 installer/publish/
 Apps/
+# v6.0: salidas locales
+build/
+Release/
+dist/
+PRUEBA_*/
+bin/
+obj/
+publish-fd/
+# Logs de usuarios (datos de terceros)
+docs/duet/fase3/logs/
+# Firmware del AIC8800D80: va en el paquete, nunca en git (scripts/aic8800_fw.sha256)
+firmware/aic8800/
+
+# Clave privada de firma: nunca en git
+/clave_firma/
+release_p256.key*

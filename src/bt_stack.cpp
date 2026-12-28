@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_stack.h"
 #include "anylink_time.h"
 #include "logger.h"
@@ -33,7 +34,7 @@ extern int BtDriver_IsScanActive();
 
 namespace {
 static const u32 kBtConnectTimeoutMs = 20000u;
-static u8 g_creditRecoveryLogs = 0;
+
 static BtStack* g_activeStackForHfp = NULL;
 
 static bool HfpSendRfcommBridge(const u8* payload, u16 len) {
@@ -47,6 +48,10 @@ static bool HidSendL2capDataBridge(u16 aclHandle, u16 remoteCid, const u8* paylo
     return g_activeStackForHfp
         ? g_activeStackForHfp->SendL2capDataOnHandle(aclHandle, remoteCid, payload, len)
         : false;
+}
+
+static bool SpareCreditBridge() {
+    return !g_activeStackForHfp || g_activeStackForHfp->HasSpareAclCredit();
 }
 
 static bool BleSendL2capBridge(u16 aclHandle, u16 cid, const u8* payload, u16 len) {
@@ -114,8 +119,8 @@ static bool NameHasBleController(const char* name) {
            NameHasAsciiNoCase(name, "steam");
 }
 
-static bool TryBleConnectXbox(bool radioBusy) {
-    if (radioBusy || BleHogp_IsConnecting() || BleHogp_IsPadReady() || BleHogp_IsReconnectSuppressed()) {
+static bool TryBleConnectXbox(bool radioBusy, const BtLinkCtl& ctl) {
+    if (radioBusy || BleHogp_IsConnecting() || BleHogp_IsPadReady()) {
         return false;
     }
     const int count = BleLink_GetFoundCount();
@@ -123,6 +128,7 @@ static bool TryBleConnectXbox(bool radioBusy) {
         const BleAdvInfo* a = BleLink_GetFound(i);
         if (!a || !a->hasName) continue;
         if (!NameHasBleController(a->name)) continue;
+        if (ctl.IsHeld(a->addr)) continue;
         const bool isSteam = NameHasAsciiNoCase(a->name, "steam");
         BleLink_StopScan();
         return BleHogp_StartConnect(a->addr, a->addrType, isSteam, a->name);
@@ -245,8 +251,10 @@ BtStack::BtStack() {
     m_bleScanActiveMs   = 0u;
     m_brInquiryActive   = false;
     m_lastDiagBadAcl    = 0u;
+    m_ctl.ResetAll();
     g_activeStackForHfp = this;
     ResetHidState();
+    OnControllerReset();
     Reset();
 }
 
@@ -257,8 +265,11 @@ void BtStack::ResetHidState() {
     memset(m_pendingInAddr, 0, sizeof(m_pendingInAddr));
     m_pendingInCod      = 0u;
     memset(m_hidReasm, 0, sizeof(m_hidReasm));
+    m_ctl.ClearLinks();
 }
 
+// Solo el enlace de audio y el intento en curso. Los mandos (HID/LE), sus
+// reensamblados y los paquetes en vuelo de otros enlaces no se tocan aqui.
 void BtStack::Reset() {
     m_state                    = BT_CONN_IDLE;
     m_manualConnect            = false;
@@ -293,15 +304,14 @@ void BtStack::Reset() {
     m_hidDetected              = false;
     m_hidNoticeLogged          = false;
     m_hfp.Reset();
-    m_inFlightAclPackets       = 0;
     m_remoteMediaMtu           = 672u;
-    m_creditWaitMs             = 0;
-    m_aclCompletedCount        = 0;
     m_l2capTxErrLogCount       = 0;
     m_localSeid                = 1u;
     m_remoteSeid               = 0u;
     m_sampleRate               = 48000;
     m_bitpool                  = 32u;
+    m_minBitpool               = 2u;
+    m_mediaPacketUs            = 0u;
     m_jointStereo              = false;
     m_rtpSeqNum                = 0;
     m_rtpTimestamp             = 0;
@@ -318,7 +328,6 @@ void BtStack::Reset() {
     m_incomingAvdtpWaitMs      = 0u;
     m_bleRetryMs               = 0u;
     m_bleScanActiveMs          = 0u;
-    g_creditRecoveryLogs       = 0;
 }
 
 void BtStack::SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets) {
@@ -493,7 +502,14 @@ bool BtStack::CanSendMediaPacket() const {
     // senalizacion L2CAP y vibracion/LED HID (evita inanicion o over-send).
     const u16 reserve = ((BtHid_GetDeviceCount() > 0u || m_hidPendingConnect) &&
                          m_maxAclPackets >= 4u) ? 2u : 1u;
-    return (m_inFlightAclPackets + reserve < m_maxAclPackets);
+    return (m_credits.total + reserve < m_maxAclPackets) &&
+           m_credits.total < A2dpInFlightPolicy::MaxPackets(m_mediaPacketUs);
+}
+
+// Con musica en marcha, un paquete aplazable solo sale si despues sigue cabiendo uno
+// de audio con su reserva.
+bool BtStack::HasSpareAclCredit() const {
+    return !m_streamActive || m_credits.total + 3u < m_maxAclPackets;
 }
 
 void BtStack::BindTransport(const BtStackTransport& transport) {
@@ -512,6 +528,7 @@ void BtStack::BindTransport(const BtStackTransport& transport) {
     hidTr.sendL2capConfigRsp = HidSendL2capConfigRspBridge;
     hidTr.disconnectAcl      = HidDisconnectAclBridge;
     hidTr.requestAuth        = HidRequestAuthBridge;
+    hidTr.hasSpareCredit     = SpareCreditBridge;
     BtHid_BindTransport(hidTr);
     BleLink_SetTransport(transport.sendHciCmd, transport.sendHciCmdWait);
     BleHogp_SetTransport(transport.sendHciCmd, BleSendL2capBridge, transport.sendHciCmdWait);
@@ -532,6 +549,7 @@ void BtStack::SetBleEnabled(bool enabled) {
         if (BleHogp_IsConnected() || BleHogp_IsConnecting()) {
             BleHogp_RequestDisconnect();
         }
+        m_ctl.Finish(m_ctl.FindCancel(0, true));
         return;
     }
     BleLink_SetTransport(m_transport.sendHciCmd, m_transport.sendHciCmdWait);
@@ -613,6 +631,12 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
                     dev.macStr);
             return false;
         }
+        // Lo que el usuario desconecto no vuelve solo; Conectar si lo levanta.
+        if (manual) {
+            m_ctl.NoteAttempt(dev.bdAddr);
+        } else if (m_ctl.IsHeld(dev.bdAddr) || !m_ctl.CanConnect(dev.bdAddr)) {
+            return false;
+        }
 
         // Conexion BLE explicita desde Manager o dispositivo detectado por BLE (#46/#52):
         // no enviar HCI_Create_Connection BR/EDR a mandos BLE-only (Xbox Series X|S).
@@ -620,6 +644,9 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             bool useBle = dev.isBle;
             u8 bleAddrType = dev.bleAddrType;
             bool bleSteam = NameHasAsciiNoCase(dev.name, "steam");
+            // Emparejado por BLE pero callado ahora: el adaptador espera su anuncio (el
+            // boton del mando). Una llamada BR/EDR a un mando solo BLE nunca responde.
+            if (!useBle && BleHogp_FindBondType(dev.bdAddr, bleAddrType)) useBle = true;
             const int bleCount = BleLink_GetFoundCount();
             for (int bi = 0; bi < bleCount; ++bi) {
                 const BleAdvInfo* a = BleLink_GetFound(bi);
@@ -700,7 +727,9 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             LogInfo("[BT-ACL] Page HID en curso; posponiendo conexion con [%s] para evitar colision.", dev.macStr);
             return false;
         }
-        if (m_state != BT_CONN_IDLE && m_state != BT_CONN_FAILED) {
+        // Tras un fallo puede quedar el ACL abierto: Reset() olvidaria su handle y el
+        // enlace seguiria vivo en el adaptador sin que nadie lo cierre.
+        if ((m_state != BT_CONN_IDLE && m_state != BT_CONN_FAILED) || m_aclHandle != 0u) {
             CancelOrDisconnect();
         }
 
@@ -754,11 +783,10 @@ void BtStack::CancelOrDisconnect() {
     __try {
 #endif
         if (m_aclHandle != 0) {
-            u8 params[3];
-            u16 hLe = BT_LE16(m_aclHandle);
-            memcpy(&params[0], &hLe, 2);
-            params[2] = 0x13u; // Remote User Terminated Connection
-            m_transport.sendHciCmd(HCI_OP_DISCONNECT, params, sizeof(params));
+            CtlClose(m_aclHandle, m_aclPeerAddr, false);
+        } else if (m_state == BT_CONN_ACL_PENDING) {
+            // Sin cancelarlo, el auricular se conectaba despues de haberlo desconectado.
+            CtlClose(0u, m_target.bdAddr, false);
         }
         Reset();
 #ifdef _XBOX
@@ -784,11 +812,12 @@ bool BtStack::DisconnectAclHandle(u16 aclHandle) {
     if (!m_transport.sendHciCmd || aclHandle == 0u) {
         return false;
     }
-    u8 params[3];
-    u16 hLe = BT_LE16(aclHandle);
-    memcpy(&params[0], &hLe, 2);
-    params[2] = 0x13u;
-    return m_transport.sendHciCmd(HCI_OP_DISCONNECT, params, sizeof(params));
+    u8 addr[6];
+    memset(addr, 0, sizeof(addr));
+    if (aclHandle == m_aclHandle) memcpy(addr, m_aclPeerAddr, 6);
+    else BtHid_GetAddrByHandle(aclHandle, addr);
+    CtlClose(aclHandle, addr, false);
+    return true;
 }
 
 bool BtStack::RequestAuthOnHandle(u16 aclHandle) {
@@ -860,7 +889,7 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         const u16 pduLenProbe = static_cast<u16>(sizeof(L2capHeader) + payloadLen);
         const u16 fragsNeeded = static_cast<u16>(
             (pduLenProbe + maxChunkProbe - 1u) / maxChunkProbe);
-        if (m_inFlightAclPackets + fragsNeeded >= m_maxAclPackets) {
+        if (m_credits.total + fragsNeeded >= m_maxAclPackets) {
             return false;
         }
     }
@@ -913,7 +942,7 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         // Contabilizar TODOS los paquetes ACL (audio y HID): el dongle reporta
         // "Number of Completed Packets" para todos los handles. Antes solo se
         // contaba el audio y el credito se descuadraba con un mando conectado.
-        ++m_inFlightAclPackets;
+        m_credits.OnSent(static_cast<u16>(aclHandle & 0x0FFFu));
         offset = static_cast<u16>(offset + chunkLen);
         first = false;
     }
@@ -1082,15 +1111,40 @@ void BtStack::CheckChannelsReady() {
     }
 }
 
+// Cuenta de paquetes por enlace. Va antes que nadie consuma el evento: el modulo LE
+// se queda con las desconexiones de sus enlaces.
+void BtStack::AccountLinkEvent(const u8* evt, u16 len) {
+    const u8 code = evt[0];
+    if (code == HCI_EVT_DISCONN_COMPLETE && len >= 5u && evt[2] == 0x00u) {
+        m_credits.LinkClosed(static_cast<u16>(BT_READ_LE16(&evt[3]) & 0x0FFFu));
+    } else if (code == HCI_EVT_CONN_COMPLETE && len >= 5u && evt[2] == 0x00u) {
+        m_credits.LinkOpened(static_cast<u16>(BT_READ_LE16(&evt[3]) & 0x0FFFu));
+    } else if (code == 0x3Eu && len >= 6u && (evt[2] == 0x01u || evt[2] == 0x0Au) && evt[3] == 0x00u) {
+        m_credits.LinkOpened(static_cast<u16>(BT_READ_LE16(&evt[4]) & 0x0FFFu));
+    } else if (code == HCI_EVT_NUM_COMPLETED_PACKETS && len >= 3u) {
+        // En el cable van por pares: handle, cuenta, handle, cuenta... (igual que
+        // hci_comp_pkts_info en Linux y btstack), no como dos arrays separados.
+        const u8 numHandles = evt[2];
+        for (u16 i = 0u; i < numHandles; ++i) {
+            const u16 off = static_cast<u16>(3u + i * 4u);
+            if (static_cast<u16>(off + 4u) > len) break;
+            m_credits.OnCompleted(static_cast<u16>(BT_READ_LE16(&evt[off]) & 0x0FFFu),
+                                  BT_READ_LE16(&evt[off + 2u]));
+        }
+    }
+}
+
 void BtStack::OnHciEvent(const u8* evt, u16 len) {
     if (!evt || len < 2 || !m_transport.sendHciCmd) {
         return;
     }
+    AccountLinkEvent(evt, len);
 
 #ifdef _XBOX
     __try {
 #endif
         const u8 code = evt[0];
+        if (CtlOnEvent(evt, len)) return;
 
         // BLE HOGP: consumir primero los eventos de la conexion LE propia
         // (connection complete, encryption change, disconnection...).
@@ -1101,9 +1155,14 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
         // BLE experimental: los eventos LE Meta no se mezclan con BR/EDR.
         if (m_bleEnabled && code == 0x3Eu) {
             BleLink_OnHciEvent(evt, len);
+            // Un mando que el usuario desconecto y sigue anunciandose no se toca hasta que
+            // calle y vuelva. Sigue en la lista: se puede buscar y elegir a mano.
+            for (int i = 0; i < BleLink_GetFoundCount(); ++i) {
+                if (BleLink_TakeHeard(i)) m_ctl.AllowAdvert(BleLink_GetFound(i)->addr);
+            }
             const bool radioBusy = m_brInquiryActive || m_streamActive ||
                                    m_hfp.IsScoConnected() || IsAudioBusy() || m_hidPendingConnect;
-            TryBleConnectXbox(radioBusy);
+            TryBleConnectXbox(radioBusy, m_ctl);
             return;
         }
 
@@ -1288,29 +1347,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                     }
                 }
             }
-        } else if (code == HCI_EVT_NUM_COMPLETED_PACKETS && len >= 3) {
-            // BT Core Spec Vol 4 Part E 7.7.19: arrays separados
-            // Connection_Handle[0..N-1] seguidos de Num_Completed_Packets[0..N-1].
-            const u8 numHandles = evt[2];
-            const u16 needed = static_cast<u16>(3u + static_cast<u16>(numHandles) * 4u);
-            if (needed <= len) {
-                const u16 cntBase = static_cast<u16>(3u + static_cast<u16>(numHandles) * 2u);
-                for (u8 i = 0; i < numHandles; ++i) {
-                    const u16 hOff = static_cast<u16>(3u + static_cast<u16>(i) * 2u);
-                    const u16 cOff = static_cast<u16>(cntBase + static_cast<u16>(i) * 2u);
-                    u16 h   = BT_READ_LE16(&evt[hOff]) & 0x0FFFu;
-                    u16 cnt = BT_READ_LE16(&evt[cOff]);
-                    (void)h;
-                    // Descontar completados de TODOS los handles (audio + HID).
-                    m_aclCompletedCount += static_cast<u32>(cnt);
-                    if (cnt >= m_inFlightAclPackets) {
-                        m_inFlightAclPackets = 0;
-                    } else {
-                        m_inFlightAclPackets = static_cast<u16>(m_inFlightAclPackets - cnt);
-                    }
-                    m_creditWaitMs = 0;
-                }
-            }
         } else if (code == HCI_EVT_MODE_CHANGE && len >= 8) {
             u16 h    = BT_READ_LE16(&evt[3]) & 0x0FFFu;
             u8  mode = evt[5];
@@ -1332,7 +1368,14 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             LogError("[BT-HCI] Hardware Error code=0x%02X.", static_cast<unsigned>(evt[2]));
         } else if (code == HCI_EVT_CONN_REQ && len >= 12) {
             u8 linkType = evt[11];
-            if (linkType == 0x01u) {
+            if (linkType == 0x01u && !m_ctl.AllowIncoming(&evt[2])) {
+                u8 rejectParams[7];
+                memcpy(&rejectParams[0], &evt[2], 6);
+                rejectParams[6] = 0x0Du; // sin recursos: no borra el emparejamiento del mando
+                m_transport.sendHciCmd(HCI_OP_REJECT_CONN_REQ, rejectParams, sizeof(rejectParams));
+                LogInfo("[BT-CTL] Llamada de un dispositivo recien desconectado por el usuario: rechazada.");
+            } else if (linkType == 0x01u) {
+                m_ctl.DropCancel(&evt[2]);
                 const u32 inCod = static_cast<u32>(evt[8]) |
                                   (static_cast<u32>(evt[9]) << 8) |
                                   (static_cast<u32>(evt[10]) << 16);
@@ -1541,8 +1584,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                                 }
                                 m_target.classOfDevice = cod;
                             }
-                            m_inFlightAclPackets = 0;
-                            m_creditWaitMs       = 0;
                             m_elapsedMs          = 0;
                             m_hidDetected        = false;
 
@@ -2114,6 +2155,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                         m_sampleRate  = ((b0 & 0x10u) != 0u) ? 48000 : 44100;
                         m_jointStereo = ((b0 & 0x02u) == 0u);
                         m_bitpool     = (maxBp >= 16u && maxBp <= 53u) ? maxBp : 32u;
+                        m_minBitpool  = (params[pos + 6u] >= 2u && params[pos + 6u] <= m_bitpool) ? params[pos + 6u] : 2u;
                         break;
                     }
                     pos = static_cast<u16>(pos + 2u + lcat);
@@ -2253,6 +2295,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
 
         m_sampleRate  = chosenRate;
         m_bitpool     = chosenBitpool;
+        m_minBitpool  = cfgMinBp;
         m_jointStereo = chosenJoint;
         m_avdtpStage  = AVDTP_STAGE_WAIT_SET_CONF;
 
@@ -2373,6 +2416,7 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
         }
 
         const u8* payload = data + sizeof(HciAclHeader);
+        m_credits.NoteRx(handle);
 
         if (m_bleEnabled && BleHogp_IsHandle(handle)) {
             BleHogp_OnAclPacket(handle, static_cast<u8>(pbFlag), payload, avail);
@@ -2514,6 +2558,7 @@ bool BtStack::SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCou
 void BtStack::Tick(u32 elapsedMs) {
     BtHid_Tick(elapsedMs);
     BleHogp_Tick(elapsedMs);
+    CtlTick(elapsedMs);
 
     if (m_bleEnabled) {
         const bool hogpActive = BleHogp_IsConnecting() || BleHogp_IsPadReady();
@@ -2539,8 +2584,7 @@ void BtStack::Tick(u32 elapsedMs) {
         } else {
             m_bleScanActiveMs = 0u;
             m_bleRetryMs += elapsedMs;
-            if (!BleHogp_IsReconnectSuppressed() &&
-                BtScanPolicy::ShouldStartBle(m_bleEnabled, hogpActive, m_streamActive,
+            if (BtScanPolicy::ShouldStartBle(m_bleEnabled, hogpActive, m_streamActive,
                                              m_brInquiryActive, m_hfp.IsScoConnected(),
                                              IsAudioBusy(), m_hidPendingConnect,
                                              false, m_bleRetryMs)) {
@@ -2555,8 +2599,7 @@ void BtStack::Tick(u32 elapsedMs) {
         m_hidPendingMs += elapsedMs;
         if (m_hidPendingMs >= 15000u) {
             LogError("[BT-HID] Timeout esperando ACL con [%s].", m_hidPendingTarget.macStr);
-            m_hidPendingConnect = false;
-            m_hidPendingMs      = 0u;
+            CancelHidPage();
         }
     }
 
@@ -2573,23 +2616,17 @@ void BtStack::Tick(u32 elapsedMs) {
     // contador quedaba clavado en el maximo, el gate bloqueaba para siempre
     // toda transmision HID y los mandos dejaban de responder (parecia un
     // congelamiento). Antes este bloque estaba dentro de `if (m_streamActive)`.
-    if (m_inFlightAclPackets > 0u) {
-        m_creditWaitMs += elapsedMs;
-        // 250 ms era demasiado agresivo: con 4 buffers ACL, resetear el
-        // contador mientras habia paquetes en vuelo provocaba over-send y
-        // cortes de audio. 1.2 s solo recupera un evento realmente perdido.
-        if (m_creditWaitMs >= 1200u) {
-            if (g_creditRecoveryLogs < 5u) {
-                ++g_creditRecoveryLogs;
-                LogInfo("[BT-ACL] Recuperacion de creditos ACL (inFlight=%u, stream=%d)",
-                        static_cast<unsigned>(m_inFlightAclPackets),
-                        m_streamActive ? 1 : 0);
-            }
-            m_creditWaitMs       = 0;
-            m_inFlightAclPackets = 0;
+    // Se recupera enlace a enlace y solo el que lleva 1,2 s sin respuesta con
+    // indicios de aviso perdido (ver acl_credits.h).
+    {
+        u16 h = 0u;
+        const u16 got = m_credits.Tick(elapsedMs, h);
+        if (got > 0u && m_creditRecoveryLogs < 5u) {
+            ++m_creditRecoveryLogs;
+            LogInfo("[BT-ACL] Recuperacion de creditos ACL (inFlight=%u, stream=%d, h=0x%04X, quedan=%u)",
+                    static_cast<unsigned>(got), m_streamActive ? 1 : 0,
+                    static_cast<unsigned>(h), static_cast<unsigned>(m_credits.total));
         }
-    } else {
-        m_creditWaitMs = 0;
     }
 
     if (m_streamActive) {

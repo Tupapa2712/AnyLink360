@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Verificacion pura de nodos USB Bluetooth (compartida con tests host).
@@ -41,6 +42,25 @@ static inline bool BtNodeVerify_IsValidResetTarget(const BtNodeDescInfo& d,
     // rechaza por clase (algunos clones enumeran como 0x00/0xFF o compuesto).
     if (isCurrentDevice || directAddNode) return true;
     return false;
+}
+
+// Aparcado, con el nodo en manos del driver generico de interfaces y sin ninguna interfaz
+// creada: nadie lo reclamo, asi que ofrecerlo otra vez no quita nada a nadie.
+static inline bool BtNodeVerify_IsParkedUnclaimed(bool parked, bool parentIsInterfaceLevelDriver, bool noChildren,
+                                                  uint32_t claimedChildCount) {
+    return parked && parentIsInterfaceLevelDriver && noChildren && claimedChildCount == 0u;
+}
+
+// Que hacer con un puerto ocupado al cargar el plugin. UnrecognizedPort conserva el bit
+// aunque un driver haya reclamado despues el aparato: estar en la tabla no basta para
+// volver a ofrecerlo. Hacerlo con uno en uso lo deja sordo (Ethernet y Bluetooth, 6.0).
+enum BtColdPortAction { BT_COLD_PORT_SKIP = 0, BT_COLD_PORT_DESCEND, BT_COLD_PORT_REPORT, BT_COLD_PORT_RESET };
+static inline BtColdPortAction BtNodeVerify_ColdPortAction(bool parked, bool isHub, bool nodeFree,
+                                                           bool alreadyTried, bool wanted) {
+    if (isHub) return BT_COLD_PORT_DESCEND;
+    if (!nodeFree) return BT_COLD_PORT_SKIP;
+    if (parked) return alreadyTried ? BT_COLD_PORT_SKIP : BT_COLD_PORT_REPORT;
+    return wanted ? BT_COLD_PORT_RESET : BT_COLD_PORT_SKIP;
 }
 
 // Determina si es seguro abrir EP0 para leer descriptores HW en [BT-COLD].

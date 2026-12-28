@@ -1,0 +1,175 @@
+diff -ruN a/src/ble_hogp.cpp b/src/ble_hogp.cpp
+--- a/src/ble_hogp.cpp	2026-12-25 00:49:37.890312971 +0000
++++ b/src/ble_hogp.cpp	2026-12-25 00:51:18.498073306 +0000
+@@ -87,6 +87,8 @@
+ static u32 g_msSinceAttRx = 0;     // ms desde el ultimo ATT recibido
+ static u32 g_msSinceConnect = 0;
+ static bool g_attPending = false; // peticion ATT propia sin respuesta
++static u32 g_msAttPending = 0;
++static u32 g_bondLoadRetryMs = 0;
+ static int g_connParamLogs = 0;
+ static u32 g_connectElapsedMs = 0;
+ static u32 g_reports = 0;
+@@ -222,6 +224,7 @@
+     _snprintf(g_bondDir, sizeof(g_bondDir) - 1u, "%s", appsDir);
+     g_bondDir[sizeof(g_bondDir) - 1u] = '\0';
+     g_bondsLoaded = false;
++    g_bondLoadRetryMs = 0u;
+ }
+ 
+ static void ForgetRamLtk() {
+@@ -284,6 +287,7 @@
+         const u8 op = pdu[0];
+         if (op == 0x02u || op == 0x04u || op == 0x08u || op == 0x0Au ||
+             op == 0x10u || op == 0x12u) {
++            if (!g_attPending) g_msAttPending = 0;
+             g_attPending = true;
+         }
+         g_sendL2cap(g_handle, L2CAP_CID_ATT, pdu, len);
+@@ -689,10 +693,15 @@
+         g_peerName[sizeof(g_peerName) - 1u] = '\0';
+     }
+     // Bond guardado para esta direccion: cifrar con su LTK sin re-emparejar.
++    // Solo RAM: el archivo lo carga Tick (sin E/S de disco en la ruta de conexion).
+     {
+         BondLock lock;
+-        LoadBondsLocked();
+         const int bi = BleBonds_Find(g_bonds, addr);
++        if (bi < 0 && BleLink_IsResolvablePrivate(addrType, addr)) {
++            LogInfo("[BLE] %02X:%02X:%02X:%02X:%02X:%02X usa direccion privada resoluble: "
++                    "el emparejamiento guardado no se reconoce sin IRK (pendiente).",
++                    addr[5], addr[4], addr[3], addr[2], addr[1], addr[0]);
++        }
+         if (bi >= 0) {
+             memcpy(g_ltk, g_bonds.items[bi].ltk, 16);
+             memcpy(g_ltkRand, g_bonds.items[bi].rand, 8);
+@@ -1080,11 +1089,29 @@
+         g_connectElapsedMs = 0u;
+     }
+     ContinueKeyDistribution(elapsedMs);
++    // Cargar ble_bonds.bin aqui (worker); si la unidad aun no esta, cada 5 s.
++    if (!g_bondsLoaded && g_bondDir[0] != '\0') {
++        if (g_bondLoadRetryMs == 0u || g_bondLoadRetryMs >= 5000u) {
++            g_bondLoadRetryMs = 1u;
++            BondLock lock;
++            LoadBondsLocked();
++        } else {
++            g_bondLoadRetryMs += elapsedMs;
++        }
++    }
+     FlushBondChanges();
+ 
+     if (g_handle == 0u || g_state == BLE_IDLE || g_state == BLE_CONNECTING) return;
+     g_msSinceConnect += elapsedMs;
+     g_msSinceAttRx += elapsedMs;
++    if (g_attPending) {
++        g_msAttPending += elapsedMs;
++        if (BleLink_AttPendingExpired(g_attPending, g_msAttPending)) {
++            LogError("[BLE-HOGP] Peticion ATT sin respuesta en 30 s; se libera para no bloquear el keep-alive.");
++            g_attPending = false;
++            g_msAttPending = 0;
++        }
++    }
+     BleLinkState link;
+     link.connected = true;
+     link.keepaliveEnabled = Config_GetBleKeepalive();
+diff -ruN a/src/ble_link_policy.h b/src/ble_link_policy.h
+--- a/src/ble_link_policy.h	2026-12-25 00:49:37.890337705 +0000
++++ b/src/ble_link_policy.h	2026-12-25 00:51:04.165094209 +0000
+@@ -16,6 +16,7 @@
+ static const uint32_t kBleKeepAliveIdleMs   = 10000u; // sin ATT recibido
+ static const uint16_t kBleL2capCidSignaling = 0x0005u;
+ static const int      kBleConnLogLimit      = 4;      // lineas por conexion
++static const uint32_t kBleAttTransactionMs  = 30000u; // timeout de transaccion ATT (Vol 3 Part F 3.3.3)
+ 
+ static inline uint16_t BleLink_Le16(const uint8_t* p) {
+     return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8));
+@@ -55,8 +56,21 @@
+                                                    uint8_t rsp[6], BleConnParams* out) {
+     if (!pdu || !rsp || len < 4u) return BLE_SIG_NONE;
+     const uint8_t code = pdu[0];
+-    // Respuestas y codigos impares: nunca se contestan.
+-    if ((code & 1u) != 0u) return BLE_SIG_NONE;
++    // En el canal LE la regla par/impar no vale (0x17 y 0x19 son peticiones).
++    // No se contestan respuestas ni indicaciones; el resto, si no es 0x12,
++    // recibe Command Reject (Vol 3 Part A 4.1).
++    switch (code) {
++        case 0x01u: // Command Reject
++        case 0x07u: // Disconnection Response
++        case 0x13u: // Connection Parameter Update Response
++        case 0x15u: // LE Credit Based Connection Response
++        case 0x16u: // Flow Control Credit Ind
++        case 0x18u: // Credit Based Connection Response
++        case 0x1Au: // Credit Based Reconfigure Response
++            return BLE_SIG_NONE;
++        default:
++            break;
++    }
+     const uint16_t dataLen = BleLink_Le16(pdu + 2);
+     rsp[1] = pdu[1];
+     BleLink_Put16(rsp + 2, 2u);
+@@ -134,6 +148,17 @@
+     return true;
+ }
+ 
++// Peticion ATT propia sin respuesta durante el timeout de transaccion.
++static inline bool BleLink_AttPendingExpired(bool pending, uint32_t msPending) {
++    return pending && msPending >= kBleAttTransactionMs;
++}
++
++// Direccion privada resoluble (random, dos bits altos 01). addr en orden LE:
++// addr[5] es el byte mas significativo. Sin IRK no se puede asociar a un bond.
++static inline bool BleLink_IsResolvablePrivate(uint8_t addrType, const uint8_t addr[6]) {
++    return addr != 0 && (addrType == 1u || addrType == 3u) && (addr[5] & 0xC0u) == 0x40u;
++}
++
+ // --- Mantenimiento del enlace ----------------------------------------------
+ enum BleTickAction { BLE_TICK_NONE = 0, BLE_TICK_KEEPALIVE, BLE_TICK_DISCONNECT };
+ 
+diff -ruN a/tests/host/test_ble_link_maint.cpp b/tests/host/test_ble_link_maint.cpp
+--- a/tests/host/test_ble_link_maint.cpp	2026-12-25 00:49:37.890587363 +0000
++++ b/tests/host/test_ble_link_maint.cpp	2026-12-25 00:51:04.165803340 +0000
+@@ -27,6 +27,35 @@
+     CHECK(BleLink_ConnParamsValid(6, 100, 3, 101));
+ }
+ 
++static void TestSignalingLeCodes() {
++    uint8_t rsp[6];
++    BleConnParams p;
++    // 0x17 y 0x19 son peticiones en el canal LE aunque sean impares.
++    const uint8_t c17[4] = { 0x17, 0x05, 0x00, 0x00 };
++    const uint8_t c19[4] = { 0x19, 0x06, 0x00, 0x00 };
++    const uint8_t c14[4] = { 0x14, 0x07, 0x00, 0x00 };
++    const uint8_t c06[4] = { 0x06, 0x08, 0x00, 0x00 };
++    CHECK(BleLink_HandleSignaling(c17, 4, rsp, &p) == BLE_SIG_REJECT_COMMAND && rsp[0] == 0x01 && rsp[1] == 0x05);
++    CHECK(BleLink_HandleSignaling(c19, 4, rsp, &p) == BLE_SIG_REJECT_COMMAND && rsp[1] == 0x06);
++    CHECK(BleLink_HandleSignaling(c14, 4, rsp, &p) == BLE_SIG_REJECT_COMMAND);
++    CHECK(BleLink_HandleSignaling(c06, 4, rsp, &p) == BLE_SIG_REJECT_COMMAND);
++    // Indicaciones y respuestas nunca se contestan.
++    const uint8_t none[7] = { 0x01, 0x07, 0x13, 0x15, 0x16, 0x18, 0x1A };
++    for (int i = 0; i < 7; ++i) {
++        const uint8_t pdu[4] = { none[i], 0x09, 0x00, 0x00 };
++        CHECK(BleLink_HandleSignaling(pdu, 4, rsp, &p) == BLE_SIG_NONE);
++    }
++    // Transaccion ATT y direcciones privadas.
++    CHECK(!BleLink_AttPendingExpired(true, 29999u));
++    CHECK(BleLink_AttPendingExpired(true, 30000u));
++    CHECK(!BleLink_AttPendingExpired(false, 60000u));
++    const uint8_t rpa[6]  = { 1, 2, 3, 4, 5, 0x4A };
++    const uint8_t stat[6] = { 1, 2, 3, 4, 5, 0xCA };
++    CHECK(BleLink_IsResolvablePrivate(1u, rpa));
++    CHECK(!BleLink_IsResolvablePrivate(0u, rpa));
++    CHECK(!BleLink_IsResolvablePrivate(1u, stat));
++}
++
+ static void TestSignaling() {
+     const uint8_t req[12] = { 0x12, 0x07, 8, 0, 6, 0, 12, 0, 2, 0, 0x90, 0x01 };
+     uint8_t rsp[6];
+@@ -169,6 +198,7 @@
+ int main() {
+     TestConnParams();
+     TestSignaling();
++    TestSignalingLeCodes();
+     TestHciBuilders();
+     TestAtt();
+     TestBonds();

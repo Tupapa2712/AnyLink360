@@ -47,6 +47,7 @@ typedef int64_t  s64;
 #define uECC_SUPPORTS_secp224r1 0
 #define uECC_SUPPORTS_secp256k1 0
 #define uECC_SUPPORTS_secp256r1 1
+#define uECC_ENABLE_VLI_API 1 /* src/wifi/wifi_p256.cpp (WPA3) */
 
 /* GCC -> MSVC Xbox 360 attributes & intrinsics */
 #define AJ_PP_CAT2(a, b) a##b

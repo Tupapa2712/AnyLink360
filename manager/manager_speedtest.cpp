@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "manager_speedtest.h"
 #include "manager_https.h"
 #include "manager_firmware.h"
 #include "manager_update.h"
+#include "ui_msg.h"
 #include "../src/anylink_ipc.h"
 #include "XboxTcp.h"
 
@@ -11,7 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <stdarg.h>
 #include <math.h>
 
 void ManagerLog(const char* fmt, ...);
@@ -72,23 +73,15 @@ static void EnsureLock() {
         g_freqQ = (f.QuadPart > 0) ? static_cast<unsigned long long>(f.QuadPart) : 50000000ull;
         memset(&g_snap, 0, sizeof(g_snap));
         strcpy(g_snap.server, "github.com:443");
-        _snprintf(g_snap.message, sizeof(g_snap.message) - 1u,
-                  "Listo para medir ping y descarga HTTPS.");
-        g_snap.message[sizeof(g_snap.message) - 1u] = '\0';
+        UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_READY);
         InterlockedExchange(&g_lockState, 2);
         return;
     }
     while (InterlockedCompareExchange(&g_lockState, 0, 0) != 2) Sleep(1);
 }
 
-static void SetErr(char* err, size_t errCap, const char* fmt, ...) {
-    if (!err || errCap == 0u) return;
-    va_list ap;
-    va_start(ap, fmt);
-    _vsnprintf(err, errCap - 1u, fmt, ap);
-    va_end(ap);
-    err[errCap - 1u] = '\0';
-}
+// Los mensajes van por id (ui_msg.h): se traducen al dibujarlos.
+#define SetErr UiMsgSet
 
 // XNetStartup (bypass security) + WSAStartup una sola vez por proceso.
 // El updater/firmware dependen del socket Xbox; WSAStartup tambien es
@@ -114,13 +107,13 @@ static bool EnsureNetInit() {
 static bool TcpHandshakeOnce(const char* ip, unsigned short port,
                              unsigned long& outMs, char* err, size_t errCap) {
     if (!ip || ip[0] == '\0') {
-        SetErr(err, errCap, "IP vacia");
+        SetErr(err, errCap, MT_M_IP_BAD, "-");
         return false;
     }
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == INVALID_SOCKET) {
         const int we = WSAGetLastError();
-        SetErr(err, errCap, "socket() fallo (%d)", we);
+        SetErr(err, errCap, MT_M_CALL_FAIL, "socket()", we);
         return false;
     }
     BOOL optTrue = TRUE;
@@ -133,7 +126,7 @@ static bool TcpHandshakeOnce(const char* ip, unsigned short port,
     sa.sin_addr.s_addr = inet_addr(ip);
     if (sa.sin_addr.s_addr == INADDR_NONE) {
         closesocket(s);
-        SetErr(err, errCap, "IP invalida %s", ip);
+        SetErr(err, errCap, MT_M_IP_BAD, ip);
         return false;
     }
 
@@ -142,7 +135,10 @@ static bool TcpHandshakeOnce(const char* ip, unsigned short port,
     const unsigned long long t1 = NowTicks();
     closesocket(s);
     if (we != 0) {
-        SetErr(err, errCap, "connect(%s:%u) fallo (%d)", ip, static_cast<unsigned>(port), we);
+        char target[64];
+        _snprintf(target, sizeof(target) - 1u, "%s:%u", ip, static_cast<unsigned>(port));
+        target[sizeof(target) - 1u] = '\0';
+        SetErr(err, errCap, MT_M_CALL_FAIL, target, we);
         return false;
     }
     unsigned long long ms = TicksToMs(t1 - t0);
@@ -155,7 +151,7 @@ static bool MeasurePingEndpoint(const AnyLinkHttpsSpeedResult& server,
                                 char* err, size_t errCap) {
     EnterCriticalSection(&g_lock);
     g_snap.state = ANYLINK_SPEED_PING;
-    strcpy(g_snap.message, "Midiendo latencia (ping TCP 3 muestras)...");
+    UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_PING);
     g_snap.progress = 80ul;
     LeaveCriticalSection(&g_lock);
     unsigned long long sumMs = 0ull;
@@ -163,15 +159,15 @@ static bool MeasurePingEndpoint(const AnyLinkHttpsSpeedResult& server,
     unsigned long maxMs = 0ul;
     for (unsigned long i = 0; i < kPingSamples; ++i) {
         if (IsCancelled()) {
-            SetErr(err, errCap, "Cancelado");
+            SetErr(err, errCap, MT_M_CANCELLED);
             return false;
         }
         unsigned long sample = 0ul;
         char perr[128];
         perr[0] = '\0';
         if (!TcpHandshakeOnce(server.ip, server.port, sample, perr, sizeof(perr))) {
-            SetErr(err, errCap, "Ping %s fallo: %s", server.host,
-                   perr[0] ? perr : "connect");
+            SetErr(err, errCap, MT_M_SPD_PING_FAIL, server.host,
+                   perr);
             return false;
         }
         sumMs += sample;
@@ -195,7 +191,8 @@ static bool MeasurePingEndpoint(const AnyLinkHttpsSpeedResult& server,
 }
 
 static void SetServerLocked(const AnyLinkHttpsSpeedResult& server) {
-    SetErr(g_snap.server, sizeof(g_snap.server), "%s:%u", server.host, static_cast<unsigned>(server.port));
+    _snprintf(g_snap.server, sizeof(g_snap.server) - 1u, "%s:%u", server.host, static_cast<unsigned>(server.port));
+    g_snap.server[sizeof(g_snap.server) - 1u] = '\0';
 }
 
 struct DownloadCtx {
@@ -243,7 +240,7 @@ static bool RunDownloadForEndpoint(const SpeedEndpoint& ep,
     DownloadCtx dctx = { 0ull, 0ull, &res };
     EnterCriticalSection(&g_lock);
     g_snap.state = ANYLINK_SPEED_DOWNLOAD;
-    strcpy(g_snap.message, "Midiendo velocidad de descarga (HTTPS)...");
+    UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_DOWN);
     g_snap.server[0] = '\0';
     g_snap.pingSamplesDone = 0ul;
     g_snap.pingMs = 0ul;
@@ -271,12 +268,12 @@ static bool RunDownloadForEndpoint(const SpeedEndpoint& ep,
         IsCancelled, NULL, &res, err, errCap);
     const unsigned long long tEnd = NowTicks();
     if (IsCancelled()) {
-        SetErr(err, errCap, "Cancelado");
+        SetErr(err, errCap, MT_M_CANCELLED);
         return false;
     }
     if (!ok) return false;
     if (res.bytes < 1024ull) {
-        SetErr(err, errCap, "Descarga demasiado corta (%llu bytes)",
+        SetErr(err, errCap, MT_M_SPD_SHORT,
                 res.bytes);
         return false;
     }
@@ -298,28 +295,47 @@ static bool RunDownloadForEndpoint(const SpeedEndpoint& ep,
     return true;
 }
 
+// Fallo el DNS de todos los servidores: el problema es la red, no el ultimo que se probo.
+static void SetNetworkError(AnyLinkHttpsSpeedResult& result, char* err, size_t errCap) {
+    XNADDR addr;
+    memset(&addr, 0, sizeof(addr));
+    const DWORD st = XNetGetTitleXnAddr(&addr);
+    const bool hasIp = st != XNET_GET_XNADDR_PENDING && (st & XNET_GET_XNADDR_NONE) == 0u && addr.ina.s_addr != 0u;
+    const DWORD link = XNetGetEthernetLinkStatus();
+    ManagerLog("[SPEEDTEST] Sin DNS en ningun servidor: xnaddr=0x%08X ip=%u.%u.%u.%u enlace=0x%X",
+               static_cast<unsigned>(st), addr.ina.S_un.S_un_b.s_b1, addr.ina.S_un.S_un_b.s_b2,
+               addr.ina.S_un.S_un_b.s_b3, addr.ina.S_un.S_un_b.s_b4, static_cast<unsigned>(link));
+    UiMsgSet(err, errCap, hasIp ? MT_WZ_W_DNS :
+             ((link & XNET_ETHERNET_LINK_ACTIVE) == 0u ? MT_ENET_LINKDOWN : MT_WZ_W_DHCP));
+    result.host[0] = '\0';
+}
+
 static bool RunWorkerBody(AnyLinkHttpsSpeedResult& result, char* err, size_t errCap) {
     result.phase = "red-init";
     if (IsCancelled()) return false;
     if (!EnsureNetInit()) {
-        SetErr(err, errCap, "No se pudo iniciar Winsock");
+        SetErr(err, errCap, MT_M_NET_INIT);
         return false;
     }
+    int dnsFails = 0;
     for (int e = 0; e < kEndpointCount && !IsCancelled(); ++e) {
         err[0] = '\0';
         if (RunDownloadForEndpoint(kEndpoints[e], result, err, errCap) && !IsCancelled()) {
             result.phase = "tcp-ping";
             if (MeasurePingEndpoint(result, err, errCap)) return true;
         }
+        char text[400];
         ManagerLog("[SPEEDTEST] Intento endpoint=%s fase=%s host=%s ip=%s resultado=%s detalle=%s",
                    kEndpoints[e].name, result.phase, result.host, result.ip,
-                   IsCancelled() ? "cancelado" : "error", err);
+                   IsCancelled() ? "cancelado" : "error", UiMsgLog(err, text, sizeof(text)));
+        if (result.phase && strcmp(result.phase, "dns") == 0) ++dnsFails;
     }
+    if (dnsFails == kEndpointCount && !IsCancelled()) SetNetworkError(result, err, errCap);
     return false;
 }
 
 static DWORD WINAPI SpeedWorkerThreadProc(LPVOID) {
-    char err[192] = "";
+    char err[sizeof(g_snap.errorText)] = "";
     AnyLinkHttpsSpeedResult result;
     memset(&result, 0, sizeof(result));
     bool ok = false;
@@ -327,7 +343,7 @@ static DWORD WINAPI SpeedWorkerThreadProc(LPVOID) {
     __try {
         ok = RunWorkerBody(result, err, sizeof(err));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        SetErr(err, sizeof(err), "Excepcion durante el test (0x%08X)",
+        SetErr(err, sizeof(err), MT_M_SPD_EXCEPTION,
                static_cast<unsigned>(GetExceptionCode()));
     }
 
@@ -335,28 +351,29 @@ static DWORD WINAPI SpeedWorkerThreadProc(LPVOID) {
     const bool cancelled = IsCancelled();
     if (cancelled) {
         g_snap.state = ANYLINK_SPEED_CANCELLED;
-        strcpy(g_snap.message, "Test cancelado.");
+        UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_CANCELLED);
     } else if (!ok) {
         g_snap.state = ANYLINK_SPEED_ERROR;
         if (result.host[0]) SetServerLocked(result);
-        SetErr(g_snap.errorText, sizeof(g_snap.errorText), "%s", err[0] ? err : "Fallo el test");
-        SetErr(g_snap.message, sizeof(g_snap.message), "%s", g_snap.errorText);
+        if (!err[0]) UiMsgSet(err, sizeof(err), MT_M_SPD_FAILED);
+        strcpy(g_snap.errorText, err);
+        strcpy(g_snap.message, err);
     } else {
         const double mbpsX100 = (static_cast<double>(g_snap.downloadBytes) * 0.8) /
                                 static_cast<double>(g_snap.downloadMs);
         g_snap.downloadMbpsX100 = static_cast<unsigned long>(mbpsX100 + 0.5);
         g_snap.progress = 100ul;
         g_snap.state = ANYLINK_SPEED_DONE;
-        SetErr(g_snap.message, sizeof(g_snap.message), "Ping: %lu ms | Descarga: %lu.%02lu Mbps",
+        SetErr(g_snap.message, sizeof(g_snap.message), MT_M_SPD_RESULT,
                g_snap.pingMs, g_snap.downloadMbpsX100 / 100ul, g_snap.downloadMbpsX100 % 100ul);
     }
-    char message[sizeof(g_snap.message)];
-    strcpy(message, g_snap.message);
+    char text[400];
+    UiMsgLog(g_snap.message, text, sizeof(text));
     LeaveCriticalSection(&g_lock);
     ManagerLog("[SPEEDTEST] Fin resultado=%s fase=%s host=%s:%u ip=%s: %s",
                cancelled ? "cancelado" : (ok ? "ok" : "error"),
                result.phase ? result.phase : "worker", result.host, static_cast<unsigned>(result.port),
-               result.ip, message);
+               result.ip, text);
     return 0;
 }
 
@@ -367,9 +384,7 @@ void AnyLinkSpeedTest_Init() {
     EnterCriticalSection(&g_lock);
     const unsigned long prevState = g_snap.state;
     if (prevState == ANYLINK_SPEED_IDLE) {
-        _snprintf(g_snap.message, sizeof(g_snap.message) - 1u,
-                  "Listo para medir ping y descarga HTTPS.");
-        g_snap.message[sizeof(g_snap.message) - 1u] = '\0';
+        UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_READY);
     }
     LeaveCriticalSection(&g_lock);
 }
@@ -396,12 +411,12 @@ bool AnyLinkSpeedTest_Start() {
     g_snap.state = ANYLINK_SPEED_DOWNLOAD;
     g_snap.pingSamplesTotal = kPingSamples;
     g_snap.downloadTotal = kDownloadMaxBytes;
-    strcpy(g_snap.message, "Iniciando test de velocidad...");
+    UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_STARTING);
     g_worker = CreateThread(NULL, 256u * 1024u, SpeedWorkerThreadProc, NULL, 0, NULL);
     const bool started = (g_worker != NULL);
     if (!started) {
         g_snap.state = ANYLINK_SPEED_ERROR;
-        strcpy(g_snap.errorText, "No se pudo iniciar el hilo del test.");
+        UiMsgSet(g_snap.errorText, sizeof(g_snap.errorText), MT_M_THREAD_FAIL);
         strcpy(g_snap.message, g_snap.errorText);
     }
     LeaveCriticalSection(&g_lock);

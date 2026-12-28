@@ -1,4 +1,5 @@
-﻿#include "anylink_time.h"
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
+#include "anylink_time.h"
 
 #if defined(_XBOX)
 #include <xtl.h>
@@ -12,28 +13,61 @@
 #include "build_id.h"
 #include "logger.h"
 #include "lang.h"
+#include "utf8_wide.h"
 #include "remap.h"
+#include "periph.h"
+#include "pad_map.h"
+#include "title_profile.h"
+#include "pad_modes.h"
+#include "anylink_emu_api.h"
 #include "usb_bt_driver.h"
 #include "config_store.h"
 #include "config_save_policy.h"
 #include "bt_audio_reconnect_policy.h"
+#include "boot_profile.h"
 #include "cloud_compat_policy.h"
 #include "compat.h"
 #include "audio_capture.h"
 #include "audio_pipeline.h"
 #include "bt_hid.h"
 #include "ble_hogp.h"
+#include "device_report.h"
+#include "diag_policy.h"
 #include "bt_stack.h"
 #include "usb_audio.h"
+#include "wifi/usb_combo_owner.h"
+#include "wifi/usb_modeswitch.h"
+#include "wifi/wifi_link.h"
+#include "wifi/wifi_regdom.h"
+#include "wifi/wifi_store.h"
+#include "wifi/wifi_thread.h"
+#include "wifi/wifi_usb_port.h"
+#include "wifi/usb_tether.h"
+#include "new_device.h"
+#include "nic_arbiter.h"
+#if ANYLINK_WIFI_AIC
+#include "wifi/aic8800/aic_usb_boot.h"
+#include "wifi/aic8800/aic_wifi_usb.h"
+#endif
 #include "usb_hid.h"
 #include "xinput_virtual.h"
 #include "kbm_map.h"
+#include "mousehook/mousehook_directaim.h"
+#include "mousehook/mousehook_status.h"
 #include "guide_panel.h"
+#include "health.h"
+#include "sys_mem.h"
+#include "lockfree_port.h"
+#include "safe_boot.h"
+#include "update_guard.h"
+#include "dev_restart.h"
+#include "bt_boot_guard.h"
 #include "xbox_hooks.h"
 #include "title_gate.h"
 #include "ampjack_bridge.h"
 #include "voice_sync.h"
 #include "usb_enet.h"
+#include "usb_enet_hooks.h"
 
 #ifdef _XBOX
 typedef LONG NTSTATUS;
@@ -155,7 +189,8 @@ static bool WriteAliveProofOnDevice(const char* deviceRoot) {
     return false;
 }
 
-static void WriteAliveProofRaw(void* pluginModuleHandle) {
+// true si el plugin se cargo desde la memoria interna de la consola.
+static bool WriteAliveProofRaw(void* pluginModuleHandle) {
     const char* activeRoot = NULL;
     char loadPath[260];
     if (ExtractPluginLoadPath(pluginModuleHandle, loadPath, sizeof(loadPath))) {
@@ -172,17 +207,19 @@ static void WriteAliveProofRaw(void* pluginModuleHandle) {
         "\\Device\\Mass0",
         "\\Device\\Mass1",
         "\\Device\\Mass2",
-        "\\Device\\Mass3",
-        "\\Device\\BuiltInMuSfc",
-        "\\Device\\BuiltInMuMmcStorage"
+        "\\Device\\Mass3"
     };
-    if (activeRoot && WriteAliveProofOnDevice(activeRoot)) return;
+    const bool internalMemory = activeRoot != NULL && strstr(activeRoot, "BuiltInMu") != NULL;
+    if (activeRoot && WriteAliveProofOnDevice(activeRoot)) return internalMemory;
     for (unsigned int i = 0; i < sizeof(kRoots) / sizeof(kRoots[0]); ++i) {
         if (activeRoot && strcmp(activeRoot, kRoots[i]) == 0) continue;
-        if (WriteAliveProofOnDevice(kRoots[i])) return;
+        if (WriteAliveProofOnDevice(kRoots[i])) break;
     }
+    return internalMemory;
 }
 #endif
+
+static void ServiceNetClose();
 
 namespace {
 
@@ -195,6 +232,8 @@ volatile LONG   g_saveRemapRequested = 0;
 volatile LONG   g_manualAudioDisconnect = 0;
 volatile LONG   g_autoConnectReset = 0;
 volatile LONG   g_mecResumeAtTick = 0;
+volatile LONG   g_safeBootClear = 0;
+volatile LONG   g_mainDone = 0;
 static u8       g_uiTheme = 0;
 char            g_appsDir[260] = "";
 HANDLE          g_pluginModule = NULL;
@@ -236,37 +275,310 @@ static AudioCapture s_audioCapture;
 static UsbBtDriver  s_btDriver;
 static volatile LONG g_safeModeActive = 0;
 static volatile LONG g_cloudGamingModeActive = 0;
+static BootProfile g_boot = BootProfile_Make(false, false, 0u);   // lo que se inicio en este arranque
+static u8 g_bootCloudTest = 0;
+static CloudSession g_cloudSession = { false, { 0u, 0u }, 0u, CLOUD_WHY_NONE };    // hilo principal
+
+// ---- Arreglos candidatos de salida de Cloud (cloud_exit_fix_*) -------------
+// NO verificados en consola. Todos apagados = comportamiento sin cambios.
+static CloudExitFixConfig g_cloudExit = CloudExitFix_Defaults();
+static volatile LONG g_cloudLatchActive = 0;
+static volatile LONG g_cloudExitEarlyRan = 0;
+static volatile LONG g_cloudExitDirty = 0;      // el Manager cambio cloud_exit_*
+static volatile LONG g_cloudPauseState = CLOUD_RUN;
+
+typedef struct _CLOUD_EXIT_TITLE_REG {
+    void*      NotificationRoutine;
+    DWORD      Priority;
+    LIST_ENTRY ListEntry;
+} CLOUD_EXIT_TITLE_REG;
+typedef VOID (*FnRegisterTitleTerminate)(CLOUD_EXIT_TITLE_REG*, BOOL);
+static CLOUD_EXIT_TITLE_REG g_cloudExitReg;
+static FnRegisterTitleTerminate g_pfnRegisterTitleTerminate = NULL;
+enum { NOTICE_OFF, NOTICE_ON, NOTICE_BUSY, NOTICE_FAILED };
+static volatile LONG g_titleNotice = NOTICE_OFF;
+static volatile LONG g_titleNoticeMs = 0;       // ultimo aviso del kernel; 0 = ninguno
+static volatile LONG g_managerExitMs = 0;       // aviso de cierre del Manager; 0 = ninguno
+
+static bool CloudExitFix_Session() {
+    return InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0 ||
+           InterlockedCompareExchange(&g_cloudLatchActive, 0, 0) != 0;
+}
+
+static void CloudExitFix_FormatActive(char* out, size_t cap) {
+    _snprintf(out, cap, "%s%s%s%s%s%s%s",
+              g_cloudExit.earlyNotify ? " early_notify" : "",
+              g_cloudExit.enetDetach ? " enet_detach" : "",
+              g_cloudExit.enetSyncDetach ? " enet_sync_detach" : "",
+              g_cloudExit.enetOffline ? " enet_offline" : "",
+              g_cloudExit.btQuiesce ? " bt_quiesce" : "",
+              g_cloudExit.usbQuiet ? " usb_quiet" : "",
+              g_cloudExit.delayResume ? " delay_resume" : "");
+    out[cap - 1] = '\0';
+    if (out[0] == '\0') _snprintf(out, cap, " ninguno");
+}
+
+static void CloudExitFix_Run(const char* source, unsigned int leavingTitleId) {
+    char active[128];
+    CloudExitFix_FormatActive(active, sizeof(active));
+    LogInfo("[CLOUD-BC] salida de titulo 0x%08X en sesion Cloud (%s). Arreglos activos:%s",
+            leavingTitleId, source, active);
+    if (g_cloudExit.usbQuiet) {
+        UsbEnetHooks_SetCloudQuiet(g_cloudExit.holdMs);
+    }
+    if (g_cloudExit.btQuiesce && g_btDriverPtr) {
+        g_btDriverPtr->PauseForCloudExit(g_cloudExit.holdMs);
+    }
+    if (g_cloudExit.enetDetach || g_cloudExit.enetOffline) {
+        UsbEnetHooks_CloudExit(g_cloudExit.holdMs, g_cloudExit.enetOffline);
+    }
+    LogInfo("[CLOUD-BC] acciones de salida aplicadas (ventana %u ms).", g_cloudExit.holdMs);
+}
+
+// Una linea con lo que hay en marcha. El disco es del hilo del registro: aqui solo se le
+// espera, y nada mas que en una sesion Cloud y con el IRQL bajo.
+static void ExitDiag_Leaving(unsigned int leaving) {
+    char beats[260];
+    char line[520];
+    const unsigned int irql = KeGetCurrentIrql360();
+    Health_FormatBeats(g_healthBeats, AnyLink_NowMs(), beats, sizeof(beats));
+    CloudExitDiag d;
+    d.titleId = leaving;
+    d.cloud = CloudExitFix_Session();
+    d.irql = irql;
+    d.mec = s_audioCapture.IsHookInstalled();
+    d.guide = GuidePanel_HasHooks();
+    d.xinput = Xv_IsAvailable();
+    d.nic = UsbEnetHooks_IsInstalled();
+    d.nicUp = UsbEnetHooks_IsInterfaceActive();
+    d.xnetUsers = irql <= 2u ? UsbEnetHooks_UserCount() : 0u;
+    d.pause = static_cast<int>(InterlockedCompareExchange(&g_cloudPauseState, 0, 0));
+    d.stopping = InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0;
+    d.enetRemoving = UsbEnet_IsRemoving();
+    d.beats = beats;
+    CloudExitDiag_Format(d, line, sizeof(line));
+    LogInfo("%s", line);
+    if (d.cloud && irql < 2u) LogFlush(100u);
+    else LogWake();
+}
+
+// El kernel avisa antes de descargar el titulo.
+static VOID CloudExitFix_OnTitleTerminate() {
+    __try {
+        if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) return;
+        const unsigned int leaving =
+            static_cast<unsigned int>(InterlockedCompareExchange(&g_currentTitleId, 0, 0));
+        InterlockedExchange(&g_titleNoticeMs, static_cast<LONG>(AnyLink_NowMs() | 1u));
+        const bool manager = leaving == kManagerTitleId;
+        const bool passive = KeGetCurrentIrql360() == 0u;
+        // Nada de reinicios USB del adaptador Bluetooth mientras un titulo se va y entra otro.
+        if (g_btDriverPtr) g_btDriverPtr->PauseForTitleChange(12000u);
+        // En el disco antes de seguir: si la consola se cae al salir, es lo ultimo que queda.
+        HealthMemory mem;
+        memset(&mem, 0, sizeof(mem));
+        if (passive) Health_ReadMemory(mem);
+        LogInfo("[SALIDA] Se cierra 0x%08X: libreKB titulo=%u sistema=%u, usbEth=%d, usuariosXNet=%u.",
+                leaving, mem.titleFreeKb, mem.systemFreeKb, UsbEnetHooks_IsInterfaceActive() ? 1 : 0,
+                passive ? UsbEnetHooks_UserCount() : 0u);
+        if (passive) LogFlush(100u);
+        if (Config_GetDiagVerbose() || manager) ExitDiag_Leaving(leaving);
+        if (manager) {
+            InterlockedExchange(&g_managerExitMs, static_cast<LONG>(AnyLink_NowMs() | 1u));
+            // Lo mismo que PrepareExit: por la Guia el audio Bluetooth seguia a tope.
+            if (g_btDriverPtr) g_btDriverPtr->PauseAudioForTitleExit(6000u);
+        }
+        if (!g_cloudExit.earlyNotify) return;
+        const bool entryTitle = leaving == 0x05AB81F0u || leaving == 0xFFFF011Du ||
+                                leaving == 0xFFFE4E50u;
+        if (!entryTitle && CloudExitFix_ShouldRun(CloudExitFix_Session(), leaving)) {
+            InterlockedExchange(&g_cloudExitEarlyRan, 1);
+            CloudExitFix_Run("aviso temprano", leaving);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LogError("[CLOUD-BC] excepcion 0x%08X en el aviso temprano.",
+                 static_cast<unsigned>(GetExceptionCode()));
+    }
+}
+
+// La entrada sigue en la lista del kernel, y donde se espera.
+static bool TitleNotice_Linked() {
+    const LIST_ENTRY* next = g_cloudExitReg.ListEntry.Flink;
+    const LIST_ENTRY* prev = g_cloudExitReg.ListEntry.Blink;
+    return IsMemoryAddressValid(next) && IsMemoryAddressValid(prev) &&
+           next->Blink == &g_cloudExitReg.ListEntry && prev->Flink == &g_cloudExitReg.ListEntry;
+}
+
+static void CloudExitFix_Unregister() {
+    if (InterlockedCompareExchange(&g_titleNotice, NOTICE_BUSY, NOTICE_ON) != NOTICE_ON) return;
+    __try {
+        // Sacar de la lista una entrada que el kernel ya solto la estropearia.
+        if (TitleNotice_Linked()) g_pfnRegisterTitleTerminate(&g_cloudExitReg, FALSE);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    InterlockedExchange(&g_titleNotice, NOTICE_OFF);
+}
+
+// Solo en el hilo principal: pone el aviso, y lo repone si el kernel vacio la lista.
+static void TitleNotice_Tick() {
+    if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) return;
+    const LONG state = InterlockedCompareExchange(&g_titleNotice, 0, 0);
+    if (state == NOTICE_ON) {
+        // Dos vueltas seguidas suelta: que no sea el kernel recorriendo la lista.
+        static bool s_missed = false;
+        bool linked = false;
+        __try {
+            linked = TitleNotice_Linked();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        const bool missed = s_missed;
+        s_missed = !linked && !missed;
+        if (linked || !missed) return;
+        if (InterlockedCompareExchange(&g_titleNotice, NOTICE_BUSY, NOTICE_ON) != NOTICE_ON) return;
+        LogInfo("[CLOUD-BC] El kernel solto el aviso de cierre de titulo; se vuelve a poner.");
+    } else if (InterlockedCompareExchange(&g_titleNotice, NOTICE_BUSY, NOTICE_OFF) != NOTICE_OFF) {
+        return;
+    }
+    LONG result = NOTICE_FAILED;
+    __try {
+        g_pfnRegisterTitleTerminate = reinterpret_cast<FnRegisterTitleTerminate>(
+            ResolveModuleExport("xboxkrnl.exe", kTitleTerminateOrdinal));
+        if (g_pfnRegisterTitleTerminate != NULL) {
+            memset(&g_cloudExitReg, 0, sizeof(g_cloudExitReg));
+            g_cloudExitReg.NotificationRoutine = reinterpret_cast<void*>(CloudExitFix_OnTitleTerminate);
+            g_cloudExitReg.Priority = 0x7C800000u;
+            g_pfnRegisterTitleTerminate(&g_cloudExitReg, TRUE);
+            if (TitleNotice_Linked()) result = NOTICE_ON;
+            else g_pfnRegisterTitleTerminate(&g_cloudExitReg, FALSE);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    InterlockedExchange(&g_titleNotice, result);
+    if (result != NOTICE_ON) LogError("[CLOUD-BC] Aviso de cierre de titulo no disponible en este kernel; se omite.");
+}
+
+// Hilo principal, cada segundo: si el Manager no termina de cerrarse, que quede escrito que
+// lo retiene. Con la pantalla en negro es lo unico que se puede leer despues.
+static void ManagerExit_Tick() {
+    const LONG since = InterlockedCompareExchange(&g_managerExitMs, 0, 0);
+    if (since == 0) return;
+    static LONG s_since = 0;
+    static unsigned int s_last = 0u;
+    if (since != s_since) {
+        s_since = since;
+        s_last = 0u;
+    }
+    const unsigned int title = static_cast<unsigned int>(InterlockedCompareExchange(&g_currentTitleId, 0, 0));
+    const unsigned int secs = (AnyLink_NowMs() - static_cast<DWORD>(since) + 1u) / 1000u;
+    if (title != kManagerTitleId || secs > 30u) {
+        InterlockedCompareExchange(&g_managerExitMs, 0, since);
+        return;
+    }
+    for (unsigned int s = s_last + 1u; s <= secs; ++s) {
+        if (!ManagerExit_LogAt(s)) continue;
+        char beats[260];
+        Health_FormatBeats(g_healthBeats, AnyLink_NowMs(), beats, sizeof(beats));
+        LogInfo("[DIAG-EXIT] %u s desde la salida del Manager y el titulo no cambia (normal si ya se ve el dashboard): NicDetach=%u ms, usuariosXNet=%u | ms sin latir: %s",
+                s, UsbEnetHooks_DetachBusyMs(), UsbEnetHooks_UserCount(), beats);
+        LogWake();
+    }
+    s_last = secs;
+}
+
+// Solo en el hilo principal.
+static void CloudExitFix_Apply(const CloudExitFixConfig& cfg) {
+    g_cloudExit = CloudExitFix_Effective(cfg);
+    UsbEnetHooks_SetCloudSession(CloudExitFix_Session());
+    UsbEnetHooks_SetCloudDetach(g_cloudExit.enetSyncDetach, g_cloudExit.safe);
+    TitleNotice_Tick();
+    char active[128];
+    CloudExitFix_FormatActive(active, sizeof(active));
+    LogInfo("[CLOUD-BC] arreglos de salida configurados (modoCloudArranque=%ld, salida segura=%d, ventana %u ms):%s",
+            static_cast<long>(InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0)),
+            g_cloudExit.safe ? 1 : 0, g_cloudExit.holdMs, active);
+}
+
+// El Manager cambia los ajustes desde su hilo; aplicarlos es cosa del principal.
+static void CloudExitFix_Tick() {
+    if (InterlockedExchange(&g_cloudExitDirty, 0) != 0) {
+        EnterCriticalSection(&g_cfgLock);
+        const CloudExitFixConfig cfg = g_cfg.cloudExit;
+        LeaveCriticalSection(&g_cfgLock);
+        CloudExitFix_Apply(cfg);
+    } else {
+        TitleNotice_Tick();
+    }
+}
+
+static void CloudPause_Resume() {
+    InterlockedExchange(&g_cloudPauseState, CLOUD_RUN);
+    GuidePanel_SetEnabled(g_cfg.guideQuickPanel && g_boot.guide);
+    AmpJack_SetCloudCompatibility(false);
+    LogInfo("[CLOUD] Overlay/Guia/voz/MEC reanudados.");
+}
+
+// Ajuste del panel desde el Manager: en la espera de salida lo aplica CloudPause_Resume.
+static void SetGuideFromManager(bool enabled) {
+    if (InterlockedCompareExchange(&g_cloudPauseState, 0, 0) != CLOUD_LEAVING) GuidePanel_SetEnabled(enabled);
+}
+
+// Los ganchos de XInput solo se ponen en el arranque: en uno Cloud, seguro o minimo, guardar
+// un ajuste del Manager o restaurar los de fabrica no los instala.
+static void SetPadsFromManager(bool enabled) {
+    if (g_boot.pads) Xv_SetEnabled(enabled);
+}
+
+// Deshace todas las fases del arranque, en el orden contrario. Cada modulo comprueba si
+// llego a iniciarse, asi que sirve en cualquier punto; es la unica salida del plugin.
+static void StopAll() {
+    // Primero la captura MEC, el panel, los mandos virtuales y USBD, ANTES de que
+    // AmpJack libere g_ports y sus detours XVoiced*.
+    CloudExitFix_Unregister();
+    if (g_audioCapturePtr) g_audioCapturePtr->Shutdown();
+    GuidePanel_Shutdown();
+    Xv_Shutdown();
+    UsbAudio_Shutdown();
+    WifiThread_Shutdown();
+    UsbEnet_Shutdown();
+    NicArbiter_Shutdown();
+    if (g_btDriverPtr) g_btDriverPtr->Shutdown();
+    AmpJack_Shutdown();
+    UsbdCfgLen_RestorePatch();
+    XInputWgcLen_RestorePatch();
+    XInputCaps_RestorePatch();
+    UsbdSec_RestorePatch();
+    g_audioCapturePtr = NULL;
+    g_btDriverPtr = NULL;
+    g_pipelinePtr = NULL;
+}
+
+// Bloques que se piden una vez y duran hasta cerrar (once_buffer.h). Solo en el cierre
+// pedido y despues de StopAll: el driver USBD ya no esta registrado y la captura ha parado.
+// Tras un fallo no se tocan: otro hilo podria seguir vivo.
+static void FreeKeptMemory() {
+    void* kept[2 + 3 + LANG_COUNT];     // audio, informe y textos
+    int n = UsbAudio_TakeMemory(kept);
+    n += DevReport_TakeMemory(kept + n);
+    n += Lang_TakeMemory(kept + n);
+    Sleep(100);     // quien ya tuviera el puntero acaba de usarlo
+    for (int i = 0; i < n; ++i) SysMem_Free(kept[i]);
+}
 
 void SafeShutdown(const char* moduleName, u32 exceptionCode, void* exceptionAddr) {
     g_running = false;
     InterlockedExchange(&g_shuttingDown, 1);
     InterlockedExchange(&g_ipcReady, 0);
-
-    if (g_audioCapturePtr) {
-        g_audioCapturePtr->Shutdown();
-        g_audioCapturePtr = NULL;
-    }
-    GuidePanel_Shutdown();
-    Xv_Shutdown();
-    UsbAudio_Shutdown();
-    UsbEnet_Shutdown();
-    if (g_btDriverPtr) {
-        g_btDriverPtr->Shutdown();
-        g_btDriverPtr = NULL;
-    }
-    AmpJack_Shutdown();
-    XInputCaps_RestorePatch();
-    UsbdSec_RestorePatch();
-    g_pipelinePtr = NULL;
-
-    if (g_appsDir[0] != '\0') {
-        RemoveBootLock(g_appsDir);
-    }
+    SafeBoot_Crashed();
+    StopAll();
 
     LogError("SafeShutdown activado en [%s] | Codigo: 0x%08X | Dir: 0x%08X",
              moduleName ? moduleName : "AnyLink360",
              static_cast<unsigned>(exceptionCode),
              reinterpret_cast<unsigned>(exceptionAddr));
+    // El registro y el latido siguen: la consola continua encendida sin el plugin.
+    for (int t = 0; t < HT_COUNT; ++t) {
+        if (t != HT_LOG) Health_Stop(t);
+    }
+    LogFlush(1000u);
 
     ShowConsoleNotification(LT(LT_ERR_PROTECTED));
 }
@@ -372,6 +684,59 @@ static bool UpsertSavedDeviceLocked(
 }
 
 #ifdef _XBOX
+#pragma optimize("s", on)   // frio: importa el tamano
+static u32 UnixNow() {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    const unsigned __int64 t = (static_cast<unsigned __int64>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    const unsigned __int64 s = t / 10000000ui64;
+    // Con el reloj sin poner (antes de 2011) no hay hora que valga.
+    return s > 12938400000ui64 ? static_cast<u32>(s - 11644473600ui64) : 0u;
+}
+
+// Orden y hora de uso de los emparejados. Solo se escribe al conectar, y si cambia el orden
+// o la hora guardada tiene mas de una hora: el resto viaja con el proximo guardado.
+static void TickRecentDevices(UsbBtDriver& bt) {
+    static u8 s_was[8][6];
+    static u32 s_wasCount = 0u;
+    static DWORD s_nextMs = 0u;
+    const DWORD nowMs = AnyLink_NowMs();
+    if (!g_cfgLockInit || static_cast<LONG>(nowMs - s_nextMs) < 0) return;
+    s_nextMs = nowMs + 1000u;
+    u8 now[8][6];
+    const u32 n = bt.GetConnectedAddrs(now, 8u);
+    const u32 unixNow = UnixNow();
+    bool save = false;
+    for (u32 i = 0u; i < n; ++i) {
+        bool fresh = true;
+        for (u32 k = 0u; k < s_wasCount; ++k) {
+            if (memcmp(s_was[k], now[i], 6) == 0) fresh = false;
+        }
+        char mac[18], bleMac[18], bleName[64];
+        FormatBtMacUpper(now[i], mac);
+        const bool ble = fresh && BleHogp_GetConnectedMac(bleMac) && _stricmp(bleMac, mac) == 0 &&
+                         BleHogp_GetDisplayName(bleName);
+        EnterCriticalSection(&g_cfgLock);
+        int at = -1;
+        for (int k = 0; k < g_cfg.savedDeviceCount; ++k) {
+            if (_stricmp(g_cfg.savedDevices[k].macStr, mac) == 0) at = k;
+        }
+        if (fresh && (at >= 0 || ble)) {
+            // Un mando BLE que se conecto solo tampoco faltara en la lista de recientes.
+            save |= UpsertSavedDeviceLocked(mac, (at < 0) ? bleName : NULL, (at < 0) ? 0x002508u : 0u, NULL);
+            save |= RecentTime_WorthSaving(g_cfg.savedDevices[0].lastUsed, unixNow);
+            at = 0;
+        }
+        if (at >= 0 && unixNow != 0u) g_cfg.savedDevices[at].lastUsed = unixNow;
+        LeaveCriticalSection(&g_cfgLock);
+    }
+    memcpy(s_was, now, sizeof(s_was));
+    s_wasCount = n;
+    if (save) InterlockedExchange(&g_saveConfigRequested, 1);
+}
+
+#pragma optimize("", on)
+
 static bool IsSafeModeButtonComboHeld() {
     XamInputGetState_t pfnInput = reinterpret_cast<XamInputGetState_t>(
         ResolveModuleExport("xam.xex", 401)
@@ -392,6 +757,205 @@ static bool IsSafeModeButtonComboHeld() {
     return false;
 }
 
+static void FillDiagMemory(DiagSnapshot& snap) {
+    HealthMemory mem;
+    Health_ReadMemory(mem);
+    snap.memOk = mem.ok;
+    snap.titleFreeKb = mem.titleFreeKb;
+    snap.systemFreeKb = mem.systemFreeKb;
+    snap.systemPoolKb = mem.systemPoolKb;
+}
+
+static DiagPad* AddDiagPad(DiagSnapshot& snap, const char* transport, int slot) {
+    if (snap.padCount >= kDiagMaxPads) return NULL;
+    DiagPad& p = snap.pads[snap.padCount++];
+    memset(&p, 0, sizeof(p));
+    p.transport = transport;
+    p.family = "?";
+    p.slot = slot;
+    return &p;
+}
+
+// Hilo principal: ruta de audio, mandos, memoria y contadores de reconexion.
+static void FillDiagPads(DiagSnapshot& snap);
+
+static void LogTitleDiagnostics(unsigned int titleId) {
+    static DiagSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.titleId = titleId;
+    UsbBtDriver* drv = g_btDriverPtr;
+    if (drv && drv->GetConnectionState() == BT_CONN_A2DP_STREAMING) snap.audio |= DIAG_AUDIO_BT_A2DP;
+    if (drv && drv->IsHfpActive()) snap.audio |= DIAG_AUDIO_BT_HFP;
+    UsbAudioRuntimeStatus usb;
+    memset(&usb, 0, sizeof(usb));
+    UsbAudio_GetStatus(usb);
+    if (UsbAudio_IsUsbRouteEnabled() && usb.ready) snap.audio |= DIAG_AUDIO_USB;
+    if (AmpJack_NeedsMecAudio()) snap.audio |= DIAG_AUDIO_AMPJACK;
+    snap.kernel = UsbBt_KernelBuild();
+    snap.usbdDpc = UsbdDpc_IsQueued();
+    FillDiagMemory(snap);
+    FillDiagPads(snap);
+    static char line[500];
+    Diag_FormatTitle(snap, line, sizeof(line));
+    LogInfo("%s", line);
+}
+
+static void FillDiagPads(DiagSnapshot& snap) {
+    for (u32 i = 0; i < static_cast<u32>(HID_USB_MAX_SLOTS); ++i) {
+        u32 connects = 0u, dropped = 0u, errors = 0u, fails = 0u;
+        HidUsb_GetDiagCounters(i, connects, dropped, errors, fails);
+        HidUsbStatus st;
+        const bool on = HidUsb_GetSlotStatus(i, st) && st.attached != 0u;
+        if (!on && connects == 0u) continue;
+        DiagPad* p = AddDiagPad(snap, "USB", static_cast<int>(i));
+        if (!p) break;
+        p->connected = on;
+        if (on) p->family = Hid_ModelName(st.model);
+        p->connects = connects;
+        p->dropped = dropped;
+        p->errors = errors;
+        p->snapshotFails = fails;
+        if (on) p->reports = st.reports;
+    }
+    for (u32 i = 0; i < static_cast<u32>(BT_HID_MAX_SLOTS); ++i) {
+        u32 connects = 0u, fails = 0u;
+        BtHid_GetDiagCounters(i, connects, fails);
+        HidUsbStatus st;
+        const bool on = BtHid_GetSlotStatus(i, st) && st.attached != 0u;
+        if (!on && connects == 0u) continue;
+        DiagPad* p = AddDiagPad(snap, "BT", static_cast<int>(i));
+        if (!p) break;
+        p->connected = on;
+        if (on) p->family = Hid_ModelName(st.model);
+        p->connects = connects;
+        p->snapshotFails = fails;
+        if (on) p->reports = st.reports;
+    }
+    if (BleHogp_IsConnected() || BleHogp_IsPadReady()) {
+        DiagPad* p = AddDiagPad(snap, "BLE", 0);
+        if (p) {
+            p->connected = true;
+            p->family = "BLE HOGP";
+        }
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (!AmpJack_IsSlotReady(i)) continue;
+        DiagPad* p = AddDiagPad(snap, "AmpJack", i);
+        if (p) {
+            p->connected = true;
+            p->family = "Xbox GIP";
+        }
+    }
+}
+
+// Region de la consola: XCONFIG_USER_CATEGORY (3), XCONFIG_USER_COUNTRY (14). Un
+// byte con la numeracion XONLINE_COUNTRY_*; 0 si no se puede leer.
+static u32 ReadConsoleCountry() {
+    typedef long (__stdcall *GetXConfigFn)(unsigned short, unsigned short, void*, unsigned short, unsigned short*);
+    GetXConfigFn getSetting = reinterpret_cast<GetXConfigFn>(ResolveModuleExport("xboxkrnl.exe", 16u));
+    if (!getSetting) return 0u;
+    u8 country[4] = { 0u, 0u, 0u, 0u };
+    unsigned short got = 0u;
+    if (getSetting(3u, 14u, country, 1u, &got) < 0 || got != 1u) return 0u;
+    return country[0];
+}
+
+// Con wifi=1: calcula el pais y lo escribe en el log al arrancar y si cambia el
+// ajuste, y se lo pasa a los drivers.
+static char g_wifiRegion[3] = { '0', '0', 0 };
+
+static void TickWifiRegion(bool enabled, const char* configured) {
+    static char last[3] = { '?', '?', 0 };
+    if (!enabled || (last[0] == configured[0] && last[1] == configured[1])) return;
+    last[0] = configured[0];
+    last[1] = configured[1];
+    const u32 console = ReadConsoleCountry();
+    WifiRegDomain reg;
+    WifiReg_Resolve(&reg, configured, console);
+    memcpy(g_wifiRegion, reg.cc, 2u);
+    WifiChanDef channels[WIFI_MAX_CHANNELS];
+    const int count = WifiReg_ScanList(&reg, WIFI_CAP_2G | WIFI_CAP_5G, channels, WIFI_MAX_CHANNELS);
+    int passive = 0;
+    for (int i = 0; i < count; ++i) passive += channels[i].passive;
+    LogInfo("[WIFI] Pais %s (%s; region de la consola %u): %d canales, %d solo de escucha.", reg.cc,
+            reg.source == WIFI_COUNTRY_CONFIG ? "wifi_country" :
+            reg.source == WIFI_COUNTRY_CONSOLE ? "consola" : "dominio mundial",
+            static_cast<unsigned>(console), count, passive);
+#if ANYLINK_WIFI_AIC
+    AicWifiUsb_SetCountry(configured, console);
+#endif
+    WifiPort_SetCountry(configured, console);
+}
+
+// Con wifi=1, cuenta al arbitro de red si USB Ethernet puede dar servicio.
+static void TickNetArbiter() {
+    if (!NicArbiter_IsShared()) return;
+    UsbEnetRuntimeStatus st;
+    const bool up = UsbEnet_IsReadyForUsb() && UsbEnet_GetRuntimeStatus(st) &&
+                    st.state == ANYLINK_ENET_CONNECTED;
+    NicArbiter_ReportUsbCable(up);
+}
+
+// Con diag_verbose=1, cada 60 s: memoria, hilos y ritmo de los mandos (#68).
+static void TickMemoryDiagnostics() {
+    static DiagMemGate gate = { false, 0u };
+    if (!Diag_MemDue(gate, Config_GetDiagVerbose(), AnyLink_NowMs())) return;
+    static DiagSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    FillDiagMemory(snap);
+    static char line[460];
+    Diag_FormatMem(snap, line, sizeof(line));
+    LogInfo("%s", line);
+    Health_StackReport(line, sizeof(line));     // cada hilo midio lo suyo desde la linea anterior
+    if (line[0]) LogInfo("[DIAG-MEM] pilas maximo/total en bytes: %s", line);
+    Health_BeatReport(line, sizeof(line));
+    if (line[0]) LogInfo("[DIAG-MEM] hilos y ms desde su ultima vuelta: %s", line);
+    static DiagRates rates;
+    snap.usbdDpc = UsbdDpc_IsQueued();
+    FillDiagPads(snap);
+    Diag_FormatUsb(snap, rates, AnyLink_NowMs(), line, sizeof(line));
+    LogInfo("%s", line);
+}
+
+// Perfil del juego: se lee aqui, en el hilo principal, y se publica entero.
+static void TickTitleProfile() {
+    const bool on = g_cfg.profiles && InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) == 0;
+    if (!TitleProfile_Tick(PadModes_GetTitle(), on)) return;
+    const TitleProfile* const p = TitleProfile_Current();
+    Kbm_SetTitleOverlay(p);
+    if (!p || !g_cfg.profileNotice) return;
+    wchar_t name[48], msg[128];
+    Utf8ToWideSafe(name, 48u, p->name);
+    _snwprintf(msg, 127, LT(LT_PROFILE_ON), name);
+    msg[127] = L'\0';
+    ShowConsoleNotification(msg);
+}
+
+// [NUBE]: inicio, cambios y fin de una sesion de nube, con lo que AnyLink solto y por que.
+static void LogCloudSession(bool before, bool now, unsigned int prevTitleId, unsigned int titleId, bool asked,
+                            unsigned int modules, DWORD nowMs) {
+    static DWORD s_startMs = 0u;
+    if (!before && !now) return;
+    if (before && !now) {
+        LogInfo("[NUBE] fin: 0x%08X, %s; duro %lu s.", titleId, CloudWhy_Text(g_cloudSession.why),
+                static_cast<unsigned long>((nowMs - s_startMs) / 1000u));
+        return;
+    }
+    const bool cloudBoot = InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0;
+    char loaded[64];
+    if (asked) CloudModules_Text(modules, loaded, sizeof(loaded));
+    else strcpy(loaded, "sin mirar");
+    if (before) {
+        LogInfo("[NUBE] sigue: 0x%08X -> 0x%08X, modulos=%s.", prevTitleId, titleId, loaded);
+        return;
+    }
+    s_startMs = nowMs;
+    LogInfo("[NUBE] inicio: 0x%08X desde 0x%08X, %s, modulos=%s, prueba=%s; %s.", titleId, prevTitleId,
+            CloudWhy_Text(g_cloudSession.why), loaded, CloudTest_Text(g_bootCloudTest),
+            cloudBoot ? "arranque en modo Cloud, lo cedido no se inicio"
+                      : "arranque normal, en pausa Guia, HUD, voz y MEC; para jugar en la nube usa el modo Cloud");
+}
+
 // Consulta el Title ID actual (cada ~1 s) y aplica la lista de excepciones.
 // El plugin se carga en cada titulo, pero algunos titulos cambian de ID en
 // caliente (content packages); por eso se sondea en vez de asumir solo el
@@ -399,9 +963,23 @@ static bool IsSafeModeButtonComboHeld() {
 static void UpdateTitleGate() {
     static DWORD s_nextMs = 0;
     static unsigned int s_lastId = 0;
+    static DWORD s_cloudExitAtMs = 0;
+    static unsigned int s_cloudExitBeats = 0;
     const DWORD now = AnyLink_NowMs();
     if (s_nextMs != 0 && (now - s_nextMs) < 1000u) return;
     s_nextMs = now;
+
+    static CloudPause s_pause = { CLOUD_RUN, 0u };
+    CloudExitFix_Tick();
+    ManagerExit_Tick();
+    if (CloudPause_Tick(s_pause, now) == CLOUD_ACT_RESUME) CloudPause_Resume();
+
+    // Latidos tras salir de Cloud: el último que aparezca acota cuándo se cortó.
+    if (s_cloudExitBeats != 0u) {
+        --s_cloudExitBeats;
+        LogInfo("[CLOUD-BC] vivo %lu ms despues de salir de Cloud.",
+                static_cast<unsigned long>(now - s_cloudExitAtMs));
+    }
 
     unsigned int titleId = 0;
     if (g_pfnGetTitleId) {
@@ -437,27 +1015,114 @@ static void UpdateTitleGate() {
     Xv_SetTitleEmulationAllowed(!excluded);
     Xv_SetXbox1ModeEnabled(titleId == 0xFFFE07D2u);
     Kbm_OnTitleChanged(titleId);
+    Periph_SetTitle(titleId);
+    PadModes_SetTitle(titleId);
+    AmpJack_SetTitle(titleId);
+    Mousehook_OnTitleChanged(titleId);
     Xv_OnTitleChanged();
     {
         static bool s_cloudCompat = false;
-        static bool s_guideBeforeCloud = false;
-        const bool cloud = CloudCompat_NextActive(s_cloudCompat, titleId);
+        // Arrancado en modo Cloud, la sesion se decide igual que siempre.
+        const bool cloudBoot = InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0;
+        const bool askModules = (!cloudBoot || g_bootCloudTest != 0u) &&
+                                (s_cloudCompat || CloudCompat_IsGodStixEntry(titleId));
+        const unsigned int modules = askModules ? Compat_CloudModules() : 0u;
+        const bool cloud = CloudSession_OnTitle(g_cloudSession, cloudBoot, modules != 0u, prevTitleId, titleId);
+        LogCloudSession(s_cloudCompat, cloud, prevTitleId, titleId, askModules, modules, now);
+        const bool cloudSessionBefore = CloudExitFix_Session();
+        const bool cloudBreadcrumbs = cloud || s_cloudCompat;
+        if (cloudBreadcrumbs) {
+            LogInfo("[CLOUD-BC] 0x%08X -> 0x%08X latch=%d->%d guia=%d xv=%d modoCloudArranque=%ld seguro=%ld",
+                    prevTitleId, titleId, s_cloudCompat ? 1 : 0, cloud ? 1 : 0,
+                    GuidePanel_IsEnabled() ? 1 : 0, Xv_IsEnabled() ? 1 : 0,
+                    static_cast<long>(InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0)),
+                    static_cast<long>(InterlockedCompareExchange(&g_safeModeActive, 0, 0)));
+            LogFlush(100u);     // que quede en el disco antes de tocar nada
+        }
+        Kbm_SetCloudSession(cloud);
+        const CloudPauseAction act = CloudPause_OnTitle(s_pause, cloud, g_cloudExit.safe || g_cloudExit.delayResume,
+                                                        g_cloudExit.holdMs, now);
+        InterlockedExchange(&g_cloudPauseState, s_pause.state);
         if (cloud != s_cloudCompat) {
             if (cloud) {
-                s_guideBeforeCloud = GuidePanel_IsEnabled();
-                GuidePanel_SetEnabled(false);
-                AmpJack_SetCloudCompatibility(true);
+                if (act == CLOUD_ACT_PAUSE) {
+                    GuidePanel_SetEnabled(false);
+                    AmpJack_SetCloudCompatibility(true);
+                }
                 LogInfo("[CLOUD] Sesion GodStix/NexusPlay detectada: overlay/Guia/voz/MEC pausados; Ethernet/BT/HID/mandos activos.");
             } else {
-                GuidePanel_SetEnabled(s_guideBeforeCloud);
-                AmpJack_SetCloudCompatibility(false);
-                LogInfo("[CLOUD] Saliendo de sesion GodStix/NexusPlay: overlay/Guia/voz/MEC reanudados.");
+                if (InterlockedCompareExchange(&g_cloudExitEarlyRan, 0, 0) == 0 &&
+                    CloudExitFix_ShouldRun(cloudSessionBefore, prevTitleId)) {
+                    CloudExitFix_Run("transicion", prevTitleId);
+                }
+                InterlockedExchange(&g_cloudExitEarlyRan, 0);
+                if (act == CLOUD_ACT_RESUME) {
+                    CloudPause_Resume();
+                } else {
+                    LogInfo("[CLOUD] Fin de la sesion GodStix/NexusPlay: overlay/Guia/voz/MEC siguen en pausa %u ms.",
+                            g_cloudExit.holdMs);
+                }
+                s_cloudExitAtMs = now;
+                s_cloudExitBeats = 15u;
             }
             s_cloudCompat = cloud;
+        }
+        InterlockedExchange(&g_cloudLatchActive, cloud ? 1 : 0);
+        UsbEnetHooks_SetCloudSession(CloudExitFix_Session());
+        if (cloudBreadcrumbs) {
+            LogInfo("[CLOUD-BC] transicion completada para 0x%08X.", titleId);
+        }
+        // El titulo que entra no se conoce hasta ahora: el kernel solo avisa del que sale.
+        const LONG noticeMs = InterlockedExchange(&g_titleNoticeMs, 0);
+        if (Config_GetDiagVerbose()) {
+            LogInfo("[DIAG-EXIT] entra 0x%08X, sale 0x%08X, cloud=%d->%d, aviso del kernel=%s (%lu ms antes), "
+                    "usuariosXNet=%u, pausa=%d",
+                    titleId, prevTitleId, cloudSessionBefore ? 1 : 0, CloudExitFix_Session() ? 1 : 0,
+                    noticeMs != 0 ? "si" : "no",
+                    noticeMs != 0 ? static_cast<unsigned long>(AnyLink_NowMs() - static_cast<DWORD>(noticeMs)) : 0ul,
+                    UsbEnetHooks_UserCount(), s_pause.state);
+            if (cloudSessionBefore) LogFlush(100u);
         }
     }
     LogInfo("[TITLE] 0x%08X (nuevo=%d). Emulacion de mando: %s.",
             titleId, isNew ? 1 : 0, excluded ? "OFF (excepcion)" : "ON");
+    LogTitleDiagnostics(titleId);
+}
+
+// cloud_gaming_mode=2: este arranque de nube ya va bien, asi que el siguiente es normal. Si
+// se corto antes, el ajuste sigue y se vuelve a intentar.
+static void TickCloudOnce() {
+    if (InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) == 0) return;
+    EnterCriticalSection(&g_cfgLock);
+    const bool once = g_cfg.cloudGamingMode && g_cfg.cloudOnce;
+    if (once) {
+        g_cfg.cloudGamingMode = false;
+        g_cfg.cloudOnce = false;
+        g_cfg.cloudTest = 0;
+    }
+    LeaveCriticalSection(&g_cfgLock);
+    if (!once) return;
+    InterlockedExchange(&g_saveConfigRequested, 1);
+    LogInfo("[NUBE] modo Cloud de una vez: el proximo arranque sera normal.");
+}
+
+// El Manager pide "volver al modo normal" desde su hilo; el archivo lo toca solo este.
+static void TickSafeBoot() {
+    if (InterlockedExchange(&g_safeBootClear, 0) == 0) return;
+    SafeBoot_Clear();
+    LogInfo("[ARRANQUE] Contador a cero desde el Manager: el proximo arranque es normal.");
+}
+
+// Una actualizacion cortada, o que nunca llego a arrancar, se deshace aqui: al arrancar o, si la
+// unidad tardo en aparecer, en cuanto se sabe cual es.
+static void TickUpdateGuard(bool failedBoots, bool stable) {
+    static bool s_done = false;
+    if (s_done || g_appsDir[0] == '\0') return;
+    s_done = true;
+    if (UpdateGuard_Boot(g_appsDir, ANYLINK_BUILD_ID, failedBoots) == UG_RESTORED) {
+        ShowConsoleNotification(LT(LT_UPDATE_UNDONE));
+    }
+    if (stable) UpdateGuard_Stable(g_appsDir, ANYLINK_BUILD_ID);
 }
 
 static void RunAnyLinkMain(void* pluginModuleHandle) {
@@ -492,6 +1157,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                 kReleaseMarker,
                 kBuildIdMarker,
                 g_appsDir);
+        UpdateGuard_Settings(g_appsDir);
     } else {
         g_appsDir[0] = '\0';
         LogError("[STORAGE] Unidad aun no montada tras 10 s; iniciando con valores por defecto y reintentando.");
@@ -509,10 +1175,25 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     Config_SetImpulseTriggers(initCfg.impulseTriggers);
     Config_SetMicControl(initCfg.micVolume, initCfg.micEnabled, initCfg.micMuted);
     Config_SetDiagVerbose(initCfg.diagVerbose);
+    Health_SetMemGuard(initCfg.memGuardKb);
     Config_SetCloudGamingMode(initCfg.cloudGamingMode);
-    Lang_Set(initCfg.language);
+    if (!Lang_Set(initCfg.language)) LogError("Sin memoria para los textos; los avisos salen solo con el nombre.");
     g_uiTheme = initCfg.uiTheme;
-    Kbm_Init(g_appsDir);
+
+    // Arranque seguro: antes de tocar nada mas se decide y se cuenta este arranque.
+    SafeBoot_Open(g_appsDir, ANYLINK_BUILD_ID, initCfg.safeBoot);
+    TickUpdateGuard(SafeBoot_Why() == SBW_FAILED_BOOTS, false);
+    SafeBoot_Begin();
+    SafeBoot_Enter(SBP_SETTINGS);
+    // Si lo que fallo fue leer estos archivos, el arranque minimo no los lee.
+    const bool skipFiles = SafeBoot_Why() == SBW_FAILED_BOOTS && SafeBoot_LastFailed() == SBP_SETTINGS;
+    const char* const settingsDir = skipFiles ? "" : g_appsDir;
+    Kbm_Init(settingsDir);
+    Periph_Init(settingsDir);
+    PadModes_Init(settingsDir);
+    PadMap_Init(settingsDir);
+    TitleProfile_Init(settingsDir);
+    Mousehook_Init(settingsDir, pluginModuleHandle);
 
     // Emulacion por titulo: cargar excepciones y titulos vistos. El gate se
     // consulta periodicamente en el bucle; por defecto la emulacion esta ON.
@@ -520,7 +1201,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     g_titleLockInit = true;
     EnterCriticalSection(&g_titleLock);
     TitleGate_SetAppsDir(g_appsDir);
-    if (hasStorage) {
+    if (hasStorage && !skipFiles) {
         TitleGate_Load();
         TitleGate_LoadSeen();
     }
@@ -530,20 +1211,37 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
 
     // Deteccion de conflictos (UsbdSecPatch / BT360 / drivers HID ajenos).
     Compat_SetActiveDir(g_appsDir);
-    Compat_Scan();
-    Compat_NotifyOnce();
+    if (!skipFiles) {
+        Compat_Scan(pluginModuleHandle);
+        Compat_NotifyOnce();
+    }
     if (Compat_IsModuleLoaded("hidmouse.xex")) {
         HidUsb_SetPreserveNativeMouse(true);
         LogInfo("[COMPAT] hidmouse.xex cargado: raton/teclado HID nativos preservados para 240p Dream.");
     }
 
-    // 2. ProtecciÃ³n anti-bootloop (boot.lock o combo LB + RB)
+    // 2. Arranque minimo: varios arranques sin terminar, safe_boot=2, LB + RB, o un
+    // boot.lock puesto a mano o por una version anterior.
     const bool bootLockPresent = hasStorage && BootLockExists(g_appsDir);
     const bool safeComboHeld = IsSafeModeButtonComboHeld();
-    if (bootLockPresent || safeComboHeld) {
+    const SafeBootWhy bootWhy = SafeBoot_Why();
+    if (bootLockPresent || safeComboHeld || bootWhy != SBW_NORMAL) {
         if (bootLockPresent) RemoveBootLock(g_appsDir);
+        SafeBoot_Undo();    // elegido a mano: no es un arranque fallido
+        g_boot = BootProfile_Make(true, false, 0u);
         const bool lockOnly = bootLockPresent && !safeComboHeld;
-        if (lockOnly) {
+        if (bootWhy == SBW_FAILED_BOOTS) {
+            const int phase = static_cast<int>(SafeBoot_LastFailed());
+            LogError("[ARRANQUE] %u arranques seguidos sin terminar; el ultimo se quedo en la fase %d (%s). "
+                     "Este es minimo: sin ganchos ni drivers.", kSafeBootLimit, phase, SafeBoot_PhaseName(phase));
+            wchar_t msg[160];
+            _snwprintf(msg, 159, LT(LT_SAFE_BOOT), phase);
+            msg[159] = L'\0';
+            ShowConsoleNotification(msg);
+        } else if (bootWhy == SBW_FORCED) {
+            LogInfo("[ARRANQUE] safe_boot=2: arranque minimo, sin ganchos ni drivers.");
+            ShowConsoleNotification(LT(LT_SAFE_MODE));
+        } else if (lockOnly) {
             LogError("Modo seguro activado solo por boot.lock residual; boot.lock eliminado al instante. "
                      "Reinicia para volver a la normalidad (driver USB/FTP omitidos en este arranque).");
             ShowConsoleNotification(LT(LT_SAFE_MODE_AUTO));
@@ -552,13 +1250,28 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
             ShowConsoleNotification(LT(LT_SAFE_MODE));
         }
         InterlockedExchange(&g_ipcReady, 1);
+        const DWORD safeStart = AnyLink_NowMs();
+        bool safeStable = false;
         while (g_running && InterlockedCompareExchange(&g_shuttingDown, 0, 0) == 0) {
+            TickSafeBoot();
+            if (!safeStable && AnyLink_NowMs() - safeStart >= 15000u) {
+                safeStable = true;
+                SafeBoot_Stable();
+            }
             if (g_appsDir[0] == '\0' &&
                 ResolveAppsConfigDir(pluginModuleHandle, g_appsDir, sizeof(g_appsDir))) {
                 char lp[260];
                 _snprintf(lp, sizeof(lp), "%s\\AnyLink360.log", g_appsDir);
                 LogInit(lp);
+                // Sin leerlos ahora, el siguiente guardado escribiria los de fabrica encima.
+                UpdateGuard_Settings(g_appsDir);
+                if (g_cfgLockInit) {
+                    EnterCriticalSection(&g_cfgLock);
+                    LoadAnyLinkConfig(g_appsDir, g_cfg);
+                    LeaveCriticalSection(&g_cfgLock);
+                }
             }
+            TickUpdateGuard(false, false);
             const DWORD safeNow = AnyLink_NowMs();
             const bool newSaveRequest = InterlockedExchange(&g_saveConfigRequested, 0) != 0;
             uint32_t lastChange = static_cast<uint32_t>(
@@ -580,15 +1293,20 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         return;
     }
 
-    bool bootLockActive = false;
-    if (hasStorage) {
-        bootLockActive = CreateBootLock(g_appsDir);
+    g_bootCloudTest = initCfg.cloudGamingMode && !initCfg.safeMode ? initCfg.cloudTest : static_cast<u8>(0);
+    g_boot = BootProfile_Make(initCfg.safeMode, initCfg.cloudGamingMode, g_bootCloudTest);
+    if (initCfg.cloudGamingMode) {
+        char missing[128];
+        BootProfile_Missing(g_boot, missing, sizeof(missing));
+        LogInfo("[NUBE] arranque en modo Cloud (%s), prueba=%s; sin iniciar: %s.",
+                initCfg.cloudOnce ? "una vez" : "siempre", CloudTest_Text(g_bootCloudTest), missing);
     }
-
+    if (!g_boot.net) UsbBt_SkipColdPorts();
+    SafeBoot_Enter(SBP_KERNEL);
     // UsbdSecPatch condicional: en XeUnshackle ya esta y no se toca; en
     // RGH/JTAG sin parche se aplica aqui. NUNCA en modo seguro (safe_mode=1),
     // que es el escape hatch para consolas con cuelgues de kernel/E71.
-    if (!initCfg.safeMode && !initCfg.cloudGamingMode) {
+    if (g_boot.kernel) {
         if (UsbdSec_EnsurePatch()) {
             Compat_SetUsbdSecPatchActive(true);
         }
@@ -596,6 +1314,8 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         // en vez de Unknown (arregla sticks/triggers en Aurora y rechazos de
         // apps). Solo build 17559 y con verificacion de opcode (fail-closed).
         XInputCaps_EnsurePatch();
+        XInputWgcLen_EnsurePatch();
+        if (initCfg.usbdCfgLenPatch) UsbdCfgLen_EnsurePatch();
     } else {
         LogInfo("[USBD] safe_mode activo: parches de kernel omitidos (UsbdSecPatch/XInputCaps).");
     }
@@ -611,6 +1331,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
             startTitleId = 0u;
         }
     }
+    CloudSession_Learn(g_cloudSession, 0, startTitleId);
     const bool startInAurora = (startTitleId == 0xF5D10000u);
     if (startInAurora) {
         LogInfo("[TITLE] Aurora detectado al arrancar (0x%08X); init USB/BT retrasado 15 s (splash).",
@@ -625,6 +1346,8 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
 
     InterlockedExchange(&g_safeModeActive, initCfg.safeMode ? 1 : 0);
     InterlockedExchange(&g_cloudGamingModeActive, initCfg.cloudGamingMode ? 1 : 0);
+    Kbm_SetCloudMode(initCfg.cloudGamingMode);
+    CloudExitFix_Apply(initCfg.cloudExit);
     g_pipelinePtr = NULL;
 
     AudioCapture& audioCapture = s_audioCapture;
@@ -639,6 +1362,15 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     }
     btDriver.BindAudioCapture(&audioCapture);
     btDriver.SetAppsDir(g_appsDir);
+    BleHogp_SetBondDir(g_appsDir);
+    BtHid_SetCalibDir(g_appsDir);
+    DevReport_SetDir(g_appsDir);
+    WifiStore_Init();
+    WifiStore_SetAppsDir(g_appsDir);
+#if ANYLINK_WIFI_AIC
+    AicWifiUsb_SetAppsDir(g_appsDir);
+#endif
+    WifiPort_SetAppsDir(g_appsDir);
     HidUsb_BindAudioCapture(&audioCapture);
     BtHid_SetAudioCapture(&audioCapture);
     // Por defecto desactivado: no se resetean puertos OHCI ajenos.
@@ -664,19 +1396,40 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     BtHid_SetDs4AudioEnabled(initCfg.ds4AudioEnabled);
     UsbAudio_SetDualSenseAudioEnabled(initCfg.ds4AudioEnabled);
 
+    SafeBoot_Enter(SBP_NETWORK);
+    // Decide antes que USB Ethernet si los puntos de red se comparten. Con
+    // wifi=0, modo seguro o modo cloud no cambia nada.
+    {
+        WifiThreadConfig net;
+        net.wifi = initCfg.wifiEnabled && g_boot.net;
+        net.tether = initCfg.usbTether && g_boot.net;
+        net.enabled = net.wifi || net.tether;
+        net.loopback = initCfg.netLoopback;
+        net.prefer = initCfg.netPrefer == 1u ? NET_PREFER_WIFI : NET_PREFER_ENET;
+        WifiThread_Configure(&net);
+    }
+
     // Armar el Match Ethernet antes de registrar USBD. El worker instala
     // los hooks NIC y arranca el motor despues de la ventana de arranque.
     UsbEnet_Initialize(initCfg.usbEthEnabled);
 
+    // Cambio de modo de adaptadores Wi-Fi (no depende de wifi=). Sin config.ini
+    // a la vista todavia, esperar: el usuario puede tenerlo apagado.
+    UsbModeSwitch_SetMode(initCfg.safeMode ? USB_MSW_OFF
+                          : (g_appsDir[0] != '\0' ? static_cast<int>(initCfg.usbModeSwitch) : USB_MSW_UNSET));
+
+    SafeBoot_Enter(SBP_AMPJACK);
     // 2b. Inicializar modulo AmpJack solo fuera de Modo Seguro (en Modo Seguro no
     // arrancan los hilos AmpJack y no debe reclamar dispositivos USB GIP/MT76).
-    if (!initCfg.safeMode && !initCfg.cloudGamingMode) {
+    if (g_boot.ampjack) {
         AmpJack_Initialize(false);
     } else if (initCfg.cloudGamingMode) {
         LogInfo("[CLOUD-MODE] Modo cloud gaming activo: AmpJack y captura MEC omitidos en este arranque.");
     }
 
     // 3. Registrar driver USBD Bluetooth en kernel
+    SafeBoot_Enter(SBP_USB);
+    if (!DevReport_Prepare()) LogError("[DIAG-REPORT] Sin memoria para apuntar los dispositivos vistos.");
     if (!btDriver.Initialize()) {
         LogError("No se pudo iniciar el driver USB Bluetooth en kernel (continuando sin bloqueo).");
     } else {
@@ -717,11 +1470,12 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     // La captura HID se activa AQUI (despues del sondeo BT en frio), nunca
     // durante la enumeracion inicial del bus.
     HidUsb_SetEnabled(initCfg.hidEnabled);
-    if (initCfg.safeMode || initCfg.cloudGamingMode) {
+    if (!g_boot.pads && !g_boot.guide) {
         LogInfo("[SAFE] Modo seguro activo: sin trampolines XInput/Guide/Overlay "
                 "ni captura MEC. USB/BT/HID y microfono siguen activos.");
+    }
+    if (!g_boot.pads) {
         Xv_SetEnabled(false);
-        GuidePanel_SetEnabled(false);
     } else {
         Xv_SetSafeHooks(initCfg.xinputSafeHooks);
         // Ruta kernel + XamUserBindDeviceCallback SIEMPRE activa (como BT360):
@@ -729,27 +1483,27 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         // los juegos lo vean. El modo seguro la omite (Xv_SetEnabled(false)).
         Xv_SetKernelHooks(initCfg.xinputKernelHooks);
         Xv_SetEnabled(initCfg.hidInject);
+        SafeBoot_Enter(SBP_PADS);
         Xv_Initialize();
+    }
+    if (!g_boot.guide) {
+        GuidePanel_SetEnabled(false);
+    } else {
+        SafeBoot_Enter(SBP_GUIDE);
         GuidePanel_Initialize();
         GuidePanel_SetEnabled(initCfg.guideQuickPanel);
     }
 
     if (!g_running) {
-        GuidePanel_Shutdown();
-        Xv_Shutdown();
-        UsbAudio_Shutdown();
-        UsbEnet_Shutdown();
-        btDriver.Shutdown();
-        AmpJack_Shutdown();
-        XInputCaps_RestorePatch();
-        UsbdSec_RestorePatch();
-        if (g_appsDir[0] != '\0') RemoveBootLock(g_appsDir);
-        g_btDriverPtr = NULL;
-        g_audioCapturePtr = NULL;
-        g_pipelinePtr = NULL;
+        SafeBoot_Undo();
+        Mousehook_Shutdown();
+        StopAll();
+        TitleProfile_Shutdown();
+        FreeKeptMemory();
         return;
     }
 
+    SafeBoot_Enter(SBP_AUDIO);
     // 4. Instalar captura PCM del sistema en kernel (sin tocar hud.xex ni XAM)
     if (initCfg.safeMode) {
         LogInfo("[SAFE] Captura MEC omitida (audio del juego por HDMI/AV intacto).");
@@ -758,7 +1512,8 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     } else if (!audioCapture.Initialize()) {
         LogInfo("Captura de audio del sistema no instalada (audio HDMI/AV intacto).");
     }
-    if (!initCfg.safeMode && !initCfg.cloudGamingMode) {
+    SafeBoot_Enter(SBP_VOICE);
+    if (g_boot.voice) {
         AmpJack_StartHooksAndThreads();
     } else {
         // Modo seguro omite hooks de voz: cerrar la ventana de voz para que
@@ -768,22 +1523,40 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
 
     InterlockedExchange(&g_ipcReady, 1);
 
-    // Mantener boot.lock activo durante 15 s tras el arranque para que si un
-    // hook o el bootanim se congela en el logo de Xbox, el proximo reinicio
-    // entre automaticamente en Modo Seguro.
+    // El arranque cuenta como incompleto hasta 15 s despues: un gancho o la animacion
+    // pueden congelarse con todo ya iniciado. Si el Bluetooth espera antes de tocar el
+    // adaptador, tambien se espera a eso.
+    const DWORD stableMs = 15000u +
+        (initCfg.btBootGuard ? static_cast<DWORD>(initCfg.btBootGuardSec) * 1000u : 0u);
+    SafeBoot_Enter(SBP_FIRST_SECONDS);
+    bool bootStable = false;
     const DWORD bootDoneTick = AnyLink_NowMs();
     DWORD nextStorageRetryTick = bootDoneTick + 2000u;
-    LogInfo("Inicializacion headless completada sin errores. IPC v5.0 lista (AnyLink 360 v5.1).");
+    LogInfo("Inicializacion headless completada sin errores. IPC v5.0 lista (AnyLink 360 v" ANYLINK_RELEASE_VERSION_TEXT ").");
     ShowConsoleNotification(LT(initCfg.cloudGamingMode ? LT_CLOUD_MODE : LT_LOADED));
+
+    // El arranque se ha escrito linea a linea; desde aqui el disco es cosa de un hilo.
+    LogStartWriter();
+    Health_Start();
+    Health_SetDir(g_appsDir);
 
     // 5. Bucle ligero en segundo plano (100 ms): link keys, persistencia diferida y telemetrÃ­a
     while (g_running && InterlockedCompareExchange(&g_shuttingDown, 0, 0) == 0) {
         const DWORD loopNowTick = AnyLink_NowMs();
-        if (bootLockActive && (loopNowTick - bootDoneTick) >= 15000u) {
-            RemoveBootLock(g_appsDir);
-            bootLockActive = false;
-            LogInfo("[BOOT] Arranque estable verificado (15 s); boot.lock eliminado.");
+        Health_Beat(HT_MAIN, "bucle");
+        TickSafeBoot();
+        if (!bootStable && (loopNowTick - bootDoneTick) >= stableMs) {
+            bootStable = true;
+            SafeBoot_Stable();
+            UpdateGuard_Stable(g_appsDir, ANYLINK_BUILD_ID);
+            LogInfo("[ARRANQUE] Estable a los %u s.", static_cast<unsigned>(stableMs / 1000u));
+            Compat_ScanModules(pluginModuleHandle);
+            const unsigned int stableTitleId = static_cast<unsigned int>(InterlockedCompareExchange(&g_currentTitleId, 0, 0));
+            CloudSession_Learn(g_cloudSession, 1, stableTitleId);
+            Compat_LogSharing(pluginModuleHandle, g_cloudSession.boot[0] ? g_cloudSession.boot[0] : stableTitleId);
+            TickCloudOnce();
         }
+        TickUpdateGuard(false, bootStable);
         if (g_appsDir[0] == '\0' && static_cast<LONG>(loopNowTick - nextStorageRetryTick) >= 0) {
             nextStorageRetryTick = loopNowTick + 2000u;
             if (ResolveAppsConfigDir(pluginModuleHandle, g_appsDir, sizeof(g_appsDir))) {
@@ -791,8 +1564,22 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                 _snprintf(lateLogPath, sizeof(lateLogPath), "%s\\AnyLink360.log", g_appsDir);
                 LogInit(lateLogPath);
                 LogInfo("[STORAGE] Unidad detectada tardiamente: %s", g_appsDir);
+                UpdateGuard_Settings(g_appsDir);
+                Health_SetDir(g_appsDir);
                 btDriver.SetAppsDir(g_appsDir);
+                BleHogp_SetBondDir(g_appsDir);
+                BtHid_SetCalibDir(g_appsDir);
+                DevReport_SetDir(g_appsDir);
+                WifiStore_SetAppsDir(g_appsDir);
+#if ANYLINK_WIFI_AIC
+                AicWifiUsb_SetAppsDir(g_appsDir);
+#endif
+                WifiPort_SetAppsDir(g_appsDir);
                 Kbm_Init(g_appsDir);
+                Periph_Init(g_appsDir);
+                PadModes_Init(g_appsDir);
+                PadMap_Init(g_appsDir);
+                TitleProfile_Init(g_appsDir);
                 if (g_titleLockInit) {
                     EnterCriticalSection(&g_titleLock);
                     TitleGate_SetAppsDir(g_appsDir);
@@ -810,6 +1597,11 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     Config_SetImpulseTriggers(lateSnap.impulseTriggers);
     Config_SetMicControl(lateSnap.micVolume, lateSnap.micEnabled, lateSnap.micMuted);
     Config_SetCloudGamingMode(lateSnap.cloudGamingMode);
+                    Config_SetDiagVerbose(lateSnap.diagVerbose);
+                    g_uiTheme = lateSnap.uiTheme;
+                    Health_SetMemGuard(lateSnap.memGuardKb);
+                    CloudExitFix_Apply(lateSnap.cloudExit);
+                    UsbModeSwitch_SetMode(lateSnap.safeMode ? USB_MSW_OFF : static_cast<int>(lateSnap.usbModeSwitch));
                     GuidePanel_SetEnabled(lateSnap.guideQuickPanel && !lateSnap.safeMode && !lateSnap.cloudGamingMode);
                     Lang_Set(lateSnap.language);
                     HidUsb_SetDs4AudioEnabled(lateSnap.ds4AudioEnabled);
@@ -876,6 +1668,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
             }
         }
 
+        TickRecentDevices(btDriver);
         const bool newSaveRequest = InterlockedExchange(&g_saveConfigRequested, 0) != 0;
         uint32_t lastSaveChange = static_cast<uint32_t>(
             InterlockedCompareExchange(&g_cfgSaveLastChangeMs, 0, 0));
@@ -898,6 +1691,21 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         if (InterlockedExchange(&g_saveRemapRequested, 0) != 0) {
             Remap_Save(g_appsDir);
         }
+        if (Periph_ConsumeDirty()) {
+            Periph_Save();
+        }
+        if (PadModes_ConsumeDirty()) {
+            PadModes_Save();
+        }
+        char newPad[24];
+        if (PadMap_Tick(newPad)) {
+            wchar_t name[24], msg[160];
+            Utf8ToWideSafe(name, 24u, newPad);
+            _snwprintf(msg, 159, LT(LT_PAD_AUTO_MAP), name);
+            msg[159] = L'\0';
+            ShowConsoleNotification(msg);
+        }
+        TickTitleProfile();
 
         // Estado de reconexion automatica (declarado antes de los eventos del
         // adaptador para poder reiniciarlo tambien tras una recuperacion USB).
@@ -992,17 +1800,8 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                         // segundos y, repetida, puede colgar el adaptador. El
                         // backoff crece hasta 10 min; la reconexion entrante o un
                         // escaneo/conexion manual lo reinician al instante.
-                        DWORD backoffMs = 30000u;
-                        if (s_autoFailCount == 1)      backoffMs = 60000u;
-                        else if (s_autoFailCount == 2) backoffMs = 180000u;
-                        else if (s_autoFailCount >= 3) backoffMs = 600000u;
-                        if (BtHid_GetDeviceCount() != 0u) {
-                            // Con mandos HID activos no saturar la radio con
-                            // pages de audio fallidos: enfriamiento creciente.
-                            if (s_autoFailCount >= 2) backoffMs = 600000u;
-                            else if (backoffMs < 180000u) backoffMs = 180000u;
-                        }
-                        s_nextAutoConnectMs = nowMs + backoffMs;
+                        s_nextAutoConnectMs = nowMs + BtAudioReconnectPolicy_BackoffMs(
+                            static_cast<int>(s_autoFailCount), BtHid_GetDeviceCount() != 0u);
                         AnyLinkConfig cfgSnap;
                         memset(&cfgSnap, 0, sizeof(cfgSnap));
                         if (g_cfgLockInit) {
@@ -1028,7 +1827,8 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                                         : ClassifyBtDeviceKind(cfgSnap.savedDevices[si].classOfDevice);
                                     audioCand[si] = (k != BT_KIND_GAMEPAD &&
                                                      k != BT_KIND_KEYBOARD &&
-                                                     k != BT_KIND_MOUSE);
+                                                     k != BT_KIND_MOUSE &&
+                                                     !btDriver.IsUserHeld(cfgSnap.savedDevices[si].macStr));
                                 }
                                 // Primera pasada: respetar lastDeviceAddress. Si
                                 // falla, el siguiente intento rota al siguiente
@@ -1066,6 +1866,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                                     if (k != BT_KIND_GAMEPAD && k != BT_KIND_KEYBOARD && k != BT_KIND_MOUSE) continue;
                                     if (!cand.hasLinkKey) continue; // sin Link Key requiere pairing manual
                                     if (BtHid_IsMacConnected(cand.macStr)) continue;
+                                    if (btDriver.IsUserHeld(cand.macStr)) continue;
                                     pick = si;
                                     pickHid = true;
                                     s_autoHidCursor = (si + 1) % totalSaved;
@@ -1124,6 +1925,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
             }
         }
 
+        Health_Beat(HT_MAIN, "audio del sistema");
         audioCapture.PollTelemetry();
         {
             const DWORD resumeAt = static_cast<DWORD>(InterlockedCompareExchange(&g_mecResumeAtTick, 0, 0));
@@ -1158,12 +1960,47 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                 }
             }
         }
+        ServiceNetClose();
+        Health_Beat(HT_MAIN, "usb");
         UsbAudio_TickPassive();
         UsbEnet_TickPassive();
         HidUsb_TickPassive();
+        UsbModeSwitch_TickPassive();
+#if ANYLINK_WIFI_AIC
+        AicBoot_TickPassive();
+#endif
+        Health_Beat(HT_MAIN, "wifi");
+        UsbCombo_TickPassive(g_cfg.wifiEnabled);
+        NewDev_TickPassive();
+        TickWifiRegion(g_cfg.wifiEnabled, g_cfg.wifiCountry);
+        WifiStore_SetEnabled(g_cfg.wifiEnabled);
+        WifiStore_TickPassive(AnyLink_NowMs());     // antes de los transportes: leen esa copia
+#if ANYLINK_WIFI_AIC
+        AicWifiUsb_TickPassive();   // despues de la region: el firmware la recibe al empezar
+#endif
+        WifiPort_TickPassive();
+        UsbTether_TickPassive();
+        TickNetArbiter();
+        WifiThread_TickPassive();
+        Health_Beat(HT_MAIN, "ampjack y juego");
         AmpJack_TickPassive();
         UpdateTitleGate();
-        if (!initCfg.safeMode && !initCfg.cloudGamingMode) {
+        TickMemoryDiagnostics();
+        Health_Beat(HT_MAIN, "informe y panel");
+        DevReport_Tick();
+        Mousehook_Poll();
+        if (g_boot.pads || g_boot.guide) {
+            bool mousehookCaptured = false;
+            if (MhMayRun(initCfg.safeMode, initCfg.cloudGamingMode, g_cloudPauseState != CLOUD_RUN,
+                         Kbm_IsReady(), Kbm_IsActive())) {
+                int mdx = 0, mdy = 0;
+                if (Kbm_GetMouseHookDelta(mdx, mdy)) {
+                    const unsigned int hookTitle = static_cast<unsigned int>(
+                        InterlockedCompareExchange(&g_currentTitleId, 0, 0));
+                    mousehookCaptured = Mousehook_Tick(hookTitle, mdx, mdy);
+                }
+            }
+            Kbm_SetMouseMovementCaptured(mousehookCaptured);
             Xv_Tick();
             GuidePanel_Tick();
         }
@@ -1189,20 +2026,13 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     }
 
     InterlockedExchange(&g_ipcReady, 0);
-    // Orden seguro: detener captura MEC, panel guia, mandos virtuales y USBD
-    // ANTES de que AmpJack libere g_ports y sus detours XVoiced*.
-    audioCapture.Shutdown();
-    GuidePanel_Shutdown();
-    Xv_Shutdown();
-    UsbAudio_Shutdown();
-    UsbEnet_Shutdown();
-    btDriver.Shutdown();
-    AmpJack_Shutdown();
-    XInputCaps_RestorePatch();
-    UsbdSec_RestorePatch();
-    g_audioCapturePtr = NULL;
-    g_btDriverPtr = NULL;
-    g_pipelinePtr = NULL;
+    Health_MarkOrderly();
+    SafeBoot_Undo();    // cierre pedido: solo cuenta si aun no habia pasado el margen
+    Mousehook_Shutdown();   // aqui y no en StopAll: SafeShutdown puede venir de otro hilo con el bucle vivo
+    StopAll();
+    Kbm_SetTitleOverlay(NULL);
+    TitleProfile_Shutdown();    // ya no quedan hilos de entrada
+    FreeKeptMemory();
 
     if (g_cfgLockInit) {
         DeleteCriticalSection(&g_cfgLock);
@@ -1212,12 +2042,12 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
         DeleteCriticalSection(&g_titleLock);
         g_titleLockInit = false;
     }
+    LogStopWriter();
 }
 
 DWORD WINAPI AnyLinkMonitorThread(LPVOID lpParam) {
     // LÃNEA 1: Prueba de vida inmediata vÃ­a NtCreateFile/NtWriteFile ANTES de boot.lock o USBD.
-    WriteAliveProofRaw(lpParam);
-    LogInitEarly();
+    LogInitEarly(WriteAliveProofRaw(lpParam));
 
     DWORD excCode = 0;
     void* excAddr = NULL;
@@ -1233,6 +2063,7 @@ DWORD WINAPI AnyLinkMonitorThread(LPVOID lpParam) {
     if (faulted) {
         SafeShutdown("AnyLinkMonitorThread", excCode, excAddr);
     }
+    InterlockedExchange(&g_mainDone, 1);
     return 0;
 }
 #endif
@@ -1306,6 +2137,97 @@ static void AppendMergedHidSlot(const HidUsbStatus& slot, u8 assignedPlayer,
     ++mergedCount;
 }
 
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_DeviceReport(unsigned long op, unsigned long arg,
+                                                                  struct AnyLinkDevReportInfo* outInfo) {
+#ifdef _XBOX
+    __try {
+        if (!outInfo || !IsMemoryAddressValid(outInfo)) return 0u;
+        return DevReport_Ipc(op, arg, outInfo);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0u;
+    }
+#else
+    (void)op; (void)arg; (void)outInfo;
+    return 0u;
+#endif
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_Periph(unsigned long op, unsigned long arg,
+                                                            struct AnyLinkPeriphInfo* ioInfo) {
+#ifdef _XBOX
+    __try {
+        if (!ioInfo || !IsMemoryAddressValid(ioInfo)) return 0u;
+        u32 alive = 0u;
+        for (u32 i = 0u; i < static_cast<u32>(HID_USB_SOURCES) && i < PERIPH_SLOTS; ++i) {
+            if (HidUsb_IsSlotGamepadReady(i)) alive |= 1u << i;
+        }
+        for (u32 i = 0u; i < static_cast<u32>(BT_HID_MAX_SLOTS) && i < PERIPH_SLOTS; ++i) {
+            if (BtHid_IsSlotReadyWithData(i)) alive |= 1u << (PERIPH_SLOTS + i);
+        }
+        return Periph_Ipc(op, arg, alive, ioInfo);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0u;
+    }
+#else
+    (void)op; (void)arg; (void)ioInfo;
+    return 0u;
+#endif
+}
+
+#ifdef _XBOX
+// Jugador de cada fuente de mando: USB, Bluetooth y BLE. 0xFE = lista, sin jugador.
+static void FillPadPlayers(u8 out[24]) {
+    memset(out, 0xFF, 24u);
+    for (u8 i = 0u; i < 8u; ++i) {
+        const bool usb = i < HID_USB_SOURCES && HidUsb_IsSlotGamepadReady(i);
+        const bool bt = i < BT_HID_MAX_SLOTS && BtHid_IsSlotReadyWithData(i);
+        if (usb) out[i] = Xv_GetPlayerForSource(XV_SRC_USB, i);
+        if (bt) out[8 + i] = Xv_GetPlayerForSource(XV_SRC_BT, i);
+        if (usb && out[i] > 3u) out[i] = 0xFEu;
+        if (bt && out[8 + i] > 3u) out[8 + i] = 0xFEu;
+    }
+    if (BleHogp_IsPadReady()) {
+        out[16] = Xv_GetPlayerForSource(XV_SRC_BLE, 0u);
+        if (out[16] > 3u) out[16] = 0xFEu;
+    }
+}
+#endif
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_PadMap(unsigned long op, unsigned long arg,
+                                                            struct AnyLinkPadMapInfo* ioInfo) {
+#ifdef _XBOX
+    __try {
+        if (!ioInfo || !IsMemoryAddressValid(ioInfo) ||
+            !IsMemoryAddressValid(reinterpret_cast<const u8*>(ioInfo + 1) - 1)) return 0u;
+        u8 players[24];
+        FillPadPlayers(players);
+        return PadMap_Ipc(op, arg, players, ioInfo);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0u;
+    }
+#else
+    (void)op; (void)arg; (void)ioInfo;
+    return 0u;
+#endif
+}
+
+extern "C" unsigned long __stdcall AnyLink360_GetEmuPads(struct AnyLinkEmuPads* out, unsigned long size) {
+#ifdef _XBOX
+    __try {
+        if (!out || size < sizeof(AnyLinkEmuPads) || !IsMemoryAddressValid(out) ||
+            !IsMemoryAddressValid(reinterpret_cast<const u8*>(out) + sizeof(AnyLinkEmuPads) - 1u)) return 0u;
+        u8 players[24];
+        FillPadPlayers(players);
+        return PadModes_FillApi(out, size, reinterpret_cast<const u8 (*)[8]>(players));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0u;
+    }
+#else
+    (void)out; (void)size;
+    return 0u;
+#endif
+}
+
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetHidStatus(struct AnyLinkHidStatus* outStatus) {
 #ifdef _XBOX
     __try {
@@ -1357,10 +2279,15 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetHidStatus(struct AnyLink
         outStatus->kbmSensitivity = kbmCfg.mouseSensitivity;
         outStatus->kbmDeadzone    = kbmCfg.deadzone;
         outStatus->kbmInvertY     = kbmCfg.invertY ? 1u : 0u;
+        outStatus->kbmReserved    = ANYLINK_KBM_EXTRA_PRESENT |
+            (kbmCfg.invertX ? ANYLINK_KBM_INVERT_X : 0u) |
+            (kbmCfg.mouseToStick ? ANYLINK_KBM_MOUSE_TO_STICK : 0u) |
+            (kbmCfg.mousehook ? ANYLINK_KBM_MOUSEHOOK : 0u);
         outStatus->kbmActive      = Kbm_IsActive() ? 1u : 0u;
         outStatus->kbmLastKey     = Kbm_GetLastKey();
         outStatus->kbmLastMouse   = Kbm_GetLastMouseButton();
         outStatus->kbmKeySeq      = Kbm_GetLastKeySeq();
+        outStatus->kbmReserved2   = Kbm_GetModifiers();      // teclado en pantalla del Manager
         outStatus->kbmMouseSeq    = Kbm_GetLastMouseSeq();
         for (int ki = 0; ki < KBM_ACTION_COUNT; ++ki) {
             outStatus->kbmKeyMap[ki] = static_cast<unsigned char>(kbmCfg.keyMap[ki]);
@@ -1463,7 +2390,7 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetHidOptions(unsigned long
         HidUsb_SetGenericMode((mask & 2u) != 0u);
         HidUsb_SetKeyboardMouse((mask & 4u) != 0u);
         Kbm_SetEnabled((mask & 4u) != 0u);
-        Xv_SetEnabled((mask & 8u) != 0u);
+        SetPadsFromManager((mask & 8u) != 0u);
         if (g_cfgLockInit) {
             EnterCriticalSection(&g_cfgLock);
             g_cfg.hidEnabled       = (mask & 1u) != 0u;
@@ -1474,7 +2401,7 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetHidOptions(unsigned long
             LeaveCriticalSection(&g_cfgLock);
             InterlockedExchange(&g_saveConfigRequested, 1);
         }
-        GuidePanel_SetEnabled((mask & 16u) != 0u);
+        SetGuideFromManager((mask & 16u) != 0u);
         return 1u;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0u;
@@ -1684,20 +2611,160 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetImpulseTriggers() {
     return Config_GetImpulseTriggers() ? 1u : 0u;
 }
 
+// Cuenta desde el proximo arranque. En uno de nube, el panel de la Guia sigue sin tocar
+// xam@421 aunque se cambie el ajuste a mitad.
+static void SetCloudMode(int mode) {
+    Config_SetCloudGamingMode(mode != CLOUD_MODE_OFF ||
+                              InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0);
+    if (!g_cfgLockInit) return;
+    EnterCriticalSection(&g_cfgLock);
+    g_cfg.cloudGamingMode = (mode != CLOUD_MODE_OFF);
+    g_cfg.cloudOnce = (mode == CLOUD_MODE_ONCE);
+    LeaveCriticalSection(&g_cfgLock);
+    InterlockedExchange(&g_saveConfigRequested, 1);
+}
+
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetCloudGamingMode(unsigned long enabled) {
-    const bool on = (enabled != 0u);
-    Config_SetCloudGamingMode(on);
-    if (g_cfgLockInit) {
-        EnterCriticalSection(&g_cfgLock);
-        g_cfg.cloudGamingMode = on;
-        LeaveCriticalSection(&g_cfgLock);
-        InterlockedExchange(&g_saveConfigRequested, 1);
-    }
+    SetCloudMode(enabled != 0u ? CLOUD_MODE_ON : CLOUD_MODE_OFF);
     return 1u;
 }
 
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetCloudGamingMode() {
-    return Config_GetCloudGamingMode() ? 1u : 0u;
+    return g_cfg.cloudGamingMode ? 1u : 0u;     // lo que dice config.ini, no este arranque
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_Cloud(unsigned long op, unsigned long arg) {
+    if (!g_cfgLockInit || op > ANYLINK_CLOUD_TEST || (op == ANYLINK_CLOUD_MODE && arg > CLOUD_MODE_ONCE) ||
+        (op == ANYLINK_CLOUD_TEST && arg >= CLOUD_TEST_COUNT)) return 0u;
+    if (op == ANYLINK_CLOUD_MODE) SetCloudMode(static_cast<int>(arg));
+    EnterCriticalSection(&g_cfgLock);
+    if (op == ANYLINK_CLOUD_TEST) g_cfg.cloudTest = static_cast<u8>(arg);
+    const unsigned long mode = !g_cfg.cloudGamingMode ? CLOUD_MODE_OFF : (g_cfg.cloudOnce ? CLOUD_MODE_ONCE : CLOUD_MODE_ON);
+    const unsigned long test = g_cfg.cloudTest;
+    LeaveCriticalSection(&g_cfgLock);
+    if (op == ANYLINK_CLOUD_TEST) InterlockedExchange(&g_saveConfigRequested, 1);
+    return 0x80000000u | mode | (test << 2) |
+           (InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0 ? 0x10u : 0u) |
+           (static_cast<unsigned long>(g_bootCloudTest) << 5) |
+           (InterlockedCompareExchange(&g_cloudLatchActive, 0, 0) != 0 ? 0x80u : 0u) |
+           (InterlockedCompareExchange(&g_safeModeActive, 0, 0) != 0 ? 0x100u : 0u);
+}
+
+#pragma optimize("s", on)
+static volatile LONG g_devBusyUntil = 0;    // el Manager descarga o copia; 0 = no
+static volatile LONG g_netClose = 0;        // 1 pedido, 2 cerrado
+
+static __forceinline unsigned int DevRestartBlock() {
+    if (CloudExitFix_Session() || InterlockedCompareExchange(&g_cloudPauseState, 0, 0) != CLOUD_RUN) return DEV_BLOCK_CLOUD;
+    const LONG until = InterlockedCompareExchange(&g_devBusyUntil, 0, 0);
+    if (until != 0 && static_cast<LONG>(static_cast<u32>(until) - AnyLink_NowMs()) > 0) return DEV_BLOCK_UPDATE;
+    return UsbBt_BootGuardReadyForEnet() ? DEV_FREE : DEV_BLOCK_BOOT;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_DevRestart(unsigned long op, unsigned long arg) {
+    if (InterlockedCompareExchange(&g_ipcReady, 0, 0) == 0 || op > ANYLINK_DEV_CLOSE) return 0u;
+    const unsigned int block = DevRestartBlock();
+    if (op == ANYLINK_DEV_CLOSE) {
+        // En Cloud el orden de salida es otro (docs/extra/NUBE.md): no se toca nada.
+        if (!g_cfg.rebootClose || block == DEV_BLOCK_CLOUD) return 0x80000001u;
+        if (arg != 0u) {
+            InterlockedCompareExchange(&g_netClose, 1, 0);
+        }
+        return 0x80000000u |
+               (UsbBt_CloseForReboot(arg != 0u) && InterlockedCompareExchange(&g_netClose, 0, 0) == 2 ? 1u : 0u);
+    }
+    if (op == ANYLINK_DEV_BUSY) {
+        const u32 ms = arg > DEV_BUSY_MAX_MS ? DEV_BUSY_MAX_MS : static_cast<u32>(arg);
+        InterlockedExchange(&g_devBusyUntil, ms != 0u ? static_cast<LONG>((AnyLink_NowMs() + ms) | 1u) : 0);
+    }
+    if (op == ANYLINK_DEV_START && block == DEV_FREE && (arg & DK_ALL) != 0u) UsbBt_DevRestartAsk(static_cast<u32>(arg));
+    return 0x80000000u | (block << 20) | UsbBt_DevRestartState();
+}
+
+// La red, en el hilo principal: es quien la cierra tambien al descargar el plugin.
+static void ServiceNetClose() {
+    if (CloudExitFix_Session()) UsbBt_DevRestartAsk(0u);
+    if (InterlockedCompareExchange(&g_netClose, 0, 0) != 1) return;
+    const u32 t0 = AnyLink_NowMs();
+    if (UsbEnet_IsReadyForUsb()) UsbEnet_Shutdown();
+    const u32 t1 = AnyLink_NowMs();
+    WifiThread_Shutdown();
+    WifiPort_Shutdown();
+#if ANYLINK_WIFI_AIC
+    AicWifiUsb_Shutdown();
+#endif
+    InterlockedExchange(&g_netClose, 2);
+    LogInfo("[DEV-RESET] Red cerrada: Ethernet %u ms, Wi-Fi %u ms.",
+            static_cast<unsigned>(t1 - t0), static_cast<unsigned>(AnyLink_NowMs() - t1));
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_BtDevice(unsigned long op, unsigned long arg,
+                                                              struct AnyLinkBtDevice* io) {
+#ifdef _XBOX
+    __try {
+        if (!g_btDriverPtr || !g_cfgLockInit || !io || !IsMemoryAddressValid(io) ||
+            io->cbSize != sizeof(AnyLinkBtDevice)) return 0u;
+        if (op == ANYLINK_BT_DISCONNECT) {
+            io->mac[17] = '\0';
+            u8 kind = BT_KIND_UNKNOWN;
+            EnterCriticalSection(&g_cfgLock);
+            for (int i = 0; i < g_cfg.savedDeviceCount; ++i) {
+                if (_stricmp(g_cfg.savedDevices[i].macStr, io->mac) == 0) kind = g_cfg.savedDevices[i].kind;
+            }
+            LeaveCriticalSection(&g_cfgLock);
+            // Al soltar unos auriculares tampoco se llama solo a otros guardados.
+            if (kind == BT_KIND_AUDIO) InterlockedExchange(&g_manualAudioDisconnect, 1);
+            return g_btDriverPtr->DisconnectByMac(io->mac) ? 0x100u : 0u;
+        }
+        if (op != ANYLINK_BT_LIST) return 0u;
+        memset(io, 0, sizeof(*io));
+        io->cbSize = sizeof(*io);
+        io->battery = 0xFFu;
+        EnterCriticalSection(&g_cfgLock);
+        const unsigned long count = static_cast<unsigned long>(g_cfg.savedDeviceCount);
+        if (arg < count) {
+            const SavedBtDevice& d = g_cfg.savedDevices[arg];
+            memcpy(io->mac, d.macStr, sizeof(io->mac));
+            memcpy(io->name, d.name, sizeof(io->name));
+            io->kind = (d.kind != BT_KIND_UNKNOWN) ? d.kind : ClassifyBtDeviceKind(d.classOfDevice);
+            io->lastUsed = d.lastUsed;
+        }
+        LeaveCriticalSection(&g_cfgLock);
+        if (arg < count) {
+            io->link = g_btDriverPtr->GetLinkView(io->mac);
+            for (u32 i = 0u; i < static_cast<u32>(BT_HID_MAX_SLOTS); ++i) {
+                char mac[18];
+                HidUsbStatus st;
+                if (BtHid_GetSlotMac(i, mac) && _stricmp(mac, io->mac) == 0 && BtHid_GetSlotStatus(i, st)) {
+                    io->battery = st.battery;
+                }
+            }
+        }
+        return 0x100u | count;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0u;
+    }
+#else
+    (void)op; (void)arg; (void)io;
+    return 0u;
+#endif
+}
+
+#pragma optimize("", on)
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetCloudExitFixes(unsigned long enabled) {
+    const bool on = (enabled != 0u);
+    if (!g_cfgLockInit) return 0u;
+    EnterCriticalSection(&g_cfgLock);
+    g_cfg.cloudExit.all = on;
+    LeaveCriticalSection(&g_cfgLock);
+    InterlockedExchange(&g_cloudExitDirty, 1);
+    InterlockedExchange(&g_saveConfigRequested, 1);
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetCloudExitFixes() {
+    return g_cfg.cloudExit.all ? 1u : 0u;
 }
 
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetRemapExt(struct AnyLinkRemapExt* outExt) {
@@ -1746,6 +2813,122 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetManagerAdvanced(unsigned
         InterlockedExchange(&g_saveConfigRequested, 1);
     }
     return 1u;
+}
+
+// 6.0 fase 7: ajustes de config.ini que el Manager puede cambiar sin PC.
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_ConfigFlag(unsigned long id, unsigned long value) {
+    if (!g_cfgLockInit || id >= ANYLINK_FLAG_COUNT || value > ANYLINK_FLAG_QUERY) return 0u;
+    EnterCriticalSection(&g_cfgLock);
+    bool* field = &g_cfg.managerUpdateCheck;
+    if (id == ANYLINK_FLAG_BLE_KEEPALIVE) field = &g_cfg.bleKeepalive;
+    else if (id == ANYLINK_FLAG_BT_WORKER_EVENT) field = &g_cfg.btWorkerEvent;
+    else if (id == ANYLINK_FLAG_SWITCH_MINIMAL_INIT) field = &g_cfg.hidSwitchMinimalInit;
+    else if (id == ANYLINK_FLAG_DIAG_VERBOSE) field = &g_cfg.diagVerbose;
+    else if (id == ANYLINK_FLAG_CLOUD_EXIT_SAFE) field = &g_cfg.cloudExit.safe;
+    else if (id == ANYLINK_FLAG_PROFILES) field = &g_cfg.profiles;
+    else if (id == ANYLINK_FLAG_PROFILE_NOTICE) field = &g_cfg.profileNotice;
+    else if (id == ANYLINK_FLAG_USB_TETHER) field = &g_cfg.usbTether;
+    if (value != ANYLINK_FLAG_QUERY) *field = (value != 0u);
+    const bool now = *field;
+    LeaveCriticalSection(&g_cfgLock);
+    if (value != ANYLINK_FLAG_QUERY) {
+        if (id == ANYLINK_FLAG_BLE_KEEPALIVE) Config_SetBleKeepalive(now);
+        else if (id == ANYLINK_FLAG_BT_WORKER_EVENT) Config_SetBtWorkerEvent(now);
+        else if (id == ANYLINK_FLAG_SWITCH_MINIMAL_INIT) Config_SetSwitchMinimalInit(now);
+        else if (id == ANYLINK_FLAG_DIAG_VERBOSE) Config_SetDiagVerbose(now);
+        else if (id == ANYLINK_FLAG_CLOUD_EXIT_SAFE) InterlockedExchange(&g_cloudExitDirty, 1);
+        InterlockedExchange(&g_saveConfigRequested, 1);
+    }
+    return 0x100u | (now ? 1u : 0u);
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GuitarOption(unsigned long option, unsigned long value) {
+    if (!g_cfgLockInit || option >= ANYLINK_GUITAR_OPTIONS) return 0u;
+    const bool query = (value == ANYLINK_GUITAR_QUERY);
+    if (!query && value > 255u) return 0u;
+    EnterCriticalSection(&g_cfgLock);
+    u8* field = &g_cfg.guitar.pickup;
+    if (option == ANYLINK_GUITAR_SUBTYPE) field = &g_cfg.guitar.subtype;
+    else if (option == ANYLINK_GUITAR_TILT_ON) field = &g_cfg.guitar.tiltOn;
+    else if (option == ANYLINK_GUITAR_TILT_OFF) field = &g_cfg.guitar.tiltOff;
+    if (!query) {
+        *field = static_cast<u8>(value);
+        Guitar_Normalize(&g_cfg.guitar);
+        Config_SetGuitar(g_cfg.guitar);
+    }
+    const unsigned long now = *field;
+    LeaveCriticalSection(&g_cfgLock);
+    if (!query) InterlockedExchange(&g_saveConfigRequested, 1);
+    return 0x100u | now;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SafeBoot(unsigned long op, unsigned long arg) {
+    if (!g_cfgLockInit || op > ANYLINK_SAFE_BOOT_CLEAR || (op == ANYLINK_SAFE_BOOT_SET && arg > 2u)) return 0u;
+    EnterCriticalSection(&g_cfgLock);
+    if (op == ANYLINK_SAFE_BOOT_SET) g_cfg.safeBoot = static_cast<u8>(arg);
+    const int setting = g_cfg.safeBoot;
+    LeaveCriticalSection(&g_cfgLock);
+    if (op == ANYLINK_SAFE_BOOT_SET) InterlockedExchange(&g_saveConfigRequested, 1);
+    if (op == ANYLINK_SAFE_BOOT_CLEAR) InterlockedExchange(&g_safeBootClear, 1);
+    return SafeBoot_Pack(setting);
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_WifiGet(unsigned long option) {
+    if (option == ANYLINK_WIFI_GET_STATE) {
+#if ANYLINK_WIFI_AIC
+        return 0x100u | AicWifiUsb_UiState();
+#else
+        return 0x100u | WifiUi_Get();
+#endif
+    }
+    if (option == ANYLINK_WIFI_GET_TETHER) return 0x100u | UsbTether_UiState();
+    if (!g_cfgLockInit || option != ANYLINK_WIFI_GET_ENABLED) return 0u;
+    EnterCriticalSection(&g_cfgLock);
+    const bool on = g_cfg.wifiEnabled;
+    LeaveCriticalSection(&g_cfgLock);
+    return 0x100u | (on ? 1u : 0u);
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_NewDevice(unsigned long index, char* text, unsigned long cap) {
+    return 0x100u | static_cast<unsigned long>(NewDev_Get(static_cast<int>(index), text, cap));
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_WifiInfo(struct AnyLinkWifiInfo* ioInfo) {
+    if (!g_cfgLockInit || !WifiStore_Info(ioInfo)) return 0u;
+    ioInfo->ui = static_cast<unsigned char>(AnyLink360_WifiGet(ANYLINK_WIFI_GET_STATE) & 0xFFu);
+    memcpy(ioInfo->region, g_wifiRegion, sizeof(ioInfo->region));
+    EnterCriticalSection(&g_cfgLock);
+    ioInfo->enabled = g_cfg.wifiEnabled ? 1u : 0u;
+    memcpy(ioInfo->country, g_cfg.wifiCountry, sizeof(ioInfo->country));
+    LeaveCriticalSection(&g_cfgLock);
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_WifiList(unsigned long kind, unsigned long index,
+                                                              struct AnyLinkWifiNet* outNet) {
+    return 0x100u | WifiStore_List(kind, index, outNet);
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_WifiDo(unsigned long op, unsigned long value,
+                                                            const struct AnyLinkWifiRequest* request) {
+    if (op != ANYLINK_WIFI_DO_ENABLE && op != ANYLINK_WIFI_DO_COUNTRY) return 0x100u | WifiStore_Do(op, value, request);
+    if (!g_cfgLockInit) return 0u;
+    char cc[3] = { 0, 0, 0 };
+    if (op == ANYLINK_WIFI_DO_COUNTRY) {
+        if (!request) return 0x100u | ANYLINK_WIFI_R_BAD;
+        if (request->country[0] != '\0') {
+            for (int i = 0; i < 2; ++i) {
+                cc[i] = request->country[i];
+                if (cc[i] < 'A' || cc[i] > 'Z') return 0x100u | ANYLINK_WIFI_R_BAD;
+            }
+        }
+    }
+    EnterCriticalSection(&g_cfgLock);
+    if (op == ANYLINK_WIFI_DO_ENABLE) g_cfg.wifiEnabled = (value != 0u);
+    else memcpy(g_cfg.wifiCountry, cc, sizeof(cc));
+    LeaveCriticalSection(&g_cfgLock);
+    InterlockedExchange(&g_saveConfigRequested, 1);
+    return 0x100u | ANYLINK_WIFI_R_OK;
 }
 
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetDs4Audio(unsigned long enabled) {
@@ -1799,6 +2982,97 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetKbmInvertY(unsigned long
     KbmConfig cfg;
     Kbm_GetConfig(cfg);
     cfg.invertY = (enabled != 0u) ? 1u : 0u;
+    KbmStoreConfig(cfg);
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetKbmInvertX(unsigned long enabled) {
+    KbmConfig cfg;
+    Kbm_GetConfig(cfg);
+    cfg.invertX = enabled ? 1u : 0u;
+    KbmStoreConfig(cfg);
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetKbmMouseToStick(unsigned long enabled) {
+    KbmConfig cfg;
+    Kbm_GetConfig(cfg);
+    cfg.mouseToStick = enabled ? 1u : 0u;
+    KbmStoreConfig(cfg);
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetKbmMousehook(unsigned long enabled) {
+    KbmConfig cfg;
+    Kbm_GetConfig(cfg);
+    cfg.mousehook = enabled ? 1u : 0u;
+    KbmStoreConfig(cfg);
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetMousehookStatus(struct AnyLinkMousehookStatus* outStatus) {
+    if (outStatus == NULL) return 0u;
+    AnyLinkMousehookStatus st;
+    memset(&st, 0, sizeof(st));
+    st.magic = ANYLINK_MOUSEHOOK_STATUS_MAGIC;
+    st.version = 2u;
+    KbmConfig cfg;
+    Kbm_GetConfig(cfg);
+    st.enabled = cfg.mousehook ? 1u : 0u;
+    st.matched = Mousehook_IsMatched() ? 1u : 0u;
+    st.kbmActive = Kbm_IsActive() ? 1u : 0u;
+    st.currentTitleId = static_cast<unsigned int>(InterlockedCompareExchange(&g_currentTitleId, 0, 0));
+    st.loadedLines = Mousehook_LoadedLineCount();
+    st.lastActiveMs = Mousehook_LastActiveMs();
+    if (st.matched) {
+        _snprintf(st.cameraName, sizeof(st.cameraName) - 1u, "%s", Mousehook_ActiveName());
+    }
+    MousehookDiag diag;
+    Mousehook_GetDiag(&diag);
+    st.reason = MhStatusReason(InterlockedCompareExchange(&g_safeModeActive, 0, 0) != 0,
+                               InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0 || g_cloudPauseState != CLOUD_RUN,
+                               cfg.mousehook != 0u, Kbm_IsReady() && Kbm_IsActive(), diag.reason);
+    st.rejectedWrites = diag.rejectedWrites;
+    st.rejectAddr = diag.rejectAddr;
+    if (st.reason == static_cast<unsigned int>(MH_OK)) {
+        st.angleFlags = (diag.haveYaw ? ANYLINK_MH_HAVE_YAW : 0u) | (diag.havePitch ? ANYLINK_MH_HAVE_PITCH : 0u);
+        st.yaw = diag.yaw;
+        st.pitch = diag.pitch;
+    }
+    st.sensitivity = cfg.mhSensitivity;
+    st.invertX = cfg.mhInvertX ? 1u : 0u;
+    st.invertY = cfg.mhInvertY ? 1u : 0u;
+    MousehookLast last;
+    Mousehook_GetLast(&last);
+    st.lastTitleId = last.titleId;
+    st.lastReason = last.diag.reason;
+    st.lastRejectedWrites = last.diag.rejectedWrites;
+    st.lastAngleFlags = (last.diag.haveYaw ? ANYLINK_MH_HAVE_YAW : 0u) |
+                        (last.diag.havePitch ? ANYLINK_MH_HAVE_PITCH : 0u);
+    st.lastYaw = last.diag.yaw;
+    st.lastPitch = last.diag.pitch;
+    _snprintf(st.lastCameraName, sizeof(st.lastCameraName) - 1u, "%s", last.name);
+    _snprintf(st.appsDir, sizeof(st.appsDir) - 1u, "%s", g_appsDir);
+    MhStatusReply(st, outStatus);   // solo el tamano que declare quien llama
+    return 1u;
+}
+
+extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetMousehookOption(unsigned long option, unsigned long value) {
+    if (option == ANYLINK_MH_OPT_RELOAD_LINES) {
+        Mousehook_RequestReload();
+        return 1u;
+    }
+    KbmConfig cfg;
+    Kbm_GetConfig(cfg);
+    if (option == ANYLINK_MH_OPT_SENSITIVITY) {
+        cfg.mhSensitivity = static_cast<u16>((value < 1u) ? 1u : ((value > 400u) ? 400u : value));
+    } else if (option == ANYLINK_MH_OPT_INVERT_X) {
+        cfg.mhInvertX = value ? 1u : 0u;
+    } else if (option == ANYLINK_MH_OPT_INVERT_Y) {
+        cfg.mhInvertY = value ? 1u : 0u;
+    } else {
+        return 0u;
+    }
     KbmStoreConfig(cfg);
     return 1u;
 }
@@ -1909,6 +3183,10 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_FactoryReset() {
             InterlockedExchange(&g_saveRemapRequested, 1);
         }
         Kbm_Reset();
+        Periph_Reset();
+        PadModes_Reset();
+        PadMap_Reset();
+        TitleProfile_Reset();
 
         AnyLinkConfig snap;
         ResetDefaultConfig(snap);
@@ -1920,6 +3198,7 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_FactoryReset() {
         } else {
             g_cfg = snap;
         }
+        Config_SetGuitar(snap.guitar);
 
         if (g_audioCapturePtr) {
             g_audioCapturePtr->SetVolumeAndMute(snap.audioVolume, snap.audioMuted);
@@ -1941,8 +3220,9 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_FactoryReset() {
         BtHid_SetDs4AudioEnabled(snap.ds4AudioEnabled);
         UsbAudio_SetDualSenseAudioEnabled(snap.ds4AudioEnabled);
         Xv_SetSafeHooks(snap.xinputSafeHooks);
-        Xv_SetEnabled(snap.hidInject);
-        GuidePanel_SetEnabled(snap.guideQuickPanel);
+        SetPadsFromManager(snap.hidInject);
+        SetGuideFromManager(snap.guideQuickPanel);
+        InterlockedExchange(&g_cloudExitDirty, 1);
         Lang_Set(snap.language);
         if (g_btDriverPtr) {
             g_btDriverPtr->SetOhciRescanEnabled(snap.btOhciRescan);
@@ -2424,6 +3704,8 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_ForgetSavedDevice() {
             }
             g_btDriverPtr->ClearStoredLinkKey();
         }
+        BleHogp_SetBondDir(g_appsDir);
+        BleHogp_ForgetAllBonds();
         if (g_cfgLockInit) {
             EnterCriticalSection(&g_cfgLock);
             g_cfg.lastDeviceAddress[0] = '\0';
@@ -2454,16 +3736,19 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_ForgetDeviceByMac(const cha
             return 0u;
         }
         if (g_btDriverPtr) {
-            char curMac[18] = {0};
-            g_btDriverPtr->GetConnectedTargetMac(curMac, sizeof(curMac));
-            if (curMac[0] != '\0' && _stricmp(curMac, macStr) == 0 &&
-                g_btDriverPtr->GetConnectionState() != 0) {
-                g_btDriverPtr->DisconnectActiveDevice();
-            }
+            // Tambien un mando: antes solo se cortaba el audio y el olvidado seguia conectado.
+            g_btDriverPtr->DisconnectByMac(macStr);
             u8 forgetAddr[6];
             if (ParseBtMacString(macStr, forgetAddr)) {
                 g_btDriverPtr->ClearStoredLinkKeyFor(forgetAddr);
                 g_btDriverPtr->ClearSavedDeviceMeta(forgetAddr);
+            }
+        }
+        {
+            u8 bleAddr[6];
+            if (ParseBtMacString(macStr, bleAddr)) {
+                BleHogp_SetBondDir(g_appsDir);
+                BleHogp_ForgetBond(bleAddr);
             }
         }
         if (g_cfgLockInit) {
@@ -2818,6 +4103,8 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_PrepareExit() {
         if (InterlockedCompareExchange(&g_ipcReady, 0, 0) == 0) {
             return 0u;
         }
+        LogInfo("[CLOUD-BC] PrepareExit (salida desde el Manager), titulo=0x%08X.",
+                static_cast<unsigned>(InterlockedCompareExchange(&g_currentTitleId, 0, 0)));
         if (g_btDriverPtr) {
             g_btDriverPtr->SetTestToneEnabled(false);
             // Pause A2DP TX across title exit/load on both RGH and ABadAvatar
@@ -2878,8 +4165,7 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_DisconnectControllerMac(con
         if (!macStr || !IsMemoryAddressValid(macStr) || macStr[0] == '\0' || !g_btDriverPtr) {
             return 0u;
         }
-        g_btDriverPtr->DisconnectControllerByMac(macStr);
-        return 1u;
+        return g_btDriverPtr->DisconnectByMac(macStr) ? 1u : 0u;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0u;
     }
@@ -2963,11 +4249,16 @@ extern "C" BOOL WINAPI DllMain(HANDLE hModule, DWORD ulReason, LPVOID /*lpReserv
             XSetThreadProcessor(hThread, 4);
             ResumeThread(hThread);
             CloseHandle(hThread);
+        } else {
+            InterlockedExchange(&g_mainDone, 1);
         }
     } else if (ulReason == DLL_PROCESS_DETACH) {
         g_running = false;
         InterlockedExchange(&g_shuttingDown, 1);
         InterlockedExchange(&g_ipcReady, 0);
+        // Al volver de aqui el codigo desaparece de la memoria: hay que dar tiempo a retirar
+        // los ganchos y el driver USB. Con limite, por si un hilo no responde.
+        for (int i = 0; i < 100 && InterlockedCompareExchange(&g_mainDone, 0, 0) == 0; ++i) Sleep(50);
     }
     return TRUE;
 }

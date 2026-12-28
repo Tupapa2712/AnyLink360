@@ -1,4 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "ble_gatt.h"
+#include "ble_link_policy.h"
 
 #include <string.h>
 
@@ -138,6 +140,8 @@ void BleGattClient::Reset() {
     m_hidEnd = 0;
     m_reportValue = 0;
     m_reportMapValue = 0;
+    m_batteryValue = 0;
+    m_rxMtu = 23;
     m_outputValue = 0;
     m_outputWriteNoRsp = false;
     m_cccdHandle = 0;
@@ -218,6 +222,8 @@ void BleGattClient::HandleReadByType(const u8* pdu, u16 len) {
             }
         } else if (uuid == 0x2A4Bu && m_reportMapValue == 0) {
             m_reportMapValue = valueHandle;
+        } else if (uuid == 0x2A19u && (props & 0x02u) && m_batteryValue == 0) { // Read
+            m_batteryValue = valueHandle;
         }
         off = static_cast<u16>(off + entryLen);
     }
@@ -312,10 +318,26 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
             HandleReadRsp(pdu, len);
             break;
         case BLE_ATT_NOTIFY:
-        case BLE_ATT_INDICATE:
             HandleNotification(pdu, len);
             break;
-        default:
+        case BLE_ATT_INDICATE: {
+            HandleNotification(pdu, len);
+            const u8 confirm = 0x1Eu; // Handle Value Confirmation
+            Send(&confirm, 1);
             break;
+        }
+        case BLE_ATT_MTU_REQ: {
+            u8 rsp[3];
+            BleLink_BuildMtuRsp(m_rxMtu, rsp);
+            Send(rsp, sizeof(rsp));
+            break;
+        }
+        default: {
+            // Peticiones del periferico: no hay servidor GATT, pero hay que
+            // contestar o corta a los 30 s (timeout de transaccion ATT).
+            u8 err[5];
+            if (BleLink_BuildAttErrorFor(pdu, len, err)) Send(err, sizeof(err));
+            break;
+        }
     }
 }

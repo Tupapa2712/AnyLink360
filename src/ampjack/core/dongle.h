@@ -10,6 +10,7 @@
 #define XA_DONGLE_MAX_CLIENTS 16
 #define XA_DONGLE_PAIRING_TIMEOUT_MS 60000
 #define XA_DONGLE_PAIR_SCAN_INTERVAL_MS 2000
+#define XA_DONGLE_ASSOC_SETTLE_MS 1000 /* associations ignored after the radio starts */
 
 /* IN endpoints and the buffer size each needs */
 #define XA_DONGLE_LEN_CMD_PKT 0x0654
@@ -50,6 +51,7 @@ struct xa_dongle {
 	u64 pairing_until;
 	u64 last_wlan_rx;
 	u64 next_scan;
+	u64 ignore_assoc_until; /* associations aren't answered before this */
 	u8 scan_idx;
 
 	/* received-frame sanity, to detect an adapter whose RX DMA delivers garbage */

@@ -1,21 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "manager_firmware.h"
 #include "manager_https.h"
 #include "manager_update.h"
+#include "ui_msg.h"
+#include "../src/file_txn.h"
 
 #include <xtl.h>
 #include <stdio.h>
+#include "../src/anylink_ipc.h"
 #include <string.h>
 #include <stdlib.h>
-#include <stdarg.h>
 
 void ManagerLog(const char* fmt, ...);
 
 namespace {
 
-static const char kFirmwareManifestUrl[] =
-    "https://github.com/Tupapa2712/AnyLink360/releases/latest/download/firmware.txt";
-static const char kFirmwareReleaseBase[] =
-    "https://github.com/Tupapa2712/AnyLink360/releases/latest/download/";
+// Primero el firmware de la version de este Manager; si no esta publicada, el ultimo, y entonces
+// no se quita nada: puede ser mas viejo que lo instalado.
+static void FirmwareUrl(int base, const char* name, char* out, size_t cap) {
+    _snprintf(out, cap - 1u, "https://github.com/Tupapa2712/AnyLink360/releases/%s%s/%s", base == 0 ? "download/v" : "latest/",
+              base == 0 ? ANYLINK_RELEASE_VERSION_STR : "download", name);
+    out[cap - 1u] = '\0';
+}
+static int g_base = 0;
 
 static const unsigned int kMaxManifestBytes = 4096u;
 static const unsigned long long kMaxPackBytes = 16ull * 1024ull * 1024ull;
@@ -30,14 +37,14 @@ static CRITICAL_SECTION g_lock;
 static AnyLinkFirmwareSnapshot g_snapshot;
 static char g_startPluginPath[260];
 
-static void SetErr(char* err, size_t errCap, const char* fmt, ...) {
-    if (!err || errCap == 0u) return;
-    va_list ap;
-    va_start(ap, fmt);
-    _vsnprintf(err, errCap - 1u, fmt, ap);
-    va_end(ap);
-    err[errCap - 1u] = '\0';
-}
+// Los mensajes van por id (ui_msg.h): se traducen al dibujarlos.
+#define SetErr UiMsgSet
+
+// Dato que es otro texto traducible (ver ui_msg.h).
+struct MsgArg {
+    char s[16];
+    explicit MsgArg(int id) { UiMsgSet(s, sizeof(s), id); }
+};
 
 static void TrimInPlace(char* s) {
     if (!s) return;
@@ -300,15 +307,30 @@ static void SetProgressValue(long value) {
     InterlockedExchange(&g_progressValue, value);
 }
 
-static void SetStateLocked(unsigned long state, const char* fmt, ...) {
+static void SetStateMsg(unsigned long state, const char* msg) {
     EnterCriticalSection(&g_lock);
     g_snapshot.state = state;
-    va_list ap;
-    va_start(ap, fmt);
-    _vsnprintf(g_snapshot.message, sizeof(g_snapshot.message) - 1u, fmt, ap);
-    va_end(ap);
+    _snprintf(g_snapshot.message, sizeof(g_snapshot.message) - 1u, "%s", msg);
     g_snapshot.message[sizeof(g_snapshot.message) - 1u] = '\0';
     LeaveCriticalSection(&g_lock);
+}
+
+static void SetStateLocked(unsigned long state, int id) {
+    char msg[320];
+    UiMsgSet(msg, sizeof(msg), id);
+    SetStateMsg(state, msg);
+}
+
+static void SetStateLocked(unsigned long state, int id, const char* data) {
+    char msg[320];
+    UiMsgSet(msg, sizeof(msg), id, data);
+    SetStateMsg(state, msg);
+}
+
+static void SetStateLocked(unsigned long state, int id, unsigned long data) {
+    char msg[320];
+    UiMsgSet(msg, sizeof(msg), id, data);
+    SetStateMsg(state, msg);
 }
 
 static void SetVersionLocked(const char* versionText, unsigned long fileCount) {
@@ -334,7 +356,7 @@ struct FirmwareManifest {
 
 static bool ParseManifest(char* text, FirmwareManifest& m, char* err, size_t errCap) {
     memset(&m, 0, sizeof(m));
-    if (!text) { SetErr(err, errCap, "firmware.txt vacio"); return false; }
+    if (!text) { SetErr(err, errCap, MT_M_FILE_EMPTY, "firmware.txt"); return false; }
     char* p = text;
     while (*p) {
         char* line = p;
@@ -354,7 +376,7 @@ static bool ParseManifest(char* text, FirmwareManifest& m, char* err, size_t err
         if (_stricmp(key, "manifest") == 0) {
             unsigned long v = 0ul;
             if (!ParseU32(val, v) || v != 1ul) {
-                SetErr(err, errCap, "firmware.txt con manifest invalido");
+                SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "manifest");
                 return false;
             }
             m.manifest = v;
@@ -369,36 +391,36 @@ static bool ParseManifest(char* text, FirmwareManifest& m, char* err, size_t err
             m.shaPack[sizeof(m.shaPack) - 1u] = '\0';
         } else if (_stricmp(key, "size_pack") == 0) {
             if (!ParseU64(val, m.sizePack)) {
-                SetErr(err, errCap, "firmware.txt con size_pack invalido");
+                SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "size_pack");
                 return false;
             }
             m.hasSize = true;
         } else if (_stricmp(key, "files") == 0) {
             if (!ParseU32(val, m.fileCount)) {
-                SetErr(err, errCap, "firmware.txt con files invalido");
+                SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "files");
                 return false;
             }
             m.hasFileCount = true;
         }
     }
 
-    if (m.manifest != 1ul) { SetErr(err, errCap, "firmware.txt sin manifest=1"); return false; }
-    if (!m.versionText[0]) { SetErr(err, errCap, "firmware.txt sin version"); return false; }
+    if (m.manifest != 1ul) { SetErr(err, errCap, MT_M_FIELD_MISSING, "firmware.txt", "manifest=1"); return false; }
+    if (!m.versionText[0]) { SetErr(err, errCap, MT_M_FIELD_MISSING, "firmware.txt", "version"); return false; }
     if (!IsSafeAssetName(m.packName)) {
-        SetErr(err, errCap, "firmware.txt con nombre de pack invalido");
+        SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "pack");
         return false;
     }
     if (!IsHex64(m.shaPack)) {
-        SetErr(err, errCap, "firmware.txt con sha256_pack invalido");
+        SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "sha256_pack");
         return false;
     }
     LowerHex(m.shaPack);
     if (!m.hasSize || m.sizePack == 0ull || m.sizePack > kMaxPackBytes) {
-        SetErr(err, errCap, "firmware.txt con size_pack invalido");
+        SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "size_pack");
         return false;
     }
     if (!m.hasFileCount || m.fileCount == 0ul || m.fileCount > kMaxPackFiles) {
-        SetErr(err, errCap, "firmware.txt con files invalido");
+        SetErr(err, errCap, MT_M_FIELD_INVALID, "firmware.txt", "files");
         return false;
     }
     return true;
@@ -409,15 +431,22 @@ static bool FetchManifest(FirmwareManifest& m, char* err, size_t errCap) {
     memset(text, 0, sizeof(text));
     size_t len = 0u;
     char httpErr[256];
-    httpErr[0] = '\0';
-    if (!AnyLinkHttpsGet(kFirmwareManifestUrl, text, sizeof(text), &len,
-                         NULL, kMaxManifestBytes, NULL, 0u,
-                         NULL, NULL, httpErr, sizeof(httpErr))) {
-        SetErr(err, errCap, "firmware.txt: %s", httpErr[0] ? httpErr : "error de red/TLS");
+    bool got = false;
+    for (g_base = 0; ; ++g_base) {
+        char url[256];
+        FirmwareUrl(g_base, "firmware.txt", url, sizeof(url));
+        httpErr[0] = '\0';
+        len = 0u;
+        got = AnyLinkHttpsGet(url, text, sizeof(text), &len, NULL, kMaxManifestBytes, NULL, 0u,
+                              NULL, NULL, httpErr, sizeof(httpErr));
+        if (got || g_base == 1 || strcmp(httpErr, "HTTP 404") != 0) break;
+    }
+    if (!got) {
+        SetErr(err, errCap, MT_M_PREFIXED, "firmware.txt", httpErr[0] ? httpErr : MsgArg(MT_M_NET_ERROR).s);
         return false;
     }
     if (len == 0u || len >= sizeof(text)) {
-        SetErr(err, errCap, "firmware.txt vacio o demasiado grande");
+        SetErr(err, errCap, MT_M_FILE_EMPTY_BIG, "firmware.txt");
         return false;
     }
     text[len] = '\0';
@@ -731,38 +760,38 @@ static bool ParsePackFile(FILE* f, unsigned long long fileSize,
                           PackEntryInfo* entries, unsigned long& entryCount,
                           char* err, size_t errCap) {
     if (!f || !entries) {
-        SetErr(err, errCap, "Pack de firmware invalido");
+        SetErr(err, errCap, MT_M_PACK_INVALID);
         return false;
     }
     if (fileSize < 16u || fileSize > kMaxPackBytes) {
-        SetErr(err, errCap, "Pack de firmware demasiado pequeno o grande");
+        SetErr(err, errCap, MT_M_PACK_SIZE_RANGE);
         return false;
     }
     if (fseek(f, 0L, SEEK_SET) != 0) {
-        SetErr(err, errCap, "No se pudo leer el pack");
+        SetErr(err, errCap, MT_M_PACK_READ);
         return false;
     }
     unsigned char hdr[16];
     if (!ReadExactFile(f, hdr, sizeof(hdr))) {
-        SetErr(err, errCap, "Pack de firmware truncado (cabecera)");
+        SetErr(err, errCap, MT_M_PACK_TRUNCATED, MsgArg(MT_M_PART_HEADER).s);
         return false;
     }
     if (memcmp(hdr, "ALFWPACK", 8u) != 0) {
-        SetErr(err, errCap, "Pack de firmware con magic invalido");
+        SetErr(err, errCap, MT_M_PACK_MAGIC);
         return false;
     }
     const unsigned int version = ReadU32LE(hdr + 8u);
     if (version != 1u) {
-        SetErr(err, errCap, "Version de pack no soportada: %lu", version);
+        SetErr(err, errCap, MT_M_PACK_VERSION, version);
         return false;
     }
     const unsigned int count = ReadU32LE(hdr + 12u);
     if (count == 0u || count > kMaxPackFiles) {
-        SetErr(err, errCap, "Cantidad de archivos invalida");
+        SetErr(err, errCap, MT_M_PACK_COUNT);
         return false;
     }
     if (expectedFiles != 0ull && count != expectedFiles) {
-        SetErr(err, errCap, "El pack tiene %lu archivos; firmware.txt esperaba %lu",
+        SetErr(err, errCap, MT_M_PACK_COUNT_DIFF,
                count, static_cast<unsigned long>(expectedFiles));
         return false;
     }
@@ -771,44 +800,44 @@ static bool ParsePackFile(FILE* f, unsigned long long fileSize,
     for (unsigned int i = 0; i < count; ++i) {
         unsigned char nl[2];
         if (off + 2ull > fileSize || !ReadExactFile(f, nl, 2u)) {
-            SetErr(err, errCap, "Pack truncado (nombre)");
+            SetErr(err, errCap, MT_M_PACK_TRUNCATED, MsgArg(MT_M_PART_NAME).s);
             return false;
         }
         const unsigned int nameLen = static_cast<unsigned int>(ReadU16LE(nl));
         off += 2ull;
         if (nameLen == 0u || nameLen > kMaxFirmwareNameBytes ||
             off + nameLen > fileSize) {
-            SetErr(err, errCap, "Pack truncado (nombre)");
+            SetErr(err, errCap, MT_M_PACK_TRUNCATED, MsgArg(MT_M_PART_NAME).s);
             return false;
         }
         unsigned char nameBuf[128];
         if (!ReadExactFile(f, nameBuf, nameLen)) {
-            SetErr(err, errCap, "Pack truncado (nombre)");
+            SetErr(err, errCap, MT_M_PACK_TRUNCATED, MsgArg(MT_M_PART_NAME).s);
             return false;
         }
         off += nameLen;
         if (!IsAllowedFirmwareName(nameBuf, static_cast<unsigned short>(nameLen))) {
-            SetErr(err, errCap, "Nombre de firmware no permitido en el pack");
+            SetErr(err, errCap, MT_M_PACK_NAME_BAD);
             return false;
         }
         for (unsigned int j = 0; j < i; ++j) {
             if (entries[j].nameLen == nameLen &&
                 _strnicmp(entries[j].name,
                           reinterpret_cast<const char*>(nameBuf), nameLen) == 0) {
-                SetErr(err, errCap, "Firmware duplicado en el pack");
+                SetErr(err, errCap, MT_M_PACK_DUP);
                 return false;
             }
         }
         unsigned char lb[4];
         if (off + 4ull > fileSize || !ReadExactFile(f, lb, 4u)) {
-            SetErr(err, errCap, "Pack truncado (longitud)");
+            SetErr(err, errCap, MT_M_PACK_TRUNCATED, MsgArg(MT_M_PART_LENGTH).s);
             return false;
         }
         const unsigned int dataLen = ReadU32LE(lb);
         off += 4ull;
         if (dataLen == 0u || dataLen > kMaxFirmwareFileBytes ||
             off + dataLen > fileSize) {
-            SetErr(err, errCap, "Pack truncado o archivo demasiado grande");
+            SetErr(err, errCap, MT_M_PACK_TRUNC_BIG);
             return false;
         }
         memset(&entries[i], 0, sizeof(entries[i]));
@@ -819,12 +848,12 @@ static bool ParsePackFile(FILE* f, unsigned long long fileSize,
         entries[i].dataLen = dataLen;
         off += dataLen;
         if (fseek(f, static_cast<long>(off), SEEK_SET) != 0) {
-            SetErr(err, errCap, "No se pudo recorrer el pack");
+            SetErr(err, errCap, MT_M_PACK_READ);
             return false;
         }
     }
     if (off != fileSize) {
-        SetErr(err, errCap, "Pack con datos extra al final");
+        SetErr(err, errCap, MT_M_PACK_EXTRA);
         return false;
     }
     entryCount = count;
@@ -839,18 +868,18 @@ static bool InstallPackFile(const char* firmwareDir, const char* tempPath,
                             char* err, size_t errCap) {
     FILE* src = fopen(tempPath, "rb");
     if (!src) {
-        SetErr(err, errCap, "No se pudo abrir el pack descargado");
+        SetErr(err, errCap, MT_M_PACK_OPEN);
         return false;
     }
     if (fseek(src, 0L, SEEK_END) != 0) {
         fclose(src);
-        SetErr(err, errCap, "No se pudo leer el tamano del pack");
+        SetErr(err, errCap, MT_M_PACK_SIZE_READ);
         return false;
     }
     const long sizeLong = ftell(src);
     if (sizeLong <= 0L || static_cast<unsigned long long>(sizeLong) > kMaxPackBytes) {
         fclose(src);
-        SetErr(err, errCap, "Tamano de pack invalido");
+        SetErr(err, errCap, MT_M_PACK_SIZE_BAD);
         return false;
     }
     const unsigned long long fileSize = static_cast<unsigned long long>(sizeLong);
@@ -867,19 +896,26 @@ static bool InstallPackFile(const char* firmwareDir, const char* tempPath,
         char path[520];
         if (!JoinPath(firmwareDir, entries[i].name, path, sizeof(path))) {
             fclose(src);
-            SetErr(err, errCap, "Ruta de firmware demasiado larga");
+            SetErr(err, errCap, MT_M_PATH_LONG);
             return false;
         }
         if (fseek(src, static_cast<long>(entries[i].dataOffset), SEEK_SET) != 0) {
             fclose(src);
-            SetErr(err, errCap, "No se pudo leer %s del pack", entries[i].name);
+            SetErr(err, errCap, MT_M_PACK_READ_FILE, entries[i].name);
+            return false;
+        }
+        // Se extrae aparte y solo sustituye al anterior si salio completo.
+        char tmp[520];
+        if (!FileTxn_Sidecar(path, ".tmp", tmp, sizeof(tmp))) {
+            fclose(src);
+            SetErr(err, errCap, MT_M_PATH_LONG);
             return false;
         }
         SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
-        FILE* out = fopen(path, "wb");
+        FILE* out = fopen(tmp, "wb");
         if (!out) {
             fclose(src);
-            SetErr(err, errCap, "No se pudo escribir %s", entries[i].name);
+            SetErr(err, errCap, MT_M_WRITE_FILE, entries[i].name);
             return false;
         }
         unsigned int remain = entries[i].dataLen;
@@ -897,9 +933,14 @@ static bool InstallPackFile(const char* firmwareDir, const char* tempPath,
             remain -= want;
         }
         if (fclose(out) != 0) wrote = false;
+        if (wrote) {
+            FileTxnFs fs;
+            wrote = FileTxn_Replace(fs, tmp, path, false) == TXN_OK;
+        }
+        DeleteFileA(tmp);
         if (!wrote) {
             fclose(src);
-            SetErr(err, errCap, "No se pudo escribir %s", entries[i].name);
+            SetErr(err, errCap, MT_M_WRITE_FILE, entries[i].name);
             return false;
         }
         SetProgressValue(82l + static_cast<long>((i + 1ul) * 16ul / count));
@@ -907,7 +948,7 @@ static bool InstallPackFile(const char* firmwareDir, const char* tempPath,
     fclose(src);
 
     // Limpieza selectiva de sobrantes del pack anterior y nuevo manifiesto.
-    CleanupObsoletePackFiles(firmwareDir, entries, count, manifest);
+    if (g_base == 0) CleanupObsoletePackFiles(firmwareDir, entries, count, manifest);
     WritePackManifest(firmwareDir, manifest, manifest.packName, entries, count);
     return true;
 }
@@ -916,18 +957,17 @@ static bool DownloadPack(const char* firmwareDir, const FirmwareManifest& m,
                          char* tempPath, size_t tempPathCap,
                          char* err, size_t errCap) {
     if (!JoinPath(firmwareDir, "firmware.pack.tmp", tempPath, tempPathCap)) {
-        SetErr(err, errCap, "Ruta temporal demasiado larga");
+        SetErr(err, errCap, MT_M_PATH_LONG);
         return false;
     }
     DeleteIfExists(tempPath);
     FILE* f = fopen(tempPath, "wb");
     if (!f) {
-        SetErr(err, errCap, "No se pudo crear archivo temporal");
+        SetErr(err, errCap, MT_M_TEMP_CREATE);
         return false;
     }
     char url[512];
-    _snprintf(url, sizeof(url) - 1u, "%s%s", kFirmwareReleaseBase, m.packName);
-    url[sizeof(url) - 1u] = '\0';
+    FirmwareUrl(g_base, m.packName, url, sizeof(url));
     char sha[65];
     char httpErr[256];
     httpErr[0] = '\0';
@@ -940,18 +980,18 @@ static bool DownloadPack(const char* firmwareDir, const FirmwareManifest& m,
                                     httpErr, sizeof(httpErr));
     if (fclose(f) != 0) {
         DeleteIfExists(tempPath);
-        SetErr(err, errCap, "No se pudo cerrar el pack descargado");
+        SetErr(err, errCap, MT_M_TEMP_CLOSE);
         return false;
     }
     if (!ok) {
         DeleteIfExists(tempPath);
-        SetErr(err, errCap, "Descarga de %s: %s", m.packName,
-               httpErr[0] ? httpErr : "error de red/TLS");
+        SetErr(err, errCap, MT_M_DOWNLOAD_OF, m.packName,
+               httpErr[0] ? httpErr : MsgArg(MT_M_NET_ERROR).s);
         return false;
     }
     if (_stricmp(sha, m.shaPack) != 0) {
         DeleteIfExists(tempPath);
-        SetErr(err, errCap, "SHA256 del pack incorrecto");
+        SetErr(err, errCap, MT_M_SHA_BAD, m.packName);
         return false;
     }
     return true;
@@ -960,7 +1000,7 @@ static bool DownloadPack(const char* firmwareDir, const FirmwareManifest& m,
 static bool FirmwareWorker(char* err, size_t errCap) {
     char firmwareDir[260];
     if (!ResolveFirmwareDir(g_startPluginPath, firmwareDir, sizeof(firmwareDir))) {
-        SetErr(err, errCap, "No se pudo preparar Apps\\\\AnyLink 360\\\\firmware");
+        SetErr(err, errCap, MT_M_PREPARE_DIR, "Apps\\AnyLink 360\\firmware");
         return false;
     }
     EnterCriticalSection(&g_lock);
@@ -969,48 +1009,48 @@ static bool FirmwareWorker(char* err, size_t errCap) {
     LeaveCriticalSection(&g_lock);
 
     SetProgressValue(1l);
-    SetStateLocked(ANYLINK_FIRMWARE_CHECKING, "Consultando firmware.txt en GitHub Releases...");
+    SetStateLocked(ANYLINK_FIRMWARE_CHECKING, MT_M_FW_CHECKING);
     FirmwareManifest manifest;
     if (!FetchManifest(manifest, err, errCap)) return false;
     SetVersionLocked(manifest.versionText, manifest.fileCount);
     SetProgressValue(3l);
 
-    SetStateLocked(ANYLINK_FIRMWARE_DOWNLOADING, "Descargando %s...", manifest.packName);
+    SetStateLocked(ANYLINK_FIRMWARE_DOWNLOADING, MT_M_DOWNLOADING, manifest.packName);
     char tempPath[260];
     if (!DownloadPack(firmwareDir, manifest, tempPath, sizeof(tempPath), err, errCap))
         return false;
 
-    SetStateLocked(ANYLINK_FIRMWARE_VERIFYING, "Verificando SHA256 y extrayendo el pack por streaming...");
+    SetStateLocked(ANYLINK_FIRMWARE_VERIFYING, MT_M_FW_VERIFYING);
     SetProgressValue(78l);
 
     // Verificar tamano declarado contra firmware.txt (SHA256 ya validado en DownloadPack).
     FILE* fsz = fopen(tempPath, "rb");
     if (!fsz) {
-        SetErr(err, errCap, "No se pudo abrir el pack descargado");
+        SetErr(err, errCap, MT_M_PACK_OPEN);
         DeleteIfExists(tempPath);
         return false;
     }
     if (fseek(fsz, 0L, SEEK_END) != 0) {
         fclose(fsz);
         DeleteIfExists(tempPath);
-        SetErr(err, errCap, "No se pudo leer el tamano del pack");
+        SetErr(err, errCap, MT_M_PACK_SIZE_READ);
         return false;
     }
     const long sizeLong = ftell(fsz);
     fclose(fsz);
     if (sizeLong <= 0L || static_cast<unsigned long long>(sizeLong) > kMaxPackBytes) {
         DeleteIfExists(tempPath);
-        SetErr(err, errCap, "Tamano de pack invalido");
+        SetErr(err, errCap, MT_M_PACK_SIZE_BAD);
         return false;
     }
     if (manifest.hasSize &&
         static_cast<unsigned long long>(sizeLong) != manifest.sizePack) {
         DeleteIfExists(tempPath);
-        SetErr(err, errCap, "El tamano del pack no coincide con firmware.txt");
+        SetErr(err, errCap, MT_M_FW_SIZE_DIFF);
         return false;
     }
 
-    SetStateLocked(ANYLINK_FIRMWARE_INSTALLING, "Instalando %lu archivos de firmware...",
+    SetStateLocked(ANYLINK_FIRMWARE_INSTALLING, MT_M_FW_INSTALLING,
                    manifest.fileCount);
     const bool installed = InstallPackFile(firmwareDir, tempPath,
                                            static_cast<unsigned long long>(manifest.fileCount),
@@ -1020,7 +1060,7 @@ static bool FirmwareWorker(char* err, size_t errCap) {
 
     SetProgressValue(100l);
     SetStateLocked(ANYLINK_FIRMWARE_DONE_REBOOT,
-                   "Firmware actualizado (%lu archivos). Reinicia la consola para cargarlo.",
+                   MT_M_FW_DONE,
                    manifest.fileCount);
     ManagerLog("[FIRMWARE] Paquete v%s instalado en %s (%lu archivos).",
                manifest.versionText, firmwareDir, manifest.fileCount);
@@ -1032,8 +1072,10 @@ static DWORD WINAPI FirmwareThreadProc(LPVOID) {
     err[0] = '\0';
     ManagerLog("[FIRMWARE] Iniciando descarga de firmware desde GitHub Releases.");
     if (!FirmwareWorker(err, sizeof(err))) {
-        SetStateLocked(ANYLINK_FIRMWARE_ERROR, "%s", err[0] ? err : "Error desconocido");
-        ManagerLog("[FIRMWARE] ERROR: %s", err[0] ? err : "desconocido");
+        if (!err[0]) UiMsgSet(err, sizeof(err), MT_M_UNKNOWN_ERROR);
+        SetStateMsg(ANYLINK_FIRMWARE_ERROR, err);
+        char text[400];
+        ManagerLog("[FIRMWARE] ERROR: %s", UiMsgLog(err, text, sizeof(text)));
     }
     InterlockedExchange(&g_busy, 0);
     return 0;
@@ -1045,9 +1087,7 @@ void AnyLinkFirmware_Init() {
     EnsureLock();
     EnterCriticalSection(&g_lock);
     memset(&g_snapshot, 0, sizeof(g_snapshot));
-    _snprintf(g_snapshot.message, sizeof(g_snapshot.message) - 1u,
-              "Listo para descargar el paquete de firmware desde GitHub Releases.");
-    g_snapshot.message[sizeof(g_snapshot.message) - 1u] = '\0';
+    UiMsgSet(g_snapshot.message, sizeof(g_snapshot.message), MT_M_FW_READY);
     LeaveCriticalSection(&g_lock);
     SetProgressValue(0);
 }
@@ -1073,9 +1113,7 @@ bool AnyLinkFirmware_Start(const char* pluginPath) {
     _snprintf(g_startPluginPath, sizeof(g_startPluginPath) - 1u, "%s", pluginPath ? pluginPath : "");
     g_startPluginPath[sizeof(g_startPluginPath) - 1u] = '\0';
     memset(&g_snapshot, 0, sizeof(g_snapshot));
-    _snprintf(g_snapshot.message, sizeof(g_snapshot.message) - 1u,
-              "Iniciando descarga del paquete de firmware...");
-    g_snapshot.message[sizeof(g_snapshot.message) - 1u] = '\0';
+    UiMsgSet(g_snapshot.message, sizeof(g_snapshot.message), MT_M_FW_STARTING);
     g_snapshot.state = ANYLINK_FIRMWARE_CHECKING;
     LeaveCriticalSection(&g_lock);
     SetProgressValue(0);
@@ -1084,7 +1122,7 @@ bool AnyLinkFirmware_Start(const char* pluginPath) {
     DWORD tid = 0u;
     HANDLE th = CreateThread(NULL, 256u * 1024u, FirmwareThreadProc, NULL, 0u, &tid);
     if (!th) {
-        SetStateLocked(ANYLINK_FIRMWARE_ERROR, "No se pudo iniciar el hilo de firmware");
+        SetStateLocked(ANYLINK_FIRMWARE_ERROR, MT_M_THREAD_FAIL);
         InterlockedExchange(&g_busy, 0);
         return false;
     }

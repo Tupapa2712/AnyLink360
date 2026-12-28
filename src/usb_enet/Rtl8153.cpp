@@ -943,6 +943,10 @@ BOOL CRtl8153::UsesInterruptLinkStatus() const {
     return TRUE;
 }
 
+BOOL CRtl8153::RefillsParkedRequests() const {
+    return TRUE;
+}
+
 BOOL CRtl8153::ProcessInterruptLinkStatus(CUsbEnet* Device, const BYTE* Data, DWORD Length) {
     TRAP_THREAD(Device->LockOwnerThread);
 
@@ -1003,6 +1007,8 @@ VOID CRtl8153::RunTimer(CUsbEnet* Device) {
         } else if ((Device->Flags & ReceiveRunning) != 0 &&
                    Device->GetReceiveInFlightCount() < RECV_PACKET_COUNT) {
             Device->SchedulePipeResetOnUsbCpu(0, TRUE);
+        } else if (Device->IsInterruptLinkStatusParked()) {
+            Device->SchedulePipeResetOnUsbCpu(0, FALSE);
         }
 
         if (CurrentTick - m_LastLinkPollTick >= 1000) {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_chipset.h"
 #include "firmware_store.h"
 #include "logger.h"
@@ -365,9 +366,13 @@ bool BtIntel_LoadFirmware(BtChipsetContext* ctx) {
     ddcName[0] = '\0';
     if (ctx->cfgOverride && ctx->cfgOverride[0]) {
         _snprintf(ddcName, sizeof(ddcName) - 1u, "%s", ctx->cfgOverride);
-    } else if (haveBootParams && (hwVariant == 0x0Bu || hwVariant == 0x0Cu)) {
-        _snprintf(ddcName, sizeof(ddcName) - 1u, "ibt-%u-%u.ddc",
-                  static_cast<unsigned>(hwVariant), static_cast<unsigned>(devRevid));
+    } else if (!useBseq) {
+        // Mismo nombre que el .sfi cargado, que ya lleva la revision del chip.
+        _snprintf(ddcName, sizeof(ddcName) - 1u, "%s", foundName);
+        ddcName[sizeof(ddcName) - 1u] = '\0';
+        char* ext = strstr(ddcName, ".sfi");
+        if (ext) memcpy(ext, ".ddc", 4u);
+        else ddcName[0] = '\0';
     }
     ddcName[sizeof(ddcName) - 1u] = '\0';
     if (ddcName[0]) {

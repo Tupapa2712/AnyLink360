@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Sincronizacion minima entre la instalacion de hooks de voz de AmpJack

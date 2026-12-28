@@ -1,0 +1,349 @@
+AnyLink 360 v6.0.0 - Third-party notices
+========================================
+
+AnyLink 360's own code is licensed under GPL-3.0-or-later (LICENSE). Who made each
+component, and what it is used for, is listed in CREDITS.md. In the packages both
+files are next to this one.
+
+IMPORTANT: this is a local test build. The license compatibility of the combined
+binaries is NOT resolved (GPL-2.0-only USB Ethernet code is linked together with
+GPL-3.0 code). The license of that code is unchanged: its authors would have to
+relicense it as GPL-2.0-or-later, or it has to be rewritten. Do not redistribute
+these binaries until that is settled.
+
+The license files of each component are in the sub-folders next to this file:
+  mousehook/   X360Remap (HB-Agadir), GPL-3.0; camera data partly from Xenia
+  ampjack/     AmpJack (Roasted-Codes), GPL-3.0-or-later; parts ported from xone
+               (GPL-2.0-or-later); xw.presets credit (ZaliaS); SADIE II data
+  micro-ecc/   micro-ecc (Kenneth MacKay), BSD-2-Clause; also used by WPA3 (src/wifi)
+  usb_enet/    CUsbEnet (proferabg) and NetUsb360 (marcusisdahl), GPL-2.0-only
+  xkelib/      xkelib, MIT
+  XboxTLS/     XboxTLS (Jakob Rangel), MIT
+  qrcodegen/   QR Code generator 1.8.0 (Project Nayuki), MIT
+  hostap/      hostap / wpa_supplicant (Jouni Malinen and contributors), BSD-3-Clause:
+               reference for AnyLink's own WPA2/WPA3 supplicant (src/wifi)
+  rtw88/       rtw88 (Realtek Corporation and contributors), BSD-3-Clause:
+               Realtek Wi-Fi driver (src/wifi/rtw88, firmware/wifi/*_tables.bin)
+  mt76/        mt76 (Felix Fietkau, Lorenzo Bianconi, Stanislaw Gruszka, MediaTek Inc.
+               and contributors), BSD-3-Clause-Clear: MediaTek Wi-Fi driver
+               (src/wifi/mt76)
+  SDL/         SDL (Sam Lantinga; Valve Corporation), zlib license, modified: controller
+               type table (src/pad_types_sdl.h) and Switch HD rumble (src/rumble_hd.h)
+  SDL_GameControllerDB/
+               SDL_GameControllerDB (its contributors), zlib license, converted: known
+               controller list (pads.db, made by scripts/gen_pad_base.py)
+  firmware/    terms of the Realtek, Intel, MediaTek and Broadcom firmware files
+
+Facts only (no code copied): other device VID:PID lists and controller packets from SDL
+(zlib license), vibration packets of the Linux HID and xpad drivers (GPL-2.0-or-later,
+https://github.com/torvalds/linux) and
+instrument data from PlasticBand by TheNathannator (documentation, CC BY-SA 4.0,
+https://github.com/TheNathannator/PlasticBand), including the Xbox One guitar report.
+USB IDs of the raphnet Wii adapters (Raphael Assenat, https://www.raphnet.net) come from the
+public USB ID list. The phone network driver follows the public Remote NDIS (Microsoft) and
+CDC ECM / NCM (USB-IF) specifications.
+Wii Remote and extension protocol facts come from WiiBrew (https://wiibrew.org) and the
+Linux hid-wiimote driver (GPL-2.0-or-later). The Title ID and default controls of
+HarissaCube (kernel64, GPL-2.0-only, https://github.com/kernel64/HarissaCube) and the
+input names and es_input.cfg layout of RetroBat's EmulationStation (MIT, Alec Lofquist)
+are facts too. The controller drawings (manager/pads) are AnyLink's own work.
+Title IDs of the Rock Band and Guitar Hero games come from x360db
+(https://github.com/xenia-manager/x360db) and the Xenia compatibility lists.
+USB VID:PID of Wi-Fi adapters come from rtw88 (see rtw88/ above,
+https://github.com/lwfinger/rtw88), mt76 (see mt76/ above,
+https://github.com/openwrt/mt76) and aic8800 (AICSemi, packaged by Radxa, license
+unclear, https://github.com/radxa-pkg/aic8800). Facts about the AIC8800 mode switch
+come from https://github.com/olamellberg/AIC8800D80 (Copyright (c) 2025 Ola Mellberg,
+MIT; SCSI command of the 1111:1111 clone), https://github.com/shenmintao/aic8800d80
+(shenmintao), https://github.com/wilodxd/aic8800d81-linux-bluetooth (wilodxd) and the
+Olimex USB-WIFI6-5G guide
+(https://www.olimex.com/Products/USB-Modules/WiFi/USB-WIFI6-5G/resources/AICSemi-a69c-8d81-Olimage-guide.pdf).
+No code from aic8800 or the mode switch sources is included here. The AIC8800D80 firmware loader and Wi-Fi driver
+(src/wifi/aic8800, src/bt_chipset_aic.cpp) are AnyLink code written from the protocol,
+message numbers, field layouts, addresses and values seen in the aic8800 reference (Copyright (C) AICSemi, license
+unclear). Its AIC8800D80 firmware is described next.
+
+AIC8800D80 firmware - redistribution license UNCLEAR
+  Owner: AICSemi.
+  Source: https://github.com/radxa-pkg/aic8800, commit
+  d0b8883ce132d1d80b81ba1677a62ddf1f1d2cd9, folder
+  src/USB/driver_fw/fw/aic8800D80/ (USB variant).
+  The repository has no license text for these binaries. Its debian/copyright
+  states GPL-2 for src/* (copyright Radxa), and no source code of the firmware is
+  offered. No license is claimed here. The files are in this local test package
+  by the maintainer's decision; whether they may be redistributed must be settled
+  before publishing.
+  Files (SHA-256, bytes):
+    fmacfw_8800d80_h_u02.bin
+      c5c8c774dfae93aed71f8da7489e35159192135e4929591ea8a945b76deba6bd  358640
+    fmacfw_8800d80_u02.bin
+      23f2bed2ac0e8f7bda8f36df7defd30d9b928c97867f6f0f01f28d89dd78d670  358072
+    fw_adid_8800d80_u02.bin
+      a526cbd02fcdc495f049f3ad6b5933cb08cd984b16790c716a060d582fee1a56  1708
+    fw_patch_8800d80_u02.bin
+      f0e2f5bbc17bc327ca7f1574ff55370dfd863d931514347bb4abc18a74f6218f  32700
+    fw_patch_8800d80_u02_ext0.bin
+      ca738f5ea5aca6021c4f48b60ff35e835dfdaf072a8490e3ba8ba0a42440e3e5  16136
+    fw_patch_table_8800d80_u02.bin
+      9decb77435b7e9713e33e32da483d683b7329ed93b672b2d1b134031d7da5f67  1384
+  Files for chips with MCU revision 1, same owner and same unclear license, from
+  https://github.com/shenmintao/aic8800d80 branch legacy-mcu1, commit
+  13c0c77520e42fe33978a29976d5c9ea8a20ccc4, folder fw/aic8800D80/ (imported there
+  from radxa-pkg/aic8800 254d47e6; "_mcu1" added to the names):
+    fmacfw_8800d80_u02_mcu1.bin
+      1ec680c2b63dcaa0e5d33c5fb6d1857d030f8145c05c385e243760388a61a0da  327037
+    fw_patch_8800d80_u02_mcu1.bin
+      3c5fa5bb678b835adbe42cfe0326074cf8aa5c6d3b93d16d2943b63ad4106b72  25300
+    fw_patch_table_8800d80_u02_mcu1.bin
+      58c07eb4c79de6e6beff683686495dec152688f7de59816cfbe71a0c664ca7c8  984
+Facts about the network interface of kernel 17559 used by the Wi-Fi bridge
+(src/wifi/net_bridge*, src/nic_arbiter.*) come from CUsbEnet (proferabg,
+https://github.com/proferabg/CUsbEnet) and NetUsb360 (marcusisdahl,
+https://github.com/marcusisdahl/NetUsb360), both GPL-2.0-only. The bridge contains
+no code from them; their code is only in the USB Ethernet files listed above.
+
+SADIE II database (University of York), Apache License 2.0:
+full text in ampjack/Apache-2.0.txt, changes described in ampjack/NOTICE.
+
+The Realtek Wi-Fi driver files in src/wifi/rtw88 marked BSD-3-Clause are ported from
+rtw88, commit f1dd7c3a5b87, which offers GPL-2.0 OR BSD-3-Clause. Its chip tables were
+converted to data files (rtw*_tables.bin) by scripts/gen_rtw_tables.py.
+
+The MediaTek Wi-Fi driver files in src/wifi/mt76 marked BSD-3-Clause-Clear are ported
+from mt76, commit ddead0a725de. Nothing comes from its mt76x0 folder (GPL-2.0-only).
+The older mt76 definitions that reach AnyLink through xone and AmpJack
+(src/ampjack/core/mt76_defs.h) keep their own GPL-2.0-or-later header.
+
+Bluetooth firmware files (Realtek, Intel, MediaTek, Broadcom), the Realtek Wi-Fi
+firmware (rtw*_fw.bin) and the MediaTek Wi-Fi firmware (WIFI_*MT7961*.bin, mt7662u*.bin),
+both from linux-firmware commit 6569e83cfaab, remain the property
+of their vendors and keep their own terms (firmware/); they are not GPL. Realtek,
+Intel and MediaTek files come from linux-firmware. The three Broadcom .hcd files are
+identical to those of https://github.com/winterheart/broadcom-bt-firmware; the
+agreement published with them is personal and does not grant redistribution, so
+their place in the packages is still to be decided.
+
+Credited components without their own sub-folder:
+  Xbox360-Series-Controllers-Native (Jacckii), GPL-3.0: the project AmpJack was
+      forked from. Same license text as ampjack/LICENSE and LICENSE.
+  hiddriver360 (EinTim23), GPL-3.0: USB driver structure layouts
+      (src/ampjack/xbox360/usbd.h). Same license text as LICENSE. The rapidjson
+      copy that hiddriver360 bundles is not part of AnyLink.
+  Rock Band 4 guitar support (NinjaStyle82, pull request #69): contributed to
+      AnyLink 360 under GPL-3.0-or-later.
+  HG-ERIK (Bluetooth-Only-AnyLink): ideas only; no code included.
+
+The full texts of the remaining notices follow.
+
+------------------------------------------------------------------------
+wireless-regdb (ISC) - Wi-Fi channels and power limits by country (src/wifi/wifi_regdb.h)
+https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git
+------------------------------------------------------------------------
+Copyright (c) 2008, Luis R. Rodriguez <mcgrof@gmail.com>
+Copyright (c) 2008, Johannes Berg <johannes@sipsolutions.net>
+Copyright (c) 2008, Michael Green <Michael.Green@Atheros.com>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+------------------------------------------------------------------------
+btmtk (ISC) - reference for the MediaTek Bluetooth loader (src/bt_chipset_mediatek.cpp)
+https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git, drivers/bluetooth/btmtk.c
+------------------------------------------------------------------------
+Copyright (C) 2021 MediaTek Inc.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+------------------------------------------------------------------------
+Xenia / Xenia Canary (BSD-3-Clause) - camera data imported through X360Remap
+------------------------------------------------------------------------
+Copyright (c) 2015, Ben Vanik.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the project nor the
+      names of its contributors may be used to endorse or promote products
+      derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL BEN VANIK BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------
+pploader (proferabg), MIT - loads the Peer Pressure build; no code copied
+------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 proferabg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+UsbdSecPatch (InvoxiPlayGames), MIT
+------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2022 InvoxiPlayGames
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+XInputCapsPatch (dispew), MIT
+------------------------------------------------------------------------
+# License
+
+MIT License
+
+Copyright (c) 2026 Dispew
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+BearSSL (Thomas Pornin), MIT
+------------------------------------------------------------------------
+Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+Blue360 (Juan Sebastian Rodriguez Casas), MIT
+Only device data: the button order and HID test descriptors of two USB pads
+(https://github.com/sebastian09781/Blue360, commit 5f62289). No code copied.
+------------------------------------------------------------------------
+Copyright (c) 2026 Juan Sebastian Rodriguez Casas (sebastian09781)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+------------------------------------------------------------------------
+stb_image (Sean Barrett), MIT alternative
+------------------------------------------------------------------------
+ALTERNATIVE A - MIT License
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

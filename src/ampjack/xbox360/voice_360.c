@@ -1510,9 +1510,17 @@ void xv_poll(void)
 		g_ev_lost++;
 	if (g_xv.applied_stage && now - g_last_summary >= 10000) {
 		struct xv_pad_status *ps = &g_xv.pads[0];
+		/* Solo si algo ha cambiado: sin nadie hablando repetia la misma linea
+		 * cada 10 s toda la partida. */
+		static u32 last_sum;
+		const u32 sum = g_xv.calls_present + g_xv.calls_submit * 3u + g_xv.calls_close * 5u +
+				ps->cap_done * 7u + ps->ren_done * 11u + ps->mic_dropped * 13u +
+				ps->ear_underrun * 17u;
+		const int changed = sum != last_sum;
 
 		g_last_summary = now;
-		if (g_xv.calls_submit || g_xv.calls_present)
+		last_sum = sum;
+		if (changed && (g_xv.calls_submit || g_xv.calls_present))
 			xa_log("voice: calls present %u submit %u close %u (ours %u/%u/%u); pad 0: "
 			       "capture %u done %u bytes %u, render %u done %u bytes %u, dropped %u, "
 			       "underrun %u\n", g_xv.calls_present, g_xv.calls_submit, g_xv.calls_close,

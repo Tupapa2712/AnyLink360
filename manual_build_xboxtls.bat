@@ -1,3 +1,4 @@
+@rem SPDX-License-Identifier: GPL-3.0-or-later
 @echo off
 setlocal
 set XEDK=C:\Program Files (x86)\Microsoft Xbox 360 SDK

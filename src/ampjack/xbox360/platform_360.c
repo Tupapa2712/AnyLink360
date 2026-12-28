@@ -74,7 +74,7 @@ static struct kdpc360 call_dpc;
 static struct usbd_call calls[CALL_RING];
 static volatile LONG call_head;
 static volatile u32 call_tail; /* head: multi-producer CAS, tail: the DPC's */
-static volatile u32 direct_mode; /* 1 = ejecutar en el hilo, sin DPC de 17559 */
+static volatile u32 follow_cpu;  /* 1 = la CPU del DPC sale de Aj_UsbdProcessor */
 
 static void fail_xfer(struct xa_xfer *x, long status)
 {
@@ -143,9 +143,9 @@ void XaCallDpc(struct kdpc360 *dpc, void *context, void *arg1, void *arg2)
 	drain_calls();
 }
 
-void xa_usbd_set_direct(int on)
+void xa_usbd_follow_cpu(int on)
 {
-	direct_mode = on ? 1u : 0u;
+	follow_cpu = on ? 1u : 0u;
 }
 
 void xa_usbd_calls_init(void)
@@ -158,32 +158,6 @@ static void post_fn(u32 op, struct xa_usb *usb, void *node, struct xa_xfer *x,
 		    void (*fn)(void *))
 {
 	struct usbd_call *c = NULL;
-
-	if (direct_mode) {
-		bool stale = usb && (usb->gone || usb->node != node);
-
-		switch (op) {
-		case CALL_QUEUE:
-			if (stale)
-				fail_xfer(x, -XA_ENODEV);
-			else
-				usbd.queue_async_transfer(node, x);
-			break;
-		case CALL_CANCEL:
-			if (!stale)
-				usbd.cancel_async_transfer(x);
-			break;
-		case CALL_RESET:
-			if (!stale)
-				usbd.reset_device(node, 1);
-			break;
-		case CALL_RUN:
-			if (fn)
-				fn(node);
-			break;
-		}
-		return;
-	}
 
 	for (;;) {
 		LONG h = call_head;
@@ -206,6 +180,8 @@ static void post_fn(u32 op, struct xa_usb *usb, void *node, struct xa_xfer *x,
 			break;
 		}
 	}
+	if (follow_cpu)
+		call_dpc.target_processor = Aj_UsbdProcessor();
 	/* already queued is fine: that run drains this entry too */
 	ke_dpc.insert(&call_dpc, 0, 0);
 }
@@ -331,8 +307,15 @@ long XaInDone(struct usbd_transfer *t, long status)
 	/* straight back to Usbd, as xone resubmits its URBs; not after a cancel or once the
 	 * device is going away (Usbd completes everything with an error status then) */
 	if ((u32)status != STATUS_CANCELLED && usb && usb->node && !usb->gone && !usb->broken) {
-		prep_in(x);
-		usbd.queue_async_transfer(usb->node, x);
+		if (in_park_requeue(&x->park, status)) {
+			prep_in(x);
+			usbd.queue_async_transfer(usb->node, x);
+		} else {
+			BARRIER();
+			x->done = 1; /* before parked: the thread re-queues it once it sees that */
+			BARRIER();
+			x->park.parked = 1;
+		}
 	} else {
 		BARRIER();
 		x->done = 1;
@@ -359,10 +342,30 @@ int xa_usb_start_in(struct xa_usb *usb, struct xa_xfer *x, u8 ep, u8 *buf, u32 s
 	x->buffer = buf;
 	x->size = size;
 	x->ep = ep;
+	memset(&x->park, 0, sizeof(x->park));
 	prep_in(x);
 	BARRIER();
 	post(CALL_QUEUE, usb, usb->node, x);
 	return 0;
+}
+
+static void in_service_one(struct xa_usb *usb, struct xa_xfer *x, u32 now)
+{
+	if (!in_park_due(&x->park, now))
+		return;
+	prep_in(x);
+	BARRIER();
+	post(CALL_QUEUE, usb, usb->node, x);
+}
+
+void xa_usb_in_service(struct xa_usb *usb, u32 now)
+{
+	if (!usb->node || usb->gone || usb->broken)
+		return;
+	for (int i = 0; i < XA_XFER_IN_COUNT; i++) {
+		in_service_one(usb, &usb->in_cmd[i], now);
+		in_service_one(usb, &usb->in_wlan[i], now);
+	}
 }
 
 int xa_usb_rx_next(const u8 **data, u8 *ep)
@@ -509,7 +512,7 @@ static void out_submit_tail(void)
 	struct xa_xfer *x;
 	u32 i;
 
-	if (!out_fifo_flat || out_inflight || out_head == out_tail)
+	if (!xa_out_async || !out_fifo_flat || out_inflight || out_head == out_tail)
 		return;
 	if (!out_usb || !out_usb->node || out_usb->gone || out_usb->broken)
 		return;
@@ -543,11 +546,38 @@ static void out_kick(void *arg) /* CALL_RUN on the DPC: start the FIFO if idle *
 	out_submit_tail();
 }
 
+static volatile int out_stopped;
+
+static void out_stop_dpc(void *arg) /* CALL_RUN: no completion is in out_submit_tail now */
+{
+	(void)arg;
+	out_stopped = 1;
+}
+
 void xa_usb_out_async(int on)
 {
+	if (!on && xa_out_async) {
+		struct xa_usb *usb = out_usb;
+
+		/* the last FIFO transfer may still be on the endpoint. The synchronous path
+		 * uses the same block, so wait for Usbd to let go of it (or cancel it) first */
+		out_stopped = 0;
+		xa_out_async = 0;
+		BARRIER();
+		xa_usbd_run(out_stop_dpc, NULL);
+		for (int i = 0; i < XA_CANCEL_TIMEOUT_MS && !out_stopped; i++)
+			xa_sleep_ms(1);
+		if (usb && xa_usb_out_pending(usb))
+			wait_done(usb, &usb->bulk_out);
+	}
 	out_head = out_tail = out_inflight = 0;
 	BARRIER();
 	xa_out_async = on;
+}
+
+int xa_usb_out_pending(const struct xa_usb *usb)
+{
+	return usb->bulk_out.c.t.buffer && !usb->bulk_out.done;
 }
 
 int xa_usb_bulk_out(struct xa_usb *usb, u8 ep, const void *data, int len)

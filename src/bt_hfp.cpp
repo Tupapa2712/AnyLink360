@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_hfp.h"
 #include "config_store.h"
 #include "logger.h"

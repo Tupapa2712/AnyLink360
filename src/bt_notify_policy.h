@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politica pura para el aviso de reconexion del dongle Bluetooth.

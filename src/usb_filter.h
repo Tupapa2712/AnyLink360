@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -16,6 +17,7 @@
 // ---------------------------------------------------------------------------
 
 bool UsbFilter_IsKnownGamepadVid(u16 vid);
+bool UsbFilter_IsRaphnetWii(u16 vid, u16 pid);
 
 // Lista blanca estricta para la re-enumeracion quirurgica en arranque en frio
 // de dongles 2.4 GHz (nunca 0x045E ni receptores desconocidos).
@@ -27,7 +29,8 @@ bool UsbFilter_IsColdBoot24GHzAllowlisted(u16 vid, u16 pid);
 bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid);
 
 // Detecta dongles AICSemi AIC8800D80 en modo almacenamiento USB/CD-ROM (#38).
-// Solo para diagnostico en el Manager; nunca se reclama ni se hace mode-switch.
+// Este filtro solo diagnostica: el cambio de modo lo decide Msw_Decide
+// (src/wifi/usb_modeswitch.cpp) antes de llegar aqui.
 bool UsbFilter_IsAicSemiStorage(u16 vid, u16 pid, u8 devClass);
 
 bool UsbFilter_ShouldClaim(

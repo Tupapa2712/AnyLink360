@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "remap.h"
 #include "logger.h"
 
@@ -78,6 +79,13 @@ void Remap_GetAll(u8* outTargets) {
 void Remap_SetAll(const u8* targets) {
     if (!targets) return;
     memcpy(g_map, targets, REMAP_COUNT);
+}
+
+bool Remap_IsCustom() {
+    u8 any = g_swapAB;
+    for (int i = 0; i < REMAP_COUNT; ++i) any |= g_map[i];
+    for (int i = 0; i < REMAP_AXIS_COUNT; ++i) any |= static_cast<u8>(g_axisSrc[i] | g_axisInv[i]);
+    return any != 0u;
 }
 
 void Remap_Apply(HidPadState& pad) {

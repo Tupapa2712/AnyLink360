@@ -1,15 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Empaqueta los artefactos ya compilados de AnyLink 360:
 #   - actualiza Apps\AnyLink 360 Manager\default.xex
 #   - actualiza el Manager ZIP y el payload del instalador
 #   - reconstruye el instalador de PC
-#   - genera update.txt y el Manager XEX plano con make_update_assets.ps1
+#   - genera update_manifest.json, SHA256SUMS.txt, update.txt y el Manager XEX plano con make_update_assets.ps1
 #
 # Uso (despues de compilar plugins y Manager):
 #   powershell -ExecutionPolicy Bypass -File .\package_release.ps1
 param(
     [string]$Version = "",
     [string]$BuildId = "",
-    [switch]$TestPackage
+    [switch]$TestPackage,
+    # Todo a esta carpeta (work\ y dist\) sin tocar Apps\, installer\, dist\ ni la raiz.
+    [string]$OutDir = "",
+    [string]$MinVersion = "4.1.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,9 +36,16 @@ if (-not (Test-Path -LiteralPath $mgrSrc)) {
     throw "Falta $mgrSrc. Ejecuta manual_build_manager.bat y manager_xex.bat."
 }
 
-$appsMgr = Join-Path $root "Apps\AnyLink 360 Manager\default.xex"
-New-Item -ItemType Directory -Path (Split-Path -Parent $appsMgr) -Force | Out-Null
-Copy-Item -LiteralPath $mgrSrc -Destination $appsMgr -Force
+if ($OutDir) {
+    $OutDir = [System.IO.Path]::GetFullPath($OutDir)
+    $work = Join-Path $OutDir "work"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+} else {
+    $work = $root
+    $appsMgr = Join-Path $root "Apps\AnyLink 360 Manager\default.xex"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $appsMgr) -Force | Out-Null
+    Copy-Item -LiteralPath $mgrSrc -Destination $appsMgr -Force
+}
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -52,55 +63,49 @@ function Replace-ZipEntry([string]$zipPath,[string]$entryName,[string]$filePath)
     }
 }
 
-$managerZipCandidates = @(
-    (Join-Path $root "AnyLink360_Manager_v$Version.zip"),
-    (Join-Path $root "AnyLink360_Manager_v$shortVersion.zip")
-)
-$managerZip = $null
-foreach ($candidate in $managerZipCandidates) {
-    if (Test-Path -LiteralPath $candidate) { $managerZip = $candidate; break }
-}
-if (-not $managerZip) {
-    throw "Falta el Manager ZIP (AnyLink360_Manager_v$shortVersion.zip)."
-}
+# Los dos ZIP se crean de cero: nada de una version anterior puede quedarse dentro.
+$managerZip = Join-Path $work "AnyLink360_Manager_v$shortVersion.zip"
+$payload = if ($OutDir) { Join-Path $work "payload.zip" } else { Join-Path $root "installer\payload.zip" }
+foreach ($z in @($managerZip, $payload)) { if (Test-Path -LiteralPath $z) { Remove-Item -LiteralPath $z -Force } }
+Replace-ZipEntry $managerZip "Apps\AnyLink 360\xw.presets" (Join-Path $root "xw.presets")
+Replace-ZipEntry $managerZip "Apps\AnyLink 360\pads.db" (Join-Path $root "pads.db")
 Replace-ZipEntry $managerZip "Apps\AnyLink 360 Manager\default.xex" $mgrSrc
 
-$payload = Join-Path $root "installer\payload.zip"
-if (-not (Test-Path -LiteralPath $payload)) {
-    throw "Falta $payload"
-}
 Replace-ZipEntry $payload "Apps\AnyLink 360 Manager\default.xex" $mgrSrc
+Replace-ZipEntry $payload "Apps\AnyLink 360\xw.presets" (Join-Path $root "xw.presets")
+Replace-ZipEntry $payload "Apps\AnyLink 360\pads.db" (Join-Path $root "pads.db")
 
-# Sincronizar los 60 firmwares vigentes en el payload (excluye xone_dongle/FW_ACC)
+# Licencias propias y de terceros: viajan con el payload y con el ZIP del Manager
+# (ver docs\THIRD_PARTY_NOTICES.txt). Origen en el repo -> ruta dentro de licenses\.
+. (Join-Path $root "scripts\pack_lib.ps1")
+$licenses = Get-LicenseList
+foreach ($pair in $licenses) {
+    $licPath = Join-Path $root $pair[0]
+    if (-not (Test-Path -LiteralPath $licPath)) { throw "Falta $licPath (licencia)" }
+    Replace-ZipEntry $payload ("Apps\AnyLink 360\licenses\" + $pair[1]) $licPath
+    Replace-ZipEntry $managerZip ("Apps\AnyLink 360\licenses\" + $pair[1]) $licPath
+}
+
+# Sincronizar los firmwares vigentes en el payload (excluye xone_dongle/FW_ACC). Los de
+# firmware\wifi van con los demas: el plugin los busca en las dos carpetas.
 $fwDir = Join-Path $root "firmware"
 if (Test-Path -LiteralPath $fwDir) {
-    $fwFiles = @(Get-ChildItem -LiteralPath $fwDir -File | Where-Object {
+    $fwFiles = @(Get-ChildItem -LiteralPath $fwDir, (Join-Path $fwDir "wifi") -File | Where-Object {
         ($_.Extension -ieq ".bin" -or $_.Extension -ieq ".hcd" -or
          $_.Extension -ieq ".sfi" -or $_.Extension -ieq ".ddc" -or
          $_.Extension -ieq ".bseq") -and
         $_.Name -notmatch '^(xone_dongle|FW_ACC)' -and
         $_.Name -notmatch '\.(bak|tmp)$'
     })
+    . (Join-Path $root "scripts\aic_fw.ps1")
+    $fwFiles += @(Get-AicFirmware -Root $root)
     foreach ($f in $fwFiles) {
         Replace-ZipEntry $payload ("firmware\" + $f.Name) $f.FullName
-    }
-    # Quitar del payload cualquier firmware obsoleto que ya no este en firmware\
-    $want = @{}
-    foreach ($f in $fwFiles) { $want[$f.Name.ToLowerInvariant()] = $true }
-    $zip = [System.IO.Compression.ZipFile]::Open($payload, [System.IO.Compression.ZipArchiveMode]::Update)
-    try {
-        $stale = @($zip.Entries | Where-Object {
-            $_.FullName -like 'firmware\*' -and
-            $want.ContainsKey([System.IO.Path]::GetFileName($_.FullName).ToLowerInvariant()) -eq $false
-        })
-        foreach ($e in $stale) { $e.Delete() }
-    } finally {
-        $zip.Dispose()
     }
 }
 
 # Assets HD v5.0 (Aurora + nxeart) tambien dentro del payload y del ZIP del Manager
-$assetNames = @("GCFFFF3601.asset", "BKFFFF3601.asset", "GLFFFF3601.asset")
+$assetNames = @("GCFFFF3601.asset", "BKFFFF3601.asset", "GLFFFF3601.asset", "SSFFFF3601.asset")   # SS es opcional
 foreach ($fn in $assetNames) {
     $assetPath = Join-Path $root "aurora_assets\$fn"
     if (Test-Path -LiteralPath $assetPath) {
@@ -117,48 +122,51 @@ if (Test-Path -LiteralPath $nxeartPath) {
 $rghBuild = Join-Path $root "build\AnyLink360_RGH.xex"
 $xeBuild  = Join-Path $root "build\AnyLink360_XeUnshackle.xex"
 $ppBuild  = Join-Path $root "build\AnyLink360_PeerPressure.xex"
-if (Test-Path -LiteralPath $rghBuild) {
-    Replace-ZipEntry $payload "AnyLink360_RGH.xex" $rghBuild
-}
-if (Test-Path -LiteralPath $xeBuild) {
-    Replace-ZipEntry $payload "AnyLink360_XeUnshackle.xex" $xeBuild
-}
-if (Test-Path -LiteralPath $ppBuild) {
-    Replace-ZipEntry $payload "AnyLink360_PeerPressure.xex" $ppBuild
-}
+Replace-ZipEntry $payload "AnyLink360_RGH.xex" $rghBuild
+Replace-ZipEntry $payload "AnyLink360_XeUnshackle.xex" $xeBuild
+Replace-ZipEntry $payload "AnyLink360_PeerPressure.xex" $ppBuild
 
+$publish = if ($OutDir) { Join-Path $work "publish" } else { Join-Path $root "installer\publish" }
+$extra = @()
+if ($OutDir) { $extra = @("-p:PayloadZip=$payload", "-p:BaseIntermediateOutputPath=$work\obj/", "-p:OutputPath=$work\bin/") }
 Push-Location (Join-Path $root "installer")
 try {
-    if (Test-Path -LiteralPath "publish") { Remove-Item -LiteralPath "publish" -Recurse -Force }
+    if (Test-Path -LiteralPath $publish) { Remove-Item -LiteralPath $publish -Recurse -Force }
     & dotnet publish -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true `
         -p:EnableCompressionInSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:IncludeAllContentForSelfExtract=true `
-        -o publish
+        @extra `
+        -o $publish
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish fallo" }
 } finally {
     Pop-Location
 }
 
-$publishedInstaller = Join-Path $root "installer\publish\AnyLink360_Installer.exe"
-$rootInstaller = Join-Path $root "AnyLink360_Installer.exe"
-try {
-    Copy-Item -LiteralPath $publishedInstaller -Destination $rootInstaller -Force -ErrorAction Stop
-} catch {
-    $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
-    $backup = Join-Path $root ("AnyLink360_Installer.exe.bak_" + $stamp)
-    Move-Item -LiteralPath $rootInstaller -Destination $backup -Force
-    Copy-Item -LiteralPath $publishedInstaller -Destination $rootInstaller -Force
+$publishedInstaller = Join-Path $publish "AnyLink360_Installer.exe"
+if (-not $OutDir) {
+    $rootInstaller = Join-Path $root "AnyLink360_Installer.exe"
+    try {
+        Copy-Item -LiteralPath $publishedInstaller -Destination $rootInstaller -Force -ErrorAction Stop
+    } catch {
+        $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
+        $backup = Join-Path $root ("AnyLink360_Installer.exe.bak_" + $stamp)
+        Move-Item -LiteralPath $rootInstaller -Destination $backup -Force
+        Copy-Item -LiteralPath $publishedInstaller -Destination $rootInstaller -Force
+    }
 }
 
-$updArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "make_update_assets.ps1"), "-Version", $Version)
+$updArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "make_update_assets.ps1"), "-Version", $Version, "-MinVersion", $MinVersion)
+if ($OutDir) { $updArgs += @("-OutDir", (Join-Path $OutDir "dist"), "-WorkDir", $work) }
 if ($BuildId) { $updArgs += @("-BuildId", $BuildId) }
 if ($TestPackage) { $updArgs += "-TestPackage" }
 & powershell @updArgs
 if ($LASTEXITCODE -ne 0) { throw "make_update_assets.ps1 fallo" }
 
-if ($TestPackage) {
+if ($OutDir) {
+    Write-Host "Paquete v$Version de prueba en $OutDir\dist (el repositorio no se ha tocado)"
+} elseif ($TestPackage) {
     $effBid = $BuildId
     if (-not $effBid) {
         $bidRaw = Get-Content -LiteralPath (Join-Path $root "src\build_id.h") -Raw

@@ -736,6 +736,8 @@ static bool geometry(const struct fb *fb, u32 cw, u32 ch, u32 anchor, struct geo
 		f = 1;
 	if (f > 3)
 		f = 3;
+	if (anchor == HP_ANCHOR_ANYLINK && f < 2)
+		f = 2;
 	while (f > 1 && (cw * f > sw || ch * f > sh))
 		f--;
 	if (cw * f > sw || ch * f > sh)
@@ -1852,6 +1854,10 @@ void hud_publish(const struct hud_state *s)
 	g_pub.seq++;
 	g_xh.publishes++;
 	g_xh.pub_visible = s->visible;
+#ifndef HUD_HOST_TEST
+	if (g_wake_ready && g_xh.thread && s->visible != HUD_HIDDEN)
+		KeSetEvent((KEVENT *)&g_draw_wake, 0, 0);
+#endif
 }
 
 void hud_publish_overlay(const struct hud_state *s)
@@ -2133,6 +2139,9 @@ static u8 *current_kthread(void)
 { return aj_current_kthread(); }
 
 /* woken by the hook at every swap (or every 100 ms); after hud_quiesce stops */
+#define HIDDEN_IDLE_MS 100
+void Aj_HudBeat(int running); /* ampjack_bridge.cpp */
+
 u32 XhDrawThread(void *context)
 {
 	u32 prio = 0;
@@ -2143,7 +2152,11 @@ u32 XhDrawThread(void *context)
 		/* only the mute mark up (it may be there for a whole match): its own wait */
 		u32 idle = g_work_vis == HUD_BADGE ? g_xh.badge_idle_ms : g_xh.idle_ms;
 
+		/* nothing to draw: the hook (each swap) and the publishers wake it */
+		if (g_work_vis == HUD_HIDDEN)
+			idle = HIDDEN_IDLE_MS;
 		idle = idle < 1 ? 1 : idle > 1000 ? 1000 : idle;
+		Aj_HudBeat(1);
 		int64_t timeout = -(int64_t)idle * 10000; /* relative, 100 ns units */
 		u32 want;
 
@@ -2185,6 +2198,7 @@ u32 XhDrawThread(void *context)
 		work(g_xh.spin_us > 8000 ? 8000 : g_xh.spin_us);
 		work_end(&g_thr_active);
 	}
+	Aj_HudBeat(0);
 	return 0;
 }
 

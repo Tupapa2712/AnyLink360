@@ -34,7 +34,7 @@
       <StringPooling>true</StringPooling>
       <PreprocessorDefinitions>NDEBUG;_XBOX;XBOX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>.;..\src;..\third_party\XboxTLS;..\third_party\XboxTLS\SSL;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>.;..\src;..\third_party\XboxTLS;..\third_party\XboxTLS\SSL;..\third_party\qrcodegen\compat;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>false</GenerateDebugInformation>
@@ -56,26 +56,86 @@
     <ClInclude Include="..\src\anylink_ipc.h" />
     <ClInclude Include="ftp_server.h" />
     <ClInclude Include="i18n.h" />
+    <ClInclude Include="manager_font.h" />
+    <ClInclude Include="ui_msg.h" />
+    <ClInclude Include="wifi_text.h" />
     <ClInclude Include="ipc_client.h" />
     <ClInclude Include="manager_https.h" />
       <ClInclude Include="manager_speedtest.h" />
       <ClInclude Include="manager_update.h" />
       <ClInclude Include="manager_firmware.h" />
-    <ClInclude Include="layout_images.h" />
+    <ClInclude Include="osk.h" />
+    <ClInclude Include="osk_layouts.h" />
+    <ClInclude Include="osk_view.h" />
+    <ClInclude Include="pad_art.h" />
+    <ClInclude Include="pad_art_data.h" />
+    <ClInclude Include="pad_cfg.h" />
+    <ClInclude Include="pad_draw.h" />
+    <ClInclude Include="pad_screen.h" />
+    <ClInclude Include="compact_ui.h" />
+    <ClInclude Include="profile_cfg.h" />
+    <ClInclude Include="profile_screen.h" />
+    <ClInclude Include="net_probe.h" />
+    <ClInclude Include="wizard_bt.h" />
+    <ClInclude Include="wizard_ui.h" />
+    <ClInclude Include="wizard_wifi.h" />
+    <ClInclude Include="backup_crypto.h" />
+    <ClInclude Include="backup_data.h" />
+    <ClInclude Include="backup_format.h" />
+    <ClInclude Include="backup_job.h" />
+    <ClInclude Include="backup_screen.h" />
+    <ClInclude Include="device_screen.h" />
+    <ClInclude Include="backup_task.h" />
+    <ClInclude Include="pad_view.h" />
+    <ClInclude Include="pad_wizard.h" />
     <ClInclude Include="renderer.h" />
+    <ClInclude Include="fw_local_copy.h" />
     <ClInclude Include="shaders_compiled.h" />
     <ClInclude Include="ui_audio.h" />
+    <ClInclude Include="ui_sound.h" />
+    <ClInclude Include="ui_sounds_data.h" />
     <ClInclude Include="update_trust_anchors.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="ftp_server.cpp" />
     <ClCompile Include="i18n.cpp" />
     <ClCompile Include="ipc_client.cpp" />
+    <ClCompile Include="ui_msg.cpp" />
+    <ClCompile Include="wifi_text.cpp" />
     <ClCompile Include="manager_app.cpp" />
     <ClCompile Include="manager_https.cpp" />
+    <ClCompile Include="..\third_party\qrcodegen\qrcodegen.c" />
       <ClCompile Include="manager_speedtest.cpp" />
       <ClCompile Include="manager_update.cpp" />
       <ClCompile Include="manager_firmware.cpp" />
+    <ClCompile Include="manager_installer.cpp" />
+    <ClCompile Include="manager_set.cpp" />
+    <ClCompile Include="..\src\pad_map_parse.cpp" />
+    <ClCompile Include="..\src\title_profile_parse.cpp" />
+    <ClCompile Include="osk.cpp" />
+    <ClCompile Include="osk_view.cpp" />
+    <ClCompile Include="pad_art.cpp" />
+    <ClCompile Include="pad_cfg.cpp" />
+    <ClCompile Include="pad_draw.cpp" />
+    <ClCompile Include="compact_ui.cpp" />
+    <ClCompile Include="pad_screen.cpp" />
+    <ClCompile Include="profile_cfg.cpp" />
+    <ClCompile Include="profile_screen.cpp" />
+    <ClCompile Include="net_probe.cpp" />
+    <ClCompile Include="wizard_bt.cpp" />
+    <ClCompile Include="wizard_ui.cpp" />
+    <ClCompile Include="wizard_wifi.cpp" />
+    <ClCompile Include="backup_crypto.cpp" />
+    <ClCompile Include="backup_data.cpp" />
+    <ClCompile Include="backup_format.cpp" />
+    <ClCompile Include="backup_job.cpp" />
+    <ClCompile Include="backup_screen.cpp" />
+    <ClCompile Include="device_screen.cpp" />
+    <ClCompile Include="backup_task.cpp" />
+    <ClCompile Include="..\src\wifi\wifi_ini.cpp" />
+    <ClCompile Include="..\src\wifi\wifi_crypto.cpp" />
+    <ClCompile Include="pad_view.cpp" />
+    <ClCompile Include="pad_wizard.cpp" />
     <ClCompile Include="renderer.cpp" />
     <ClCompile Include="stb_image_impl.cpp" />
     <ClCompile Include="ui_audio.cpp" />

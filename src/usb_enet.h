@@ -42,6 +42,8 @@ void UsbEnet_Shutdown();
 
 // Despachador USBD existente de AnyLink (usb_bt_driver.cpp).
 bool UsbEnet_IsReadyForUsb();
+// Adaptador de la tabla, lo este usando AnyLink o no. Solo lee los descriptores (DPC).
+bool UsbEnet_IsSupported(const unsigned char* ifDesc, const unsigned char* devDesc);
 bool UsbEnet_MatchDevice(const unsigned char* ifDesc, const unsigned char* devDesc);
 bool UsbEnet_TryQueueAddDevice(void* deviceNode, const void* driver, u16 vid, u16 pid, u16 bcd);
 void UsbEnet_RemoveDevice(void* deviceNode);

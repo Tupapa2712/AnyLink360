@@ -1,4 +1,5 @@
 #pragma once
+#include "../usb_enet_logic.h"
 #include "stdafx.h"
 
 class CUsbEnetChipset;
@@ -49,7 +50,14 @@ typedef struct _USBENET_DIAG_COUNTERS {
     DWORD PipeResets;
     NTSTATUS RxLastStatus;
     NTSTATUS TxLastStatus;
+    DWORD RxParked;
+    DWORD InterruptParked;
+    DWORD TxPending;
+    DWORD TxCompletes;
+    DWORD DetachTimeouts;
 } USBENET_DIAG_COUNTERS;
 
 VOID		UsbEnetGetDiagCounters(USBENET_DIAG_COUNTERS* Out);
+// PASSIVE: vuelca al log las primeras transferencias tras el enlace (diag_verbose=1).
+BOOL		UsbEnetPopTransferEvent(UsbEnetTransferTrace::Event* Out);
 VOID		UsbEnetNotePipeReset();

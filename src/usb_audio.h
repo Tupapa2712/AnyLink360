@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -34,6 +35,8 @@ struct UsbAudioRuntimeStatus {
 
 bool UsbAudio_Initialize();
 void UsbAudio_Shutdown();
+// Al descargar: retira los anillos y los deja en out (dos huecos) para devolverlos luego.
+int  UsbAudio_TakeMemory(void** out);
 void UsbAudio_TickPassive();
 
 // Integracion en el MISMO driver USBD del HCI (sin segundo registro).

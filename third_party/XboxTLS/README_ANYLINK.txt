@@ -17,6 +17,11 @@ Integration:
   - xboxtls_xbox.lib is the prebuilt static library used by
     manual_build_manager.bat and the Visual Studio project.
 
+Later fixes applied to the sources:
+  - BearSSL 7bea48e (ssl_rec_cbc.c): reject a CBC record whose length is not a
+    multiple of the block. manual_build_manager.bat links the fixed file ahead of
+    xboxtls_xbox.lib, which still has the previous one until it is rebuilt.
+
 Rebuild the static library (only needed after changing XboxTLS/BearSSL):
   manual_build_xboxtls.bat
 

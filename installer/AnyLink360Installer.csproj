@@ -4,6 +4,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
+    <DebugType>none</DebugType>
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>AnyLink360_Installer</AssemblyName>
     <RootNamespace>AnyLink360Installer</RootNamespace>
@@ -15,12 +16,18 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <Version>5.0.0</Version>
-    <AssemblyVersion>5.0.0.0</AssemblyVersion>
-    <FileVersion>5.0.0.0</FileVersion>
+    <PayloadZip Condition="'$(PayloadZip)' == ''">payload.zip</PayloadZip>
+    <Version>6.0.0</Version>
+    <AssemblyVersion>6.0.0.0</AssemblyVersion>
+    <FileVersion>6.0.0.0</FileVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\AnyLink360Installer.cs" />
-    <EmbeddedResource Include="payload.zip" LogicalName="AnyLink360.payload.zip" />
+    <Compile Include="src\InstallerFlow.cs" />
+    <Compile Include="src\InstallerText.cs" />
+    <Compile Include="src\SetInstaller.cs" />
+    <Compile Include="src\FtpFs.cs" />
+    <Compile Include="src\AuroraCleanup.cs" />
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="AnyLink360.payload.zip" />
   </ItemGroup>
 </Project>

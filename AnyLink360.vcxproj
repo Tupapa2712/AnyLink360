@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Release|Xbox 360">
@@ -34,8 +34,9 @@
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <StringPooling>true</StringPooling>
-        <PreprocessorDefinitions>NDEBUG;_XBOX;XBOX;ANYLINK_INCLUDE_USBDSEC=$(AnyLinkUsbdSec);ANYLINK_PEERPRESSURE=$(AnyLinkPeerPressure);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <PreprocessorDefinitions>NDEBUG;_XBOX;XBOX;ANYLINK_INCLUDE_USBDSEC=$(AnyLinkUsbdSec);ANYLINK_PEERPRESSURE=$(AnyLinkPeerPressure);ANYLINK_WIFI_AIC=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <AdditionalIncludeDirectories>src;src\ampjack\msvc_inc;src\ampjack;src\ampjack\core;src\ampjack\micro-ecc;src\ampjack\xbox360;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>false</GenerateDebugInformation>
@@ -69,6 +70,8 @@
     <ClInclude Include="src\compat.h" />
     <ClInclude Include="src\hid_parse.h" />
     <ClInclude Include="src\lang.h" />
+    <ClInclude Include="src\lang_setting.h" />
+    <ClInclude Include="src\utf8_wide.h" />
     <ClInclude Include="src\logger.h" />
     <ClInclude Include="src\guide_panel.h" />
     <ClInclude Include="src\remap.h" />
@@ -93,15 +96,24 @@
     <ClCompile Include="src\bt_hid.cpp" />
     <ClCompile Include="src\bt_stack.cpp" />
     <ClCompile Include="src\config_store.cpp" />
+    <ClCompile Include="src\device_report.cpp" />
     <ClCompile Include="src\compat.cpp" />
     <ClCompile Include="src\hid_parse.cpp" />
     <ClCompile Include="src\usb_filter.cpp" />
     <ClCompile Include="src\kbm_map.cpp" />
     <ClCompile Include="src\lang.cpp" />
+    <ClCompile Include="src\health.cpp" />
+    <ClCompile Include="src\safe_boot.cpp" />
     <ClCompile Include="src\logger.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\guide_panel.cpp" />
     <ClCompile Include="src\remap.cpp" />
+    <ClCompile Include="src\periph.cpp" />
+    <ClCompile Include="src\pad_modes.cpp" />
+    <ClCompile Include="src\pad_map.cpp" />
+    <ClCompile Include="src\pad_map_parse.cpp" />
+    <ClCompile Include="src\title_profile.cpp" />
+    <ClCompile Include="src\title_profile_parse.cpp" />
     <ClCompile Include="src\sbc_encoder.cpp" />
     <ClCompile Include="src\usb_bt_detector.cpp" />
     <ClCompile Include="src\usb_bt_driver.cpp" />
@@ -115,11 +127,37 @@
     <ClCompile Include="src\bt_chipset_intel.cpp" />
     <ClCompile Include="src\bt_chipset_mediatek.cpp" />
     <ClCompile Include="src\usb_audio.cpp" />
+    <ClCompile Include="src\wifi\usb_modeswitch.cpp" />
+    <ClCompile Include="src\wifi\usb_combo_owner.cpp" />
+    <ClCompile Include="src\wifi\wifi_crypto.cpp" />
+    <ClCompile Include="src\wifi\wifi_regdom.cpp" />
+    <ClCompile Include="src\wifi\wifi_frame.cpp" />
+    <ClCompile Include="src\wifi\wifi_supplicant.cpp" />
+    <ClCompile Include="src\wifi\wifi_core.cpp" />
+    <ClCompile Include="src\nic_arbiter.cpp" />
+    <ClCompile Include="src\wifi\net_bridge_core.cpp" />
+    <ClCompile Include="src\wifi\net_bridge.cpp" />
+    <ClCompile Include="src\wifi\net_loopback.cpp" />
+    <ClCompile Include="src\wifi\wifi_thread.cpp" />
+    <ClCompile Include="src\wifi\aic8800\aic_fw_loader.cpp" />
+    <ClCompile Include="src\wifi\aic8800\aic_usb_boot.cpp" />
+    <ClCompile Include="src\wifi\wifi_ini.cpp" />
+    <ClCompile Include="src\wifi\wifi_link.cpp" />
+    <ClCompile Include="src\wifi\wifi_sae.cpp" />
+    <ClCompile Include="src\wifi\wifi_selector.cpp" />
+    <ClCompile Include="src\wifi\wifi_store.cpp" />
+    <ClCompile Include="src\wifi\wifi_sys_thread.cpp" />
+    <ClCompile Include="src\wifi\aic8800\aic_wifi.cpp" />
+    <ClCompile Include="src\wifi\aic8800\aic_wifi_usb.cpp" />
+    <ClCompile Include="src\bt_chipset_aic.cpp" />
     <ClCompile Include="src\usb_hid.cpp" />
     <ClCompile Include="src\xinput_virtual.cpp" />
     <ClCompile Include="src\xbox_hooks.cpp" />
     <ClCompile Include="src\title_gate.cpp" />
     <ClCompile Include="src\usb_enet\usb_enet_compat.cpp" />
+    <ClCompile Include="src\mousehook\camera_learn.cpp" />
+    <ClCompile Include="src\mousehook\camera_known.cpp" />
+    <ClCompile Include="src\mousehook\mousehook_directaim.cpp" />
     <ClCompile Include="src\usb_enet\CNicBase.cpp" />
     <ClCompile Include="src\usb_enet\CUsbEnet.cpp" />
     <ClCompile Include="src\usb_enet\UsbEnet.cpp" />
@@ -130,6 +168,15 @@
     <ClCompile Include="src\usb_enet\Utils\Utilities.cpp" />
     <ClCompile Include="src\usb_enet_hooks.cpp" />
     <ClCompile Include="src\usb_enet_bridge.cpp" />
+    <ClCompile Include="src\ampjack_bridge.cpp" />
+  </ItemGroup>
+  <!-- AmpJack (C compilado como C++), igual que manual_build.bat -->
+  <ItemGroup>
+    <ClCompile Include="src\ampjack\core\dongle.c;src\ampjack\core\gip.c;src\ampjack\core\mt76.c;src\ampjack\core\sha256.c;src\ampjack\micro-ecc\uECC.c;src\wifi\wifi_p256.cpp;src\ampjack\xbox360\eq_360.c;src\ampjack\xbox360\file_360.c;src\ampjack\xbox360\game_360.c;src\ampjack\xbox360\hud_360.c;src\ampjack\xbox360\hud_panel.c;src\ampjack\xbox360\micdsp_360.c;src\ampjack\xbox360\mictest_360.c;src\ampjack\xbox360\panel_360.c;src\ampjack\xbox360\platform_360.c;src\ampjack\xbox360\rumble_360.c;src\ampjack\xbox360\settings_360.c;src\ampjack\xbox360\side_360.c;src\ampjack\xbox360\surround_360.c;src\ampjack\xbox360\team_360.c;src\ampjack\xbox360\voice_360.c;src\ampjack\xbox360\xa_plugin.c;src\ampjack\xbox360\xw_plugin.c">
+      <CompileAs>CompileAsCpp</CompileAs>
+      <ForcedIncludeFiles>aj_msvc_compat.h</ForcedIncludeFiles>
+      <Optimization>MinSpace</Optimization>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="AnyLink360.def" />

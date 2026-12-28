@@ -456,7 +456,9 @@ static void pad_ready(struct gip_client *gc)
 		gc->user = p;
 		panel_pad_reset(slot);
 		xr_pad_reset(slot);
-		xa_log("pad %d (xa %d): ready (client %d)\n", slot, i, gc->xc->wcid);
+		xa_log("pad %d (xa %d): ready (client %d)%s\n", slot, i, gc->xc->wcid,
+		       gc->guitar ? " as a guitar" : "");
+		xa_xinput_set_guitar(slot, gc->guitar);
 		xa_xinput_bind(slot);
 		xa_xinput_notify(XA_NOTIFY_PAD_ON);
 		return;
@@ -843,7 +845,7 @@ static void drain_rx(void)
 	g_xa.rx_errors = xa_rx_errors + xa_rx_dropped;
 }
 
-static u32 AjMt76InitThread(void *context)
+static u32 init_adapter(void *context)
 {
 	int a = g_adapter;
 	int err;
@@ -932,6 +934,16 @@ static u32 AjMt76InitThread(void *context)
 	return 0;
 }
 
+static u32 AjMt76InitThread(void *context)
+{
+	u32 r;
+
+	Aj_StackMark(AJ_STACK_INIT, 1);
+	r = init_adapter(context);
+	Aj_StackMark(AJ_STACK_INIT, 0);
+	return r;
+}
+
 static void xa_cleanup_clients(void)
 {
 	if (!g_dongle)
@@ -974,6 +986,23 @@ int xa_bridge_init(void)
 	return 0;
 }
 
+int xa_bridge_running(void)
+{
+	return g_xa_running || g_xa_active_node ? 1 : 0;
+}
+
+/* something Usbd still holds uses the buffers free_xa_runtime frees */
+static int xa_transfers_busy(void)
+{
+	if (g_removing || xa_usb_out_pending(&g_usb))
+		return 1;
+	for (int i = 0; i < XA_XFER_IN_COUNT; i++)
+		if ((g_usb.in_cmd[i].buffer && !g_usb.in_cmd[i].done) ||
+		    (g_usb.in_wlan[i].buffer && !g_usb.in_wlan[i].done))
+			return 1;
+	return 0;
+}
+
 void xa_bridge_tick(void)
 {
 	if (!g_xa_inited)
@@ -990,13 +1019,7 @@ void xa_bridge_tick(void)
 			if (!g_usb.broken) {
 				for (int w = 0; w < 50 && g_removing; w++)
 					xa_sleep_ms(10);
-				int still_busy = (g_removing != NULL);
-				for (int i = 0; i < XA_XFER_IN_COUNT && !still_busy; i++) {
-					if ((g_usb.in_cmd[i].buffer && !g_usb.in_cmd[i].done) ||
-					    (g_usb.in_wlan[i].buffer && !g_usb.in_wlan[i].done))
-						still_busy = 1;
-				}
-				if (!still_busy)
+				if (!xa_transfers_busy())
 					free_xa_runtime();
 			}
 			return;
@@ -1004,6 +1027,7 @@ void xa_bridge_tick(void)
 		if (g_dongle) {
 			u32 title = pExecutableModule ? (u32)*pExecutableModule : 0;
 			drain_rx();
+			xa_usb_in_service(&g_usb, (u32)xa_now_ms());
 			xa_dongle_poll(g_dongle);
 			for (int i = 0; i < XA_DONGLE_MAX_CLIENTS; i++) {
 				struct gip_client *gc = g_dongle->clients[i] ? (struct gip_client *)g_dongle->clients[i]->priv : NULL;
@@ -1078,8 +1102,14 @@ void xa_bridge_shutdown(void)
 	g_xa_stop_requested = 1;
 	g_xa_inited = 0;
 	BARRIER();
-	for (int w = 0; w < 50 && g_xa_init_busy; w++)
+	/* the start-up thread sees the stop within a USB transfer and its cancel (1.5 s) */
+	for (int w = 0; w < 300 && g_xa_init_busy; w++)
 		xa_sleep_ms(10);
+	if (g_xa_init_busy) {
+		/* it is still using g_dongle, the buffers and the firmware: leave them to it */
+		xa_log("xa: the start-up thread has not stopped: its memory stays allocated\n");
+		return;
+	}
 	xa_usb_out_async(0);
 	xa_cleanup_clients();
 	g_xa_running = 0;
@@ -1088,13 +1118,7 @@ void xa_bridge_shutdown(void)
 	if (!g_usb.broken) {
 		for (int w = 0; w < 50 && g_removing; w++)
 			xa_sleep_ms(10);
-		int still_busy = (g_removing != NULL);
-		for (int i = 0; i < XA_XFER_IN_COUNT && !still_busy; i++) {
-			if ((g_usb.in_cmd[i].buffer && !g_usb.in_cmd[i].done) ||
-			    (g_usb.in_wlan[i].buffer && !g_usb.in_wlan[i].done))
-				still_busy = 1;
-		}
-		if (!still_busy)
+		if (!xa_transfers_busy())
 			free_xa_runtime();
 	}
 	for (unsigned int i = 0; i < ARRAY_SIZE(adapters); i++) {

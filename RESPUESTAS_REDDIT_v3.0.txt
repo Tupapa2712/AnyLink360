@@ -1,0 +1,92 @@
+====================================================================
+RESPUESTAS PARA REDDIT (AnyLink 360 v3.0)
+Primera persona singular | Tono directo, respetuoso y sin tecnicismos
+====================================================================
+
+--------------------------------------------------------------------
+1. u/OutrageousHorror9950 (Español)
+Comentario: "¿Es normal que el Bluetooth esté en OFF? No detecto mi
+GameSir SuperNova ni por cable ni por dongle, algo debo estar
+haciendo mal en serio."
+--------------------------------------------------------------------
+Sí, es normal que Bluetooth salga en OFF si no tienes un adaptador USB Bluetooth conectado a la Xbox 360 (la consola no trae Bluetooth integrado). Si usas el mando por cable o con su dongle de 2.4 GHz, no necesitas Bluetooth.
+
+Acabo de subir una actualización a la v3.0 donde corregí un fallo de arranque del plugin y añadí compatibilidad directa para el **GameSir Super Nova** tanto por dongle como por cable:
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+Descarga de nuevo **`AnyLink360_Installer.exe`**, haz una instalación limpia, reinicia la consola y prueba tu Super Nova (en modo XInput / luz verde; si un modo no responde, prueba cambiar al modo Switch o PS4 en el mando). Si sigue sin detectarlo, revisa `Hdd1:\Apps\AnyLink 360\AnyLink360.log` (ahora siempre se crea) y compártemelo para revisarlo.
+
+
+--------------------------------------------------------------------
+2. u/fernandojose099 (Português)
+Comentario: "Uma atualização para o gamesir g7 pro funcionar com o
+adaptador ou por cabo??"
+--------------------------------------------------------------------
+Oi. Na atualização que acabei de subir para a v3.0, adicionei suporte para o **GameSir G7 Pro** tanto por cabo quanto pelo adaptador de 2.4 GHz:
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+Baixe o **`AnyLink360_Installer.exe`** atualizado, faça uma instalação limpa e reinicie o Xbox 360.
+
+Como outro usuário comentou aqui (`Loose-Set2278`), se não responder de imediato, abra o app da GameSir no PC, coloque o G7 Pro em **1000 Hz**, salve o perfil no controle e use esse perfil no Xbox 360. Me avise se funcionou para você.
+
+
+--------------------------------------------------------------------
+3. u/bzrail (English)
+Comentario: "Console booting to stock now instead of Aurora after
+uploading with custom BT firmware. I have a Trinity with RGH."
+--------------------------------------------------------------------
+Sorry about that on your Trinity. Here is how to restore Aurora booting right away:
+
+1. Open **DashLaunch** on the console.
+2. Go to **Paths** and point **Default** back to your `Aurora.xex` (usually `Hdd:\Aurora\Aurora.xex`).
+3. Press **RB**, select **`Hdd:`**, and press **X** to save. (If there is a `launch.ini.bak` on `Hdd1:` root, your original paths are saved there as well.)
+4. Reboot, and it will boot back into Aurora.
+
+I also updated **`AnyLink360_Installer.exe`** in v3.0 with a **"Firmware-only upload"** option so uploading Bluetooth firmware doesn't touch `launch.ini` or your Aurora boot path:
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+
+--------------------------------------------------------------------
+4. u/Fix_09 (English)
+Comentario: Hitbox buttons recognized as left analog stick instead of
+D-Pad (breaks Tekken Tag Tournament 2).
+--------------------------------------------------------------------
+I added this fix in the updated **v3.0** release:
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+After updating and rebooting, open **AnyLink 360 Manager -> Controls -> Remap** and turn ON **`Left Stick -> D-Pad (Hitbox)`**. That routes your directional inputs straight to the D-Pad so games like *Tekken Tag Tournament 2* work as expected. Let me know how it goes.
+
+
+--------------------------------------------------------------------
+5. u/AppointmentProof8000 (English)
+Comentario: gostix created an incompatible launch.ini; DashLaunch
+for BadAvatar saving to both USB & HDD fixed everything (PowerA LED
++ impulse triggers working!).
+--------------------------------------------------------------------
+Thanks for sharing that about `gostix` and saving to both USB and HDD — glad to hear the PowerA light and impulse triggers are working too.
+
+I updated **`AnyLink360_Installer.exe`** in the v3.0 release so on ABadAvatar consoles it automatically saves a clean `launch.ini` to **both the exploit USB drive and the hard drive**:
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+(And to answer my earlier question if you test it: when a headset is plugged into the controller's 3.5 mm jack, pressing Share opens the MixAmp audio panel in-game.)
+
+
+--------------------------------------------------------------------
+6. u/MIG_11YT (English)
+Comentario: Manager shows active, saving/deleting fails with "plugin
+not detected", no log file (GitHub cupheadc765-svg / Issue #29).
+--------------------------------------------------------------------
+I replied on your GitHub issue (#29) with the details — I found and fixed the startup bug that caused "plugin not detected" when saving, the missing log file, and the missing Manager files inside the installer.
+
+Download the updated **`AnyLink360_Installer.exe`** from the v3.0 release, run a clean install, reboot, and let me know if your **GameSir Cyclone 2** and **PS4 via GuliKit Gen 2** work now:
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+
+--------------------------------------------------------------------
+7. u/Star_Spangled_Man (English)
+Comentario: TP-Link UB500 not detected even after PC firmware tool.
+--------------------------------------------------------------------
+I just updated the **v3.0** release with a fix for the **TP-Link UB500** adapter (along with a fix for a 2–3 minute Bluetooth controller freeze):
+https://github.com/Tupapa2712/AnyLink360/releases/tag/v3.0.0
+
+Download the updated **`AnyLink360_Installer.exe`**, run a clean install, reboot, and let me know if your UB500 is detected now.

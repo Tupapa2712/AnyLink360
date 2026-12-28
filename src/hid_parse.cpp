@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "hid_parse.h"
 
 #include <string.h>
@@ -302,11 +303,13 @@ u8 Hid_DetectFamily(u16 vid, u16 pid) {
 }
 
 bool Hid_UsesPs3OutputProtocol(u16 vid, u16 pid, u8 family) {
-    if (family == HID_FAMILY_PS3) return true;
-    // PowerA 1427441-01 Wireless Controller for PlayStation 3: el dongle RF
-    // 2.4GHz (20D6:576D) se enumera como HID generico y sus botones funcionan,
-    // pero el motor solo responde al output report PS3 0x01.
-    return vid == 0x20D6u && pid == 0x576Du;
+    (void)vid;
+    (void)pid;
+    return family == HID_FAMILY_PS3;
+}
+
+bool Hid_NeedsPs3UsbInitialization(u8 family) {
+    return family == HID_FAMILY_PS3;
 }
 
 const char* Hid_FamilyName(u8 family) {
@@ -517,6 +520,8 @@ bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out) {
                     if (offs[rid] > out.inputMaxBits) out.inputMaxBits = offs[rid];
                 } else if (rtype == 1u) {
                     if (offs[rid] > out.outputMaxBits) out.outputMaxBits = offs[rid];
+                    if (out.outputFirstBits == 0u) out.outputFirstId = static_cast<u8>(rid);
+                    if (out.outputFirstId == rid) out.outputFirstBits = offs[rid];
                 } else {
                     if (offs[rid] > out.featureMaxBits) out.featureMaxBits = offs[rid];
                 }
@@ -531,6 +536,11 @@ bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out) {
                     if (topUsage != 0) {
                         const u32 page = topUsage >> 16;
                         const u32 usage = topUsage & 0xFFFFu;
+                        const bool padUsage = page == 0x01u && (usage == 0x04u || usage == 0x05u || usage == 0x08u);
+                        if (out.appPage == 0u || (padUsage && kind != HID_KIND_GAMEPAD)) {
+                            out.appPage = static_cast<u16>(page);
+                            out.appUsage = static_cast<u16>(usage);
+                        }
                         u8 k = HID_KIND_OTHER;
                         if (page == 0x01u) {
                             if (usage == 0x05u || usage == 0x04u || usage == 0x08u) k = HID_KIND_GAMEPAD;
@@ -602,6 +612,7 @@ bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out) {
         if (f.reportType != 0 || (f.flags & HID_FIELD_CONSTANT)) continue;
         if (f.usagePage == 0x01u && (f.usage == 0x30u || f.usage == 0x31u)) hasPadAxis = true;
         if (f.usagePage == 0x01u && f.usage == 0x39u) hasPadAxis = true;
+        if (f.usagePage == 0x02u && f.usage == 0xC8u) hasPadAxis = true; // volante (Steering)
         if (f.usagePage == 0x09u) hasButton = true;
         if (f.usagePage == 0x07u) hasKey = true;
         if (f.usagePage == 0x01u && (f.usage == 0x38u || f.hasRange)) hasMouse = true;
@@ -785,6 +796,20 @@ u8 DecideAxisLayout(const HidDeviceInfo& info, const AxisCollect& a) {
 // Mapea botones HID genericos a bits XInput segun el layout del mando.
 // 0 = Xbox/DirectInput clasico, 1 = PlayStation / 12-13 btn, 2 = Nintendo,
 // 3 = Android HID (ShanWan/IPEGA/GameSir), 4 = DragonRise/Twin USB.
+// Mandos con cable para Switch: Y,B,A,X,LB,RB,LT,RT,-,+,L3,R3,Home por posicion, el orden de
+// layout 1. Con sus 14 botones caian en el orden Android. Los VID:PID son los
+// SwitchInputOnlyController de SDL (test_pad_layouts los coteja con pad_types_sdl.h).
+bool IsWiredSwitchPad(u16 vid, u16 pid) {
+    switch (vid) {
+        case 0x0E6Fu: return pid == 0x0180u || pid == 0x0181u || pid == 0x0184u || pid == 0x0185u ||
+                             pid == 0x0187u || pid == 0x0188u || pid == 0x018Bu;
+        case 0x0F0Du: return pid == 0x0092u || pid == 0x00AAu || pid == 0x00C1u || pid == 0x00F0u;
+        case 0x20D6u: return (pid >= 0xA711u && pid <= 0xA716u) || pid == 0xA718u;
+        case 0x33DDu: return pid >= 0x0001u && pid <= 0x0003u;
+        default:      return false;
+    }
+}
+
 int DetectLayout(const HidDeviceInfo& info) {
     if (info.vid == 0x054Cu) return 1;
     if (info.vid == 0x057Eu) {
@@ -794,6 +819,9 @@ int DetectLayout(const HidDeviceInfo& info) {
         return 2;
     }
     if (info.vid == 0x0079u || info.vid == 0x0810u) return 4;
+    // ShanWan en modo PC (#45): triangulo, circulo, cruz, cuadrado; no es un mando Android.
+    if (info.vid == 0x2563u && info.pid == 0x0575u) return 4;
+    if (IsWiredSwitchPad(info.vid, info.pid)) return 1;
     if (info.protocol == HID_PROTO_ANDROID || info.hasSimTriggers || info.hasConsumerNav ||
         info.buttonCount >= 14u || info.vid == 0x2563u || info.vid == 0x1949u || info.vid == 0x3537u) {
         return 3;
@@ -1398,8 +1426,14 @@ bool DecodeGameCube(const u8* data, u16 dataLen, HidPadState& pad) {
     }
     if (portOff < 0) return false;
 
-    const u8 b1 = data[portOff + 1];
-    const u8 b2 = data[portOff + 2];
+    return Hid_DecodeGameCubePort(data + portOff, pad);
+}
+
+} // namespace
+
+bool Hid_DecodeGameCubePort(const u8* d, HidPadState& pad) {
+    const u8 b1 = d[1];
+    const u8 b2 = d[2];
 
     u16 buttons = 0;
     u32 raw = 0;
@@ -1418,8 +1452,8 @@ bool DecodeGameCube(const u8* data, u16 dataLen, HidPadState& pad) {
     if (b2 & 0x04u) { raw |= RAW_R2; }
     if (b2 & 0x08u) { raw |= RAW_L2; }
 
-    u8 lt = data[portOff + 7];
-    u8 rt = data[portOff + 8];
+    u8 lt = d[7];
+    u8 rt = d[8];
     if ((b2 & 0x08u) && lt < 200u) lt = 255u;
     if ((b2 & 0x04u) && rt < 200u) rt = 255u;
 
@@ -1428,15 +1462,17 @@ bool DecodeGameCube(const u8* data, u16 dataLen, HidPadState& pad) {
     pad.rawButtons = raw;
     pad.leftTrigger = lt;
     pad.rightTrigger = rt;
-    pad.leftX = ScaleByteAxis(data[portOff + 3]);
-    pad.leftY = ScaleByteAxis(data[portOff + 4]);  // GC Y+ es arriba
-    pad.rightX = ScaleByteAxis(data[portOff + 5]);
-    pad.rightY = ScaleByteAxis(data[portOff + 6]); // C-Stick Y+ es arriba
+    pad.leftX = ScaleByteAxis(d[3]);
+    pad.leftY = ScaleByteAxis(d[4]);  // GC Y+ es arriba
+    pad.rightX = ScaleByteAxis(d[5]);
+    pad.rightY = ScaleByteAxis(d[6]); // C-Stick Y+ es arriba
     pad.hat = hat;
     pad.battery = 0xFF;
     pad.valid = 1;
     return true;
 }
+
+namespace {
 
 // XInput USB estandar (0xFF/0x5D/0x01): reporte 0x00, len=0x14 (20 bytes).
 bool DecodeXInput(const u8* report, u16 len, HidPadState& pad) {
@@ -1463,6 +1499,7 @@ bool DecodeXInput(const u8* report, u16 len, HidPadState& pad) {
     ApplyDpadBits(up, down, left, right, dummy, hat);
 
     memset(&pad, 0, sizeof(pad));
+    pad.rawOrder = HID_RAW_ORDER_XINPUT;
     pad.buttons = wButtons;
     pad.rawButtons = raw;
     pad.leftTrigger = report[4];
@@ -1595,6 +1632,7 @@ static bool DecodeFlydigiV2Internal(const u8* report, u16 len, HidPadState& pad)
     }
 
     memset(&pad, 0, sizeof(pad));
+    pad.rawOrder = HID_RAW_ORDER_XINPUT;
     pad.buttons = buttons;
     pad.rawButtons = raw;
     pad.leftTrigger = r[4];
@@ -1771,6 +1809,7 @@ static bool DecodeXboxGipInternal(const u8* report, u16 len, HidPadState& pad) {
     const u8 rt = static_cast<u8>((rtRaw >> 2) > 255u ? 255u : (rtRaw >> 2));
 
     memset(&pad, 0, sizeof(pad));
+    pad.rawOrder = HID_RAW_ORDER_GIP;
     pad.buttons = buttons;
     pad.rawButtons = static_cast<u32>(b4) | (static_cast<u32>(b5) << 8);
     pad.leftTrigger = lt;
@@ -1827,7 +1866,7 @@ bool DecodeXboxXidInternal(const u8* r, u16 len, HidPadState& pad) {
 }
 
 // Wii Remote (Bluetooth Classic HID): reportes 0x30..0x37.
-// Botones: r[1] | (r[2]<<8); A=0x0008, B=0x0004, 1=0x0002, 2=0x0001,
+// Botones: (r[1]<<8) | r[2]; A=0x0008, B=0x0004, 1=0x0002, 2=0x0001,
 // Minus=0x0010, Home=0x0080, Left/Right/Down/Up=0x0100/0x0200/0x0400/0x0800,
 // Plus=0x1000. Nunchuk (report 0x32/0x35) en el bloque de extension.
 bool DecodeWiiRemoteInternal(const u8* r, u16 len, HidPadState& pad) {
@@ -1838,8 +1877,8 @@ bool DecodeWiiRemoteInternal(const u8* r, u16 len, HidPadState& pad) {
         return false;
     }
 
-    const u16 b = static_cast<u16>(static_cast<u16>(r[1]) |
-                   (static_cast<u16>(r[2]) << 8));
+    const u16 b = static_cast<u16>((static_cast<u16>(r[1]) << 8) |
+                   static_cast<u16>(r[2]));
     u16 buttons = 0u;
     u32 raw = 0u;
     u8 hat = 0xFFu;
@@ -1866,20 +1905,21 @@ bool DecodeWiiRemoteInternal(const u8* r, u16 len, HidPadState& pad) {
     if (up)    ly =  30000;
     if (down)  ly = -30000;
 
-    // Nunchuk: report 0x32/0x35 incluye extension despues de los 3 bytes de
-    // acelerometro (offset 6). Solo se usa si hay datos validos; si no hay
-    // extension inicializada, el bloque llega 0xFF/0x00 y se ignora.
+    // 0x32 lleva la extension tras los botones; 0x35 incluye antes acelerometro.
     int extOff = -1;
-    if (rid == 0x32u || rid == 0x35u) extOff = 6;
+    if (rid == 0x32u) extOff = 3;
+    if (rid == 0x35u) extOff = 6;
     if (extOff > 0 && len >= static_cast<u16>(extOff + 6)) {
         const u8* e = r + extOff;
-        const bool allFF = (e[0] == 0xFFu && e[1] == 0xFFu && e[2] == 0xFFu);
-        const bool all00 = (e[0] == 0x00u && e[1] == 0x00u && e[2] == 0x00u);
+        const bool allFF = (e[0] == 0xFFu && e[1] == 0xFFu && e[2] == 0xFFu &&
+                            e[3] == 0xFFu && e[4] == 0xFFu && e[5] == 0xFFu);
+        const bool all00 = (e[0] == 0x00u && e[1] == 0x00u && e[2] == 0x00u &&
+                            e[3] == 0x00u && e[4] == 0x00u && e[5] == 0x00u);
         if (!allFF && !all00) {
-            lx = static_cast<short>((static_cast<int>(e[0]) - 128) * 256);
-            ly = static_cast<short>((128 - static_cast<int>(e[1])) * 256);
-            if (e[2] & 0x02u) { buttons |= kPadLB; raw |= RAW_L1; } // C
-            if (e[2] & 0x01u) { buttons |= kPadRB; raw |= RAW_R1; } // Z
+            lx = ScaleByteAxis(e[0]);
+            ly = ScaleByteAxis(e[1]);
+            if ((e[5] & 0x02u) == 0u) { buttons |= kPadLB; raw |= RAW_L1; } // C
+            if ((e[5] & 0x01u) == 0u) { buttons |= kPadRB; raw |= RAW_R1; } // Z
         }
     }
 
@@ -1971,6 +2011,37 @@ u8 ReportIdOf(const HidDeviceInfo& info, const u8* report, u16 len, const u8*& d
 } // namespace
 
 // Envoltorios publicos para el camino BLE/HOGP (ble_hogp.cpp).
+void Hid_ReadAxes(const HidDeviceInfo& info, const u8* report, u16 len, HidAxes& io) {
+    const u8* data = NULL;
+    u16 dataLen = 0;
+    const u8 rid = ReportIdOf(info, report, len, data, dataLen);
+    if (rid == 0xFF || !data || dataLen == 0) return;
+    const int maxBytes = (dataLen < HID_MAX_REPORT_BYTES) ? static_cast<int>(dataLen) : HID_MAX_REPORT_BYTES;
+
+    for (int i = 0; i < info.fieldCount && i < HID_MAX_FIELDS; ++i) {
+        const HidField& f = info.fields[i];
+        if (f.reportType != 0 || f.reportId != rid) continue;
+        if (f.flags & (HID_FIELD_CONSTANT | HID_FIELD_ARRAY)) continue;
+        if (f.bitSize == 0 || f.bitSize > 32) continue;
+        if ((f.bitOffset + f.bitSize + 7) / 8 > maxBytes) continue;
+        int axis = -1;
+        if (f.usagePage == 0x01u && f.usage >= 0x30u && f.usage <= 0x37u) {
+            axis = static_cast<int>(f.usage - 0x30u);
+        } else if (f.usagePage == 0x02u) {
+            if (f.usage == 0xC8u) axis = HID_AXIS_STEERING;
+            else if (f.usage == 0xC4u) axis = HID_AXIS_ACCEL;
+            else if (f.usage == 0xC5u) axis = HID_AXIS_BRAKE;
+            else if (f.usage == 0xC6u) axis = HID_AXIS_CLUTCH;
+        }
+        if (axis < 0 || f.logicalMax <= f.logicalMin) continue;
+        const u32 raw = GetBits(data, f.bitOffset, f.bitSize);
+        io.value[axis] = (f.logicalMin < 0) ? SignExtend(raw, f.bitSize) : static_cast<int>(raw);
+        io.lo[axis] = f.logicalMin;
+        io.hi[axis] = f.logicalMax;
+        io.mask |= 1u << axis;
+    }
+}
+
 bool DecodeSteamControllerReport(const u8* report, u16 len, HidPadState& pad) {
     HidDeviceInfo info;
     memset(&info, 0, sizeof(info));
@@ -2063,6 +2134,28 @@ bool DecodeXboxXid(const u8* report, u16 len, HidPadState& pad) {
 
 bool DecodeWiiRemote(const u8* report, u16 len, HidPadState& pad) {
     return DecodeWiiRemoteInternal(report, len, pad);
+}
+
+void Hid_ButtonOutput(const HidDeviceInfo& info, int raw, u16& buttons, u8& lt, u8& rt) {
+    buttons = 0u;
+    lt = rt = 0u;
+    if (raw < 0 || raw > 31) return;
+    const u32 bit = 1u << raw;
+    if (info.family == HID_FAMILY_GENERIC && info.fieldCount > 0u) {
+        const int layout = DetectLayout(info);
+        buttons = MapButtons(bit, layout);
+        TriggerButtons(bit, layout, lt, rt);
+        return;
+    }
+    static const u16 kFixed[16] = { kPadA, kPadB, kPadX, kPadY, kPadLB, kPadRB, 0u, 0u, kPadBack, kPadStart,
+                                    kPadLThumb, kPadRThumb, kPadGuide, 0u, kPadGuide, 0u };
+    static const u16 kXboxBt[16] = { kPadA, kPadB, 0u, kPadX, kPadY, 0u, kPadLB, kPadRB, 0u, 0u, kPadBack, kPadStart,
+                                     kPadGuide, kPadLThumb, kPadRThumb, 0u };
+    if (raw > 15) return;
+    const bool xb = info.family == HID_FAMILY_XBOX_BT;
+    buttons = xb ? kXboxBt[raw] : kFixed[raw];
+    if (!xb && raw == 6) lt = 255u;
+    if (!xb && raw == 7) rt = 255u;
 }
 
 u32 Hid_RawWithDpad(const HidPadState& pad) {
@@ -2287,7 +2380,18 @@ bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len,
     pad.leftTrigger = lt;
     pad.rightTrigger = rt;
     ApplyHat(a.hatRaw, a.hatMin, a.hatMax, pad.hat, buttons);
-    buttons |= a.dpadButtons; // cruceta declarada como usages 0x90..0x93
+    if (a.dpadButtons != 0u) { // cruceta declarada como usages 0x90..0x93
+        // Tambien en hat: el mapeo y el probador leen la cruceta de ahi.
+        if (pad.hat == 0xFFu) {
+            u16 same = 0u;
+            ApplyDpadBits((a.dpadButtons & kPadDpadUp) != 0u, (a.dpadButtons & kPadDpadDown) != 0u,
+                          (a.dpadButtons & kPadDpadLeft) != 0u, (a.dpadButtons & kPadDpadRight) != 0u,
+                          same, pad.hat);
+        }
+        buttons |= a.dpadButtons;
+    }
+    pad.rawOrder = HID_RAW_ORDER_OWN;
+    pad.consumer = static_cast<u8>((a.homeBtn ? 1u : 0u) | (a.backBtn ? 2u : 0u));
     if (a.backBtn) buttons |= kPadBack;
     if (a.homeBtn) {
         buttons |= kPadGuide;

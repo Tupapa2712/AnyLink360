@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Genera el paquete de firmware redistribuible y su manifiesto firmware.txt.
 #
 # Formato del pack (little-endian):
@@ -8,11 +9,15 @@
 #     uint16 nameLength + name (ASCII, solo nombre base)
 #     uint32 dataLength + data
 #
-# Solo se empaquetan archivos .bin/.hcd redistribuibles del directorio
-# firmware\. Se excluyen los binarios propietarios del Xbox Wireless Adapter
+# Solo se empaquetan archivos .bin/.hcd redistribuibles de los directorios
+# firmware\ y firmware\wifi\ (sin la carpeta en el nombre). Se excluyen los binarios propietarios del Xbox Wireless Adapter
 # (02FE/02E6); esos siguen siendo exclusivos del instalador de PC.
 param(
-    [string]$FirmwareVersion = "5.1.0"
+    [string]$FirmwareVersion = "5.1.0",
+    # Carpeta donde escribir el pack y firmware.txt (por defecto la raiz).
+    [string]$OutDir = "",
+    # Carpeta del firmware AIC8800D80 (por defecto firmware\aic8800; no esta en git).
+    [string]$AicDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,13 +35,16 @@ if (-not (Test-Path -LiteralPath $fwDir)) {
 
 # Excluir explicitamente los firmwares propietarios de Microsoft/Xbox Wireless
 # Adapter y cualquier resto temporal/backup. Solo .bin y .hcd redistribuibles.
-$files = @(Get-ChildItem -LiteralPath $fwDir -File | Where-Object {
+$files = @(Get-ChildItem -LiteralPath $fwDir, (Join-Path $fwDir "wifi") -File | Where-Object {
     ($_.Extension -ieq ".bin" -or $_.Extension -ieq ".hcd" -or
      $_.Extension -ieq ".sfi" -or $_.Extension -ieq ".ddc" -or
      $_.Extension -ieq ".bseq") -and
     $_.Name -notmatch '^(xone_dongle|FW_ACC)' -and
     $_.Name -notmatch '\.(bak|tmp)$'
-} | Sort-Object Name)
+})
+# El del AIC8800D80 va con los demas; si falta o no coincide, no hay pack.
+. (Join-Path $root "scripts\aic_fw.ps1")
+$files = @($files + @(Get-AicFirmware -Root $root -Dir $AicDir) | Sort-Object Name)
 if ($files.Count -eq 0) {
     throw "No hay firmwares redistribuibles en $fwDir"
 }
@@ -76,8 +84,9 @@ try {
 
 $packName = "AnyLink360_firmware.pack"
 $manifestName = "firmware.txt"
-$packPath = Join-Path $root $packName
-$manifestPath = Join-Path $root $manifestName
+if (-not $OutDir) { $OutDir = $root }
+$packPath = Join-Path $OutDir $packName
+$manifestPath = Join-Path $OutDir $manifestName
 [System.IO.File]::WriteAllBytes($packPath, $packBytes)
 
 $sha = (Get-FileHash -LiteralPath $packPath -Algorithm SHA256).Hash.ToLowerInvariant()

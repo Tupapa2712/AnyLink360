@@ -129,6 +129,7 @@ public:
     virtual NTSTATUS RequestFullReinitialize(CUsbEnet* Device, DWORD Reason);
     virtual VOID HandleTransportCompletion(CUsbEnet* Device, USBENET_TRANSPORT_PIPE Pipe, NTSTATUS Status);
     virtual BOOL UsesInterruptLinkStatus() const;
+    virtual BOOL RefillsParkedRequests() const;
     virtual BOOL ProcessInterruptLinkStatus(CUsbEnet* Device, const BYTE* Data, DWORD Length);
     virtual VOID RunTimer(CUsbEnet* Device);
     virtual NTSTATUS BeginReadPhy(CUsbEnet* Device, USHORT Register);

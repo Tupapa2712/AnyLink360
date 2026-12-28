@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "renderer.h"
 #include "manager_layout.h"
+#include "manager_font.h"
 #include "shaders_compiled.h"
 
 #include <math.h>
@@ -210,36 +212,32 @@ static const unsigned char kFont8x8[95][8] = {
     {0x32,0x4C,0x00,0x00,0x00,0x00,0x00,0x00}  // '~'
 };
 
-// Glifos extendidos 8x8 (slots 95..119): polaco (18) + aleman (7)
-static const unsigned char kFontExt8x8[25][8] = {
-    {0x18,0x3C,0x66,0x66,0x7E,0x66,0x66,0x03}, // 95:  U+0104 (A ogonek)
-    {0x00,0x00,0x3C,0x06,0x3E,0x66,0x3E,0x03}, // 96:  U+0105 (a ogonek)
-    {0x0C,0x18,0x3C,0x66,0x60,0x66,0x3C,0x00}, // 97:  U+0106 (C acute)
-    {0x0C,0x18,0x00,0x3C,0x60,0x60,0x3C,0x00}, // 98:  U+0107 (c acute)
-    {0x7E,0x60,0x60,0x78,0x60,0x60,0x7E,0x0C}, // 99:  U+0118 (E ogonek)
-    {0x00,0x00,0x3C,0x66,0x7E,0x60,0x3C,0x06}, // 100: U+0119 (e ogonek)
-    {0x60,0x60,0x6C,0x78,0xF0,0x60,0x7E,0x00}, // 101: U+0141 (L stroke)
-    {0x38,0x18,0x1C,0x38,0x70,0x18,0x3C,0x00}, // 102: U+0142 (l stroke)
-    {0x0C,0x18,0x66,0x76,0x7E,0x6E,0x66,0x00}, // 103: U+0143 (N acute)
-    {0x0C,0x18,0x00,0x7C,0x66,0x66,0x66,0x00}, // 104: U+0144 (n acute)
-    {0x0C,0x18,0x3C,0x66,0x66,0x66,0x3C,0x00}, // 105: U+00D3 (O acute)
-    {0x0C,0x18,0x00,0x3C,0x66,0x66,0x3C,0x00}, // 106: U+00F3 (o acute)
-    {0x0C,0x18,0x3C,0x66,0x3C,0x06,0x7C,0x00}, // 107: U+015A (S acute)
-    {0x0C,0x18,0x3E,0x60,0x3C,0x06,0x7C,0x00}, // 108: U+015B (s acute)
-    {0x0C,0x18,0x7E,0x0C,0x18,0x30,0x7E,0x00}, // 109: U+0179 (Z acute)
-    {0x0C,0x18,0x00,0x7E,0x0C,0x30,0x7E,0x00}, // 110: U+017A (z acute)
-    {0x18,0x00,0x7E,0x0C,0x18,0x30,0x7E,0x00}, // 111: U+017B (Z dot above)
-    {0x00,0x18,0x00,0x7E,0x0C,0x30,0x7E,0x00}, // 112: U+017C (z dot above)
-    {0x66,0x00,0x3C,0x66,0x7E,0x66,0x66,0x00}, // 113: U+00C4 (A diaeresis)
-    {0x66,0x00,0x3C,0x06,0x3E,0x66,0x3E,0x00}, // 114: U+00E4 (a diaeresis)
-    {0x66,0x00,0x3C,0x66,0x66,0x66,0x3C,0x00}, // 115: U+00D6 (O diaeresis)
-    {0x00,0x66,0x00,0x3C,0x66,0x66,0x3C,0x00}, // 116: U+00F6 (o diaeresis)
-    {0x66,0x00,0x66,0x66,0x66,0x66,0x3C,0x00}, // 117: U+00DC (U diaeresis)
-    {0x00,0x66,0x00,0x66,0x66,0x66,0x3E,0x00}, // 118: U+00FC (u diaeresis)
-    {0x3C,0x66,0x66,0x7C,0x66,0x66,0x6C,0x60}  // 119: U+00DF (sharp s)
-};
+// ASCII, las de fuera y los signos de las mayusculas.
+static const int kFontMarkFirst = 95 + kManagerFontExtCount - 1;    // + ManagerFontMark
+static const int kFontGlyphCount = kFontMarkFirst + FONT_MARK_COUNT;
 
-static const int kFontGlyphCount = 95 + 25;
+static const unsigned char* FontRows(int ch) {
+    return ch < 95 ? kFont8x8[ch] : ch <= kFontMarkFirst ? kManagerFontExt[ch - 95].rows : kManagerFontMark[ch - kFontMarkFirst];
+}
+
+// Atlas suave: 16 x 16 celdas con la letra de 16 x 20 y dos puntos de margen.
+static const int kSmoothCellW = 20;
+static const int kSmoothCellH = 24;
+static const int kSmoothW = 16 * kSmoothCellW;
+static const int kSmoothH = 16 * kSmoothCellH;
+// Celdas de 16x16 en una textura de 256x256.
+typedef char ManagerFontFitsAtlas[kFontGlyphCount <= 256 ? 1 : -1];
+
+static bool CutTail(const char* p) {
+    const size_t left = strlen(p);
+    const unsigned char b0 = static_cast<unsigned char>(*p);
+    const size_t need = b0 >= 0xF0u ? 4u : (b0 >= 0xE0u ? 3u : 2u);
+    if (left >= need) return false;
+    for (size_t i = 1u; i < left; ++i) {
+        if ((static_cast<unsigned char>(p[i]) & 0xC0u) != 0x80u) return false;
+    }
+    return true;
+}
 
 static unsigned int DecodeUtf8Next(const char*& p) {
     unsigned char b0 = static_cast<unsigned char>(*p);
@@ -291,6 +289,11 @@ static unsigned int DecodeUtf8Next(const char*& p) {
             }
         }
     }
+    // Letra cortada al final de un texto que no cupo: no se dibuja.
+    if (b0 >= 0xC0u && CutTail(p)) {
+        p += strlen(p);
+        return ' ';
+    }
     ++p;
     return '?';
 }
@@ -310,49 +313,13 @@ static int MapCodepointToGlyphIndex(unsigned int cp) {
     if (cp >= 0x20u && cp <= 0x7Eu) {
         return static_cast<int>(cp - 0x20u);
     }
+    const int ext = ManagerFont_ExtIndex(cp);
+    if (ext >= 0) return 95 + ext;
     switch (cp) {
-        case 0x0104u: return 95;
-        case 0x0105u: return 96;
-        case 0x0106u: return 97;
-        case 0x0107u: return 98;
-        case 0x0118u: return 99;
-        case 0x0119u: return 100;
-        case 0x0141u: return 101;
-        case 0x0142u: return 102;
-        case 0x0143u: return 103;
-        case 0x0144u: return 104;
-        case 0x00D3u: return 105;
-        case 0x00F3u: return 106;
-        case 0x015Au: return 107;
-        case 0x015Bu: return 108;
-        case 0x0179u: return 109;
-        case 0x017Au: return 110;
-        case 0x017Bu: return 111;
-        case 0x017Cu: return 112;
-        case 0x00C4u: return 113;
-        case 0x00E4u: return 114;
-        case 0x00D6u: return 115;
-        case 0x00F6u: return 116;
-        case 0x00DCu: return 117;
-        case 0x00FCu: return 118;
-        case 0x00DFu: return 119;
         // Respaldo ASCII para otros caracteres Latin-1 o puntuacion externa (nombres BT)
-        case 0x00C0u: case 0x00C1u: case 0x00C2u: case 0x00C3u: case 0x00C5u: return 'A' - 0x20;
-        case 0x00E0u: case 0x00E1u: case 0x00E2u: case 0x00E3u: case 0x00E5u: return 'a' - 0x20;
-        case 0x00C7u: return 'C' - 0x20;
-        case 0x00E7u: return 'c' - 0x20;
-        case 0x00C8u: case 0x00C9u: case 0x00CAu: case 0x00CBu: return 'E' - 0x20;
-        case 0x00E8u: case 0x00E9u: case 0x00EAu: case 0x00EBu: return 'e' - 0x20;
-        case 0x00CCu: case 0x00CDu: case 0x00CEu: case 0x00CFu: return 'I' - 0x20;
-        case 0x00ECu: case 0x00EDu: case 0x00EEu: case 0x00EFu: return 'i' - 0x20;
-        case 0x00D1u: return 'N' - 0x20;
-        case 0x00F1u: return 'n' - 0x20;
-        case 0x00D2u: case 0x00D4u: case 0x00D5u: return 'O' - 0x20;
-        case 0x00F2u: case 0x00F4u: case 0x00F5u: return 'o' - 0x20;
-        case 0x00D9u: case 0x00DAu: case 0x00DBu: return 'U' - 0x20;
-        case 0x00F9u: case 0x00FAu: case 0x00FBu: return 'u' - 0x20;
-        case 0x00DDu: case 0x0178u: return 'Y' - 0x20;
-        case 0x00FDu: case 0x00FFu: return 'y' - 0x20;
+        case 0x00C5u: return 'A' - 0x20;
+        case 0x00E5u: return 'a' - 0x20;
+        case 0x0178u: return 'Y' - 0x20;
         case 0x00A0u: return ' ' - 0x20;
         case 0x2013u: case 0x2014u: return '-' - 0x20;
         case 0x2018u: case 0x2019u: return '\'' - 0x20;
@@ -373,6 +340,7 @@ XboxClassicRenderer::XboxClassicRenderer()
       m_psTex(NULL),
       m_glowTex(NULL),
       m_fontTex(NULL),
+      m_smoothFontTex(NULL),
       m_width(1280),
       m_height(720),
       m_aspect(16.0f / 9.0f),
@@ -380,16 +348,55 @@ XboxClassicRenderer::XboxClassicRenderer()
       m_scaleX(1.0f),
       m_scaleY(1.0f),
       m_uiScale(1.0f),
-      m_textScaleFloor(0.9f),
+      m_bodyScale(1.6f),
+      m_realWidth(1280),
+      m_realHeight(720),
+      m_aspectPref(MANAGER_ASPECT_AUTO),
+      m_largeText(false),
+      m_lost(false),
       m_safeMarginX(64.0f),
       m_safeMarginY(36.0f),
       m_texModeActive(false),
-      m_boundTex(NULL) {
+      m_boundTex(NULL),
+      m_pointTex(NULL),
+      m_drawCalls(0) {
     memset(m_mvp, 0, sizeof(m_mvp));
+    memset(&m_videoMode, 0, sizeof(m_videoMode));
+    m_textGrid = Manager_ComputeLayout(1280, 720, true).text;
 }
 
 XboxClassicRenderer::~XboxClassicRenderer() {
     Shutdown();
+}
+
+static ManagerVideoModeIn ReadVideoMode() {
+    XVIDEO_MODE vm;
+    memset(&vm, 0, sizeof(vm));
+    __try {
+        XGetVideoMode(&vm);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        memset(&vm, 0, sizeof(vm));
+    }
+    ManagerVideoModeIn in;
+    in.width = vm.dwDisplayWidth;
+    in.height = vm.dwDisplayHeight;
+    in.wideScreen = (vm.fIsWideScreen != FALSE);
+    return in;
+}
+
+static void FillPresentParams(D3DPRESENT_PARAMETERS& d3dpp, int w, int h) {
+    memset(&d3dpp, 0, sizeof(d3dpp));
+    d3dpp.BackBufferWidth        = static_cast<UINT>(w);
+    d3dpp.BackBufferHeight       = static_cast<UINT>(h);
+    d3dpp.BackBufferFormat       = D3DFMT_A8R8G8B8;
+    d3dpp.BackBufferCount        = 1;
+    d3dpp.MultiSampleType        = D3DMULTISAMPLE_NONE;
+    d3dpp.SwapEffect             = D3DSWAPEFFECT_DISCARD;
+    d3dpp.hDeviceWindow          = NULL;
+    d3dpp.Windowed               = FALSE;
+    // Sin depth buffer para caber holgadamente en los 10 MB de EDRAM hasta 1920x1080 nativo
+    d3dpp.EnableAutoDepthStencil = FALSE;
+    d3dpp.PresentationInterval   = D3DPRESENT_INTERVAL_ONE;
 }
 
 bool XboxClassicRenderer::Initialize() {
@@ -400,22 +407,11 @@ bool XboxClassicRenderer::Initialize() {
         return false;
     }
 
-    XVIDEO_MODE vm;
-    memset(&vm, 0, sizeof(vm));
-    __try {
-        XGetVideoMode(&vm);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        memset(&vm, 0, sizeof(vm));
-    }
-    ManagerLog("[RENDER] video=%ux%u wide=%d", vm.dwDisplayWidth, vm.dwDisplayHeight,
-               vm.fIsWideScreen ? 1 : 0);
-
-    ManagerVideoModeIn modeIn;
-    modeIn.width = vm.dwDisplayWidth;
-    modeIn.height = vm.dwDisplayHeight;
-    modeIn.wideScreen = (vm.fIsWideScreen != FALSE);
+    m_videoMode = ReadVideoMode();
+    ManagerLog("[RENDER] video=%ux%u wide=%d", m_videoMode.width, m_videoMode.height,
+               m_videoMode.wideScreen ? 1 : 0);
     int candidates[3][2];
-    const int candidateCount = Manager_BuildBackbufferCandidates(modeIn, candidates);
+    const int candidateCount = Manager_BuildBackbufferCandidates(m_videoMode, candidates);
 
     int chosenW = 0;
     int chosenH = 0;
@@ -429,19 +425,7 @@ bool XboxClassicRenderer::Initialize() {
             m_device = NULL;
         }
         D3DPRESENT_PARAMETERS d3dpp;
-        memset(&d3dpp, 0, sizeof(d3dpp));
-        d3dpp.BackBufferWidth        = static_cast<UINT>(tryW);
-        d3dpp.BackBufferHeight       = static_cast<UINT>(tryH);
-        d3dpp.BackBufferFormat       = D3DFMT_A8R8G8B8;
-        d3dpp.BackBufferCount        = 1;
-        d3dpp.MultiSampleType        = D3DMULTISAMPLE_NONE;
-        d3dpp.SwapEffect             = D3DSWAPEFFECT_DISCARD;
-        d3dpp.hDeviceWindow          = NULL;
-        d3dpp.Windowed               = FALSE;
-        // Sin depth buffer para caber holgadamente en los 10 MB de EDRAM hasta 1920x1080 nativo
-        d3dpp.EnableAutoDepthStencil = FALSE;
-        d3dpp.PresentationInterval   = D3DPRESENT_INTERVAL_ONE;
-
+        FillPresentParams(d3dpp, tryW, tryH);
         HRESULT hr = d3d->CreateDevice(0, D3DDEVTYPE_HAL, NULL, 0, &d3dpp, &m_device);
         ManagerLog("[RENDER] CreateDevice attempt=%d %dx%d hr=0x%08X dev=%p",
                    attempt + 1, tryW, tryH, static_cast<unsigned>(hr), m_device);
@@ -460,8 +444,35 @@ bool XboxClassicRenderer::Initialize() {
         ManagerLog("[RENDER] CreateDevice FAILED");
         return false;
     }
+    m_lost = false;
+    m_realWidth = chosenW;
+    m_realHeight = chosenH;
 
-    const ManagerLayoutInfo layout = Manager_ComputeLayout(chosenW, chosenH, modeIn.wideScreen);
+    if (!CreateShaders() || !CreateProceduralTextures()) {
+        ManagerLog("[RENDER] shaders/textures FAILED");
+        Shutdown();
+        return false;
+    }
+    ApplyLayout();
+    ManagerLog("[RENDER] fonts/textures OK");
+    ManagerLog("[RENDER] Init OK %dx%d", m_width, m_height);
+    SetDefaultStates();
+    return true;
+}
+
+void XboxClassicRenderer::SetDefaultStates() {
+    m_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    // Por defecto el centro del pixel cae en coordenadas enteras y el filtrado mezclaria cada
+    // punto con el de al lado. La letra de siempre va sin filtrar y no lo necesita.
+    m_device->SetRenderState(D3DRS_HALFPIXELOFFSET, m_textGrid.smooth ? TRUE : FALSE);
+    SetBlendAlpha();
+    SetDepthTest(false);
+    SetOrtho2D();
+}
+
+void XboxClassicRenderer::ApplyLayout() {
+    const ManagerLayoutInfo layout = Manager_ComputeLayout(m_realWidth, m_realHeight, m_videoMode.wideScreen,
+                                                           m_aspectPref, m_largeText);
     m_width  = layout.width;
     m_height = layout.height;
     m_aspect = layout.aspect;
@@ -469,24 +480,59 @@ bool XboxClassicRenderer::Initialize() {
     m_scaleX = layout.scaleX;
     m_scaleY = layout.scaleY;
     m_uiScale = layout.uiScale;
-    m_textScaleFloor = layout.textScaleFloor;
+    m_textGrid = layout.text;
+    m_bodyScale = layout.bodyScale;
     m_safeMarginX = layout.safeMarginX;
     m_safeMarginY = layout.safeMarginY;
-    ManagerLog("[RENDER] layout %dx%d aspect=%.3f 4x3=%d scaleX=%.3f scaleY=%.3f ui=%.3f",
-               m_width, m_height, m_aspect, m_is4x3 ? 1 : 0, m_scaleX, m_scaleY, m_uiScale);
+    if (m_textGrid.smooth && !m_smoothFontTex) CreateSmoothFont();
+    ManagerLog("[RENDER] layout %dx%d real=%dx%d aspect=%.3f 4x3=%d compact=%d pref=%d large=%d ui=%.3f",
+               m_width, m_height, m_realWidth, m_realHeight, m_aspect, m_is4x3 ? 1 : 0, m_textGrid.compact ? 1 : 0,
+               m_aspectPref, m_largeText ? 1 : 0, m_uiScale);
+}
 
-    if (!CreateShaders() || !CreateProceduralTextures()) {
-        ManagerLog("[RENDER] shaders/textures FAILED");
-        Shutdown();
-        return false;
+void XboxClassicRenderer::SetScreenPrefs(int aspectPref, bool largeText) {
+    m_aspectPref = aspectPref;
+    m_largeText = largeText;
+    if (!m_device || m_lost) return;
+    ApplyLayout();
+    SetDefaultStates();
+}
+
+bool XboxClassicRenderer::ResetDevice(int w, int h) {
+    D3DPRESENT_PARAMETERS d3dpp;
+    FillPresentParams(d3dpp, w, h);
+    const HRESULT hr = m_device->Reset(&d3dpp);
+    ManagerLog("[RENDER] Reset %dx%d hr=0x%08X", w, h, static_cast<unsigned>(hr));
+    if (FAILED(hr)) return false;
+    m_realWidth = w;
+    m_realHeight = h;
+    return true;
+}
+
+bool XboxClassicRenderer::PollVideoMode() {
+    if (!m_device) return false;
+    const ManagerVideoModeIn now = ReadVideoMode();
+    if (!m_lost) {
+        // 0x0: la lectura fallo; sigue valiendo lo que hay.
+        if (now.width == 0u || now.height == 0u) return false;
+        if (now.width == m_videoMode.width && now.height == m_videoMode.height &&
+            now.wideScreen == m_videoMode.wideScreen) return false;
     }
-    ManagerLog("[RENDER] fonts/textures OK");
-    ManagerLog("[RENDER] Init OK %dx%d", m_width, m_height);
-
-    m_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-    SetBlendAlpha();
-    SetDepthTest(false);
-    SetOrtho2D();
+    ManagerLog("[RENDER] video cambia a %ux%u wide=%d", now.width, now.height, now.wideScreen ? 1 : 0);
+    int candidates[3][2];
+    const int count = Manager_BuildBackbufferCandidates(now, candidates);
+    if (m_lost || candidates[0][0] != m_realWidth || candidates[0][1] != m_realHeight) {
+        m_device->BlockUntilIdle();
+        m_device->SetTexture(0, NULL);
+        m_boundTex = NULL;
+        m_texModeActive = false;
+        m_lost = true;
+        for (int i = 0; i < count && m_lost; ++i) m_lost = !ResetDevice(candidates[i][0], candidates[i][1]);
+        if (m_lost) return false;           // se repite en el sondeo siguiente
+    }
+    m_videoMode = now;
+    ApplyLayout();
+    SetDefaultStates();
     return true;
 }
 
@@ -502,6 +548,7 @@ void XboxClassicRenderer::Shutdown() {
     m_boundTex = NULL;
     if (m_glowTex)   { m_glowTex->Release();   m_glowTex = NULL; }
     if (m_fontTex)   { m_fontTex->Release();   m_fontTex = NULL; }
+    if (m_smoothFontTex) { m_smoothFontTex->Release(); m_smoothFontTex = NULL; }
     if (m_vsColor)   { m_vsColor->Release();   m_vsColor = NULL; }
     if (m_psColor)   { m_psColor->Release();   m_psColor = NULL; }
     if (m_vsTex)     { m_vsTex->Release();     m_vsTex = NULL; }
@@ -558,25 +605,25 @@ bool XboxClassicRenderer::CreateProceduralTextures() {
         m_glowTex->UnlockRect(0);
     }
 
-    // 2. Atlas de fuente 8x8 -> 256x128 (celdas de 16x16 con padding)
-    if (FAILED(m_device->CreateTexture(256, 128, 1, 0, D3DFMT_LIN_A8R8G8B8, D3DPOOL_DEFAULT, &m_fontTex, NULL))) {
+    // 2. Atlas de fuente 8x8 -> 256x256 (celdas de 16x16 con padding)
+    if (FAILED(m_device->CreateTexture(256, 256, 1, 0, D3DFMT_LIN_A8R8G8B8, D3DPOOL_DEFAULT, &m_fontTex, NULL))) {
         return false;
     }
     if (SUCCEEDED(m_fontTex->LockRect(0, &lr, NULL, 0))) {
         BYTE* dst = reinterpret_cast<BYTE*>(lr.pBits);
-        for (int y = 0; y < 128; ++y) {
+        for (int y = 0; y < 256; ++y) {
             memset(dst + y * lr.Pitch, 0, 256u * 4u);
         }
         for (int ch = 0; ch < kFontGlyphCount; ++ch) {
             int gx = (ch % 16) * 16;
             int gy = (ch / 16) * 16;
-            const unsigned char* glyph = (ch < 95) ? kFont8x8[ch] : kFontExt8x8[ch - 95];
+            const unsigned char* glyph = FontRows(ch);
             for (int row = 0; row < 8; ++row) {
                 unsigned char bits = glyph[row];
                 for (int col = 0; col < 8; ++col) {
                     if (bits & (0x80u >> col)) {
                         int px = gx + 1 + col;
-                        int py = gy + 1 + row;
+                        int py = gy + 2 + row;
                         DWORD* pRow = reinterpret_cast<DWORD*>(dst + py * lr.Pitch);
                         pRow[px] = D3DCOLOR_ARGB(255, 255, 255, 255);
                     }
@@ -589,7 +636,57 @@ bool XboxClassicRenderer::CreateProceduralTextures() {
     return true;
 }
 
+// La misma letra al doble de puntos y con las diagonales alisadas (regla de Scale2x), para
+// reducirla o ampliarla con filtrado sin que desaparezcan trazos.
+void XboxClassicRenderer::CreateSmoothFont() {
+    if (FAILED(m_device->CreateTexture(kSmoothW, kSmoothH, 1, 0, D3DFMT_LIN_A8R8G8B8, D3DPOOL_DEFAULT, &m_smoothFontTex, NULL))) {
+        m_smoothFontTex = NULL;     // se dibuja con la normal
+        return;
+    }
+    D3DLOCKED_RECT lr;
+    if (FAILED(m_smoothFontTex->LockRect(0, &lr, NULL, 0))) {
+        m_smoothFontTex->Release();
+        m_smoothFontTex = NULL;
+        return;
+    }
+    BYTE* dst = reinterpret_cast<BYTE*>(lr.pBits);
+    for (int y = 0; y < kSmoothH; ++y) {
+        DWORD* row = reinterpret_cast<DWORD*>(dst + y * lr.Pitch);
+        for (int x = 0; x < kSmoothW; ++x) row[x] = D3DCOLOR_ARGB(0, 255, 255, 255);
+    }
+    for (int ch = 0; ch < kFontGlyphCount; ++ch) {
+        unsigned char in[12][10];           // la letra con un punto de margen alrededor
+        memset(in, 0, sizeof(in));
+        for (int row = 0; row < 8; ++row) {
+            const unsigned char bits = FontRows(ch)[row];
+            for (int col = 0; col < 8; ++col) in[row + 3][col + 1] = (bits & (0x80u >> col)) ? 1u : 0u;
+        }
+        for (int y = 0; y < 10; ++y) {
+            DWORD* r0 = reinterpret_cast<DWORD*>(dst + ((ch / 16) * kSmoothCellH + 2 + y * 2) * lr.Pitch);
+            DWORD* r1 = reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(r0) + lr.Pitch);
+            for (int x = 0; x < 8; ++x) {
+                const unsigned char up = in[y][x + 1], down = in[y + 2][x + 1], left = in[y + 1][x], right = in[y + 1][x + 2];
+                const unsigned char at = in[y + 1][x + 1];
+                unsigned char q[4] = { at, at, at, at };
+                if (up != down && left != right) {
+                    if (left == up) q[0] = left;
+                    if (up == right) q[1] = right;
+                    if (left == down) q[2] = left;
+                    if (down == right) q[3] = right;
+                }
+                const int px = (ch % 16) * kSmoothCellW + 2 + x * 2;
+                if (q[0]) r0[px] = 0xFFFFFFFFu;
+                if (q[1]) r0[px + 1] = 0xFFFFFFFFu;
+                if (q[2]) r1[px] = 0xFFFFFFFFu;
+                if (q[3]) r1[px + 1] = 0xFFFFFFFFu;
+            }
+        }
+    }
+    m_smoothFontTex->UnlockRect(0);
+}
+
 void XboxClassicRenderer::BeginFrame() {
+    m_drawCalls = 0;
     if (!m_device) return;
     m_device->Clear(0, NULL, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 2, 16, 4), 1.0f, 0);
     m_device->BeginScene();
@@ -622,8 +719,8 @@ void XboxClassicRenderer::SetTexMode(IDirect3DTexture9* tex) {
     }
     if (m_boundTex != tex) {
         m_device->SetTexture(0, tex);
-        m_device->SetSamplerState(0, D3DSAMP_MINFILTER, (tex == m_fontTex) ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-        m_device->SetSamplerState(0, D3DSAMP_MAGFILTER, (tex == m_fontTex) ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+        m_device->SetSamplerState(0, D3DSAMP_MINFILTER, (tex == m_fontTex || tex == m_pointTex) ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+        m_device->SetSamplerState(0, D3DSAMP_MAGFILTER, (tex == m_fontTex || tex == m_pointTex) ? D3DTEXF_POINT : D3DTEXF_LINEAR);
         m_device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         m_device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
         m_boundTex = tex;
@@ -683,7 +780,7 @@ void XboxClassicRenderer::DrawRectGrad(float x, float y, float w, float h, D3DCO
         { x,     y + h, 0.0f, 1.0f, botCol },
         { x + w, y + h, 0.0f, 1.0f, botCol }
     };
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawRectSolid(float x, float y, float w, float h, D3DCOLOR col) {
@@ -697,7 +794,7 @@ void XboxClassicRenderer::DrawLine2D(float x0, float y0, float x1, float y1, D3D
         { x0, y0, 0.0f, 1.0f, c0 },
         { x1, y1, 0.0f, 1.0f, c1 }
     };
-    m_device->DrawPrimitiveUP(D3DPT_LINELIST, 1, v, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_LINELIST, 1, v, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawBeveledPanel(
@@ -729,7 +826,7 @@ void XboxClassicRenderer::DrawBeveledPanel(
         { x,          y + cutTL,   0.0f, 1.0f, fillTop },
         { x + cutTL,  y,           0.0f, 1.0f, fillTop }
     };
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 6, fan, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 6, fan, sizeof(ColorVertex));
 
     // Reflejo metálico sutil en tercio superior
     ColorVertex sheen[4] = {
@@ -738,7 +835,7 @@ void XboxClassicRenderer::DrawBeveledPanel(
         { x + 2.0f,         y + h * 0.42f,   0.0f, 1.0f, D3DCOLOR_ARGB(0, 120, 255, 120) },
         { x + w - 2.0f,     y + h * 0.42f,   0.0f, 1.0f, D3DCOLOR_ARGB(0, 120, 255, 120) }
     };
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, sheen, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, sheen, sizeof(ColorVertex));
 
     // Borde exterior definido
     ColorVertex outline[7] = {
@@ -750,7 +847,7 @@ void XboxClassicRenderer::DrawBeveledPanel(
         { x,             y + cutTL,   0.0f, 1.0f, borderCol },
         { x + cutTL,     y,           0.0f, 1.0f, borderCol }
     };
-    m_device->DrawPrimitiveUP(D3DPT_LINESTRIP, 6, outline, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_LINESTRIP, 6, outline, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawCircleGlow(float cx, float cy, float radius, D3DCOLOR col) {
@@ -762,7 +859,7 @@ void XboxClassicRenderer::DrawCircleGlow(float cx, float cy, float radius, D3DCO
         { cx - radius, cy + radius, 0.0f, 1.0f, col, 0.0f, 1.0f },
         { cx + radius, cy + radius, 0.0f, 1.0f, col, 1.0f, 1.0f }
     };
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(TexVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(TexVertex));
 }
 
 void XboxClassicRenderer::DrawCircleSolid(float cx, float cy, float radius, D3DCOLOR innerCol, D3DCOLOR outerCol, int segs) {
@@ -778,7 +875,7 @@ void XboxClassicRenderer::DrawCircleSolid(float cx, float cy, float radius, D3DC
         v[i + 1].w = 1.0f;
         v[i + 1].color = outerCol;
     }
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, static_cast<UINT>(segs), v, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, static_cast<UINT>(segs), v, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawEllipseSolid(float cx, float cy, float rx, float ry, D3DCOLOR innerCol, D3DCOLOR outerCol, int segs) {
@@ -794,7 +891,7 @@ void XboxClassicRenderer::DrawEllipseSolid(float cx, float cy, float rx, float r
         v[i + 1].w = 1.0f;
         v[i + 1].color = outerCol;
     }
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, static_cast<UINT>(segs), v, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, static_cast<UINT>(segs), v, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawTriangleGrad(float x0, float y0, D3DCOLOR c0,
@@ -807,7 +904,7 @@ void XboxClassicRenderer::DrawTriangleGrad(float x0, float y0, D3DCOLOR c0,
         { x1, y1, 0.0f, 1.0f, c1 },
         { x2, y2, 0.0f, 1.0f, c2 }
     };
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, v, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, v, sizeof(ColorVertex));
 }
 
 IDirect3DTexture9* XboxClassicRenderer::CreateTextureFromRGBA(int w, int h, const unsigned char* pixels) {
@@ -824,14 +921,8 @@ IDirect3DTexture9* XboxClassicRenderer::CreateTextureFromRGBA(int w, int h, cons
     }
     for (int y = 0; y < h; ++y) {
         const unsigned char* src = pixels + static_cast<size_t>(y) * static_cast<size_t>(w) * 4u;
-        unsigned char* dst = reinterpret_cast<unsigned char*>(lr.pBits) + y * lr.Pitch;
-        for (int x = 0; x < w; ++x) {
-            // RGBA de entrada -> ARGB en memoria (formato LIN_A8R8G8B8 de Xbox 360).
-            dst[x * 4 + 0] = src[x * 4 + 3];
-            dst[x * 4 + 1] = src[x * 4 + 0];
-            dst[x * 4 + 2] = src[x * 4 + 1];
-            dst[x * 4 + 3] = src[x * 4 + 2];
-        }
+        DWORD* dst = reinterpret_cast<DWORD*>(reinterpret_cast<unsigned char*>(lr.pBits) + y * lr.Pitch);
+        for (int x = 0; x < w; ++x, src += 4) dst[x] = D3DCOLOR_ARGB(src[3], src[0], src[1], src[2]);
     }
     tex->UnlockRect(0);
     return tex;
@@ -846,11 +937,37 @@ void XboxClassicRenderer::DrawTexture2D(IDirect3DTexture9* tex, float x, float y
         { x,     y + h, 0.0f, 1.0f, tint, 0.0f, 1.0f },
         { x + w, y + h, 0.0f, 1.0f, tint, 1.0f, 1.0f }
     };
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(TexVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(TexVertex));
+}
+
+void XboxClassicRenderer::DrawTextureQuad(IDirect3DTexture9* tex, const float xy[8], float u0, float v0,
+                                          float u1, float v1, D3DCOLOR tint) {
+    if (!m_device || !tex) return;
+    SetTexMode(tex);
+    TexVertex v[4] = {
+        { xy[0], xy[1], 0.0f, 1.0f, tint, u0, v0 },
+        { xy[2], xy[3], 0.0f, 1.0f, tint, u1, v0 },
+        { xy[4], xy[5], 0.0f, 1.0f, tint, u0, v1 },
+        { xy[6], xy[7], 0.0f, 1.0f, tint, u1, v1 }
+    };
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(TexVertex));
+}
+
+void XboxClassicRenderer::DrawTextureSharp(IDirect3DTexture9* tex, float x, float y, float w, float h) {
+    if (!tex) return;
+    m_pointTex = tex;
+    m_boundTex = NULL;      // obliga a fijar el filtrado
+    DrawTexture2D(tex, floorf(x + 0.5f), floorf(y + 0.5f), w, h, D3DCOLOR_ARGB(255, 255, 255, 255));
 }
 
 void XboxClassicRenderer::ReleaseTexture(IDirect3DTexture9*& tex) {
     if (tex) {
+        // Otra textura puede salir en la misma direccion: que no parezca ya puesta.
+        if (m_boundTex == tex) {
+            if (m_device) m_device->SetTexture(0, NULL);
+            m_boundTex = NULL;
+        }
+        if (m_pointTex == tex) m_pointTex = NULL;
         tex->Release();
         tex = NULL;
     }
@@ -878,7 +995,7 @@ void XboxClassicRenderer::DrawButtonPrompt(float x, float y, char btnChar, D3DCO
         ring[i].z = 0.0f; ring[i].w = 1.0f;
         ring[i].color = rimCol;
     }
-    m_device->DrawPrimitiveUP(D3DPT_LINESTRIP, 20, ring, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_LINESTRIP, 20, ring, sizeof(ColorVertex));
 
     char glyph[2] = { btnChar, '\0' };
     float glyphScale = 1.85f * uiScale;
@@ -890,12 +1007,20 @@ void XboxClassicRenderer::DrawButtonPrompt(float x, float y, char btnChar, D3DCO
 }
 
 float XboxClassicRenderer::EffectiveTextScale(float scale) const {
-    return Manager_EffectiveTextScale(scale, m_textScaleFloor, m_is4x3);
+    return Manager_TextHeight(scale, m_textGrid) / 8.0f;
+}
+
+float XboxClassicRenderer::TextAdvance(float scale) const {
+    return Manager_TextAdvance(scale, m_textGrid);
+}
+
+ManagerTextFitResult XboxClassicRenderer::FitText(int chars, float maxWidthPx, float maxScale, float minScale) const {
+    return Manager_ComputeTextFit(chars, maxWidthPx, maxScale, minScale, m_textGrid);
 }
 
 float XboxClassicRenderer::MeasureTextWidth(const char* text, float scale) const {
     if (!text || text[0] == '\0') return 0.0f;
-    return Manager_MeasureTextWidth(CountUtf8Chars(text), scale, m_textScaleFloor, m_is4x3);
+    return Manager_MeasureTextWidth(CountUtf8Chars(text), scale, m_textGrid);
 }
 
 void XboxClassicRenderer::DrawTextFitted(
@@ -908,11 +1033,10 @@ void XboxClassicRenderer::DrawTextFitted(
     TextAlign align,
     bool dropShadow
 ) {
-    if (!text || text[0] == '\0' || maxWidthPx <= 8.0f) return;
+    if (!text || text[0] == '\0' || !(maxWidthPx > 0.0f)) return;
     const int chars = CountUtf8Chars(text);
     if (chars <= 0) return;
-    const ManagerTextFitResult fit = Manager_ComputeTextFit(
-        chars, maxWidthPx, maxScale, minScale, m_is4x3, m_textScaleFloor);
+    const ManagerTextFitResult fit = FitText(chars, maxWidthPx, maxScale, minScale);
     if (!fit.canDraw) return;
     if (fit.truncated) {
         // No cabe ni al tamano minimo legible: truncado limpio con "...".
@@ -921,6 +1045,12 @@ void XboxClassicRenderer::DrawTextFitted(
     }
     DrawText(x, y, fit.scale, col, text, align, dropShadow);
 }
+
+#ifdef SCREEN_PROBE
+ScreenTextProbe g_screenText[1024];
+int g_screenTextCount = 0;
+static bool s_probeCut = false;
+#endif
 
 void XboxClassicRenderer::DrawTextTruncated(
     float x, float y,
@@ -931,19 +1061,17 @@ void XboxClassicRenderer::DrawTextTruncated(
     TextAlign align,
     bool dropShadow
 ) {
-    if (!text || text[0] == '\0' || maxWidthPx <= 8.0f) return;
-    const float effScale = EffectiveTextScale(scale);
-    if (!(effScale > 0.0f) || !Manager_FiniteF(effScale)) return;
-    if (MeasureTextWidth(text, scale) <= maxWidthPx) {
+    if (!text || text[0] == '\0' || !(maxWidthPx > 0.0f)) return;
+    const float charW = TextAdvance(scale);
+    if (!(charW > 0.0f) || !Manager_FiniteF(charW)) return;
+    if (MeasureTextWidth(text, scale) <= maxWidthPx + (m_textGrid.smooth ? 0.1f : 0.0f)) {
         DrawText(x, y, scale, col, text, align, dropShadow);
         return;
     }
-    const float charW = 8.0f * effScale;
-    if (!(charW > 0.0f) || !Manager_FiniteF(charW)) return;
     int maxChars = static_cast<int>(maxWidthPx / charW);
     if (maxChars <= 0) return;
 
-    char buf[256];
+    char buf[768];
     if (maxChars >= static_cast<int>(sizeof(buf)) - 4) {
         maxChars = static_cast<int>(sizeof(buf)) - 5;
     }
@@ -969,6 +1097,9 @@ void XboxClassicRenderer::DrawTextTruncated(
         buf[byteLen + 2] = '.';
         buf[byteLen + 3] = '\0';
     }
+#ifdef SCREEN_PROBE
+    s_probeCut = true;
+#endif
     DrawText(x, y, scale, col, buf, align, dropShadow);
 }
 
@@ -982,11 +1113,10 @@ void XboxClassicRenderer::DrawTextFit(
     TextAlign align,
     bool dropShadow
 ) {
-    if (!text || text[0] == '\0' || maxWidthPx <= 8.0f) return;
+    if (!text || text[0] == '\0' || !(maxWidthPx > 0.0f)) return;
     const int charCount = CountUtf8Chars(text);
     if (charCount <= 0) return;
-    const ManagerTextFitResult fit = Manager_ComputeTextFit(
-        charCount, maxWidthPx, maxScale, minScale, m_is4x3, m_textScaleFloor);
+    const ManagerTextFitResult fit = FitText(charCount, maxWidthPx, maxScale, minScale);
     if (!fit.canDraw) return;
     if (fit.truncated) {
         DrawTextTruncated(x, y, maxWidthPx, fit.scale, col, text, align, dropShadow);
@@ -1006,16 +1136,16 @@ void XboxClassicRenderer::DrawTextWrapped(
     TextAlign align,
     bool dropShadow
 ) {
-    if (!text || text[0] == '\0' || maxWidthPx <= 8.0f || maxLines <= 0) return;
-    const float effScale = EffectiveTextScale(scale);
-    if (!(effScale > 0.0f) || !Manager_FiniteF(effScale)) return;
-    int maxChars = static_cast<int>(maxWidthPx / (8.0f * effScale));
+    if (!text || text[0] == '\0' || !(maxWidthPx > 0.0f) || maxLines <= 0) return;
+    const float charW = TextAdvance(scale);
+    if (!(charW > 0.0f) || !Manager_FiniteF(charW)) return;
+    int maxChars = static_cast<int>(maxWidthPx / charW);
     if (maxChars < 1) maxChars = 1;
     if (maxChars > 190) maxChars = 190;
 
     const char* p = text;
     int line = 0;
-    char buf[256];
+    char buf[512];
     while (*p != '\0' && line < maxLines) {
         while (*p == ' ') ++p;
         if (*p == '\0') break;
@@ -1026,7 +1156,7 @@ void XboxClassicRenderer::DrawTextWrapped(
         while (*cur != '\0' && chars < maxChars) {
             const char* prev = cur;
             unsigned int cp = DecodeUtf8Next(cur);
-            if (static_cast<int>(cur - p) > 248) {
+            if (static_cast<int>(cur - p) > 500) {
                 cur = prev;
                 break;
             }
@@ -1045,9 +1175,9 @@ void XboxClassicRenderer::DrawTextWrapped(
         }
 
         int blen = static_cast<int>(splitPtr - p);
-        if (blen > 250) blen = 250;
+        if (blen > 504) blen = 504;
         memcpy(buf, p, static_cast<size_t>(blen));
-        if (truncated && blen + 3 <= 255) {
+        if (truncated && blen + 3 <= 511) {
             buf[blen++] = '.';
             buf[blen++] = '.';
             buf[blen++] = '.';
@@ -1070,53 +1200,93 @@ void XboxClassicRenderer::DrawText(
     bool dropShadow
 ) {
     if (!m_device || !m_fontTex || !text || text[0] == '\0') return;
+    const float adv = TextAdvance(scale);
     scale = EffectiveTextScale(scale);
     if (!(scale > 0.0f) || !Manager_FiniteF(scale)) return;
 
-    float adv = 8.0f * scale;
-    float glyphW = 8.0f * scale;
-    float glyphH = 8.0f * scale;
+    const float glyphW = adv;
+    const float glyphH = 8.0f * scale;
     float totalW = static_cast<float>(CountUtf8Chars(text)) * adv;
     float startX = x;
     if (align == TEXT_ALIGN_CENTER) startX -= totalW * 0.5f;
     else if (align == TEXT_ALIGN_RIGHT) startX -= totalW;
 
-    SetTexMode(m_fontTex);
+    const bool smooth = m_textGrid.smooth && m_smoothFontTex;
+    SetTexMode(smooth ? m_smoothFontTex : m_fontTex);
 
-    const float uStep = 1.0f / 256.0f;
-    const float vStep = 1.0f / 128.0f;
+    // Texto nitido: origen en pixel entero y sombra de 1 px en letra pequena.
+    const float kx = m_textGrid.smooth ? m_textGrid.pixelX : 1.0f;
+    startX = floorf(startX * kx + 0.5f) / kx;
+    y = floorf(y + 0.5f);
+    const float shadow = (glyphH < 14.0f) ? 1.0f : 2.0f;
+#ifdef SCREEN_PROBE
+    if (g_screenTextCount < 1024) {
+        ScreenTextProbe& q = g_screenText[g_screenTextCount++];
+        q.x0 = startX;
+        q.y0 = y;
+        q.x1 = startX + totalW;
+        q.y1 = y + glyphH;
+        q.advReal = adv * m_textGrid.pixelX;
+        q.cut = s_probeCut;
+        strncpy(q.text, text, sizeof(q.text) - 1);
+        q.text[sizeof(q.text) - 1] = '\0';
+    }
+    s_probeCut = false;
+#endif
+
+    const float uStep = 1.0f / (smooth ? static_cast<float>(kSmoothW) : 256.0f);
+    const float vStep = 1.0f / (smooth ? static_cast<float>(kSmoothH) : 256.0f);
+    float markFrom, markGap;
+    ManagerFont_MarkSpan(scale, markFrom, markGap);
+
+    // Una llamada de dibujo por cadena y pasada en vez de una por letra.
+    static const int kBatchGlyphs = 128;
+    static TexVertex s_batch[kBatchGlyphs * 4];
 
     int passCount = dropShadow ? 2 : 1;
     for (int pass = 0; pass < passCount; ++pass) {
         D3DCOLOR passCol = (dropShadow && pass == 0) ? D3DCOLOR_ARGB(195, 2, 10, 3) : col;
-        float ox = (dropShadow && pass == 0) ? 2.0f : 0.0f;
-        float oy = (dropShadow && pass == 0) ? 2.0f : 0.0f;
+        float ox = (dropShadow && pass == 0) ? shadow : 0.0f;
+        float oy = (dropShadow && pass == 0) ? shadow : 0.0f;
 
         float curX = startX + ox;
         float curY = y + oy;
+        int glyphs = 0;
 
         const char* p = text;
         while (*p != '\0') {
             unsigned int cp = DecodeUtf8Next(p);
-            if (cp != ' ') {
-                int idx = MapCodepointToGlyphIndex(cp);
-                int gx = (idx % 16) * 16 + 1;
-                int gy = (idx / 16) * 16 + 1;
+            const int first = cp == ' ' ? 0 : MapCodepointToGlyphIndex(cp);
+            // La letra y, si es una mayuscula con signo, el signo encima.
+            for (int idx = first; idx > 0; ) {
+                const bool mark = idx > kFontMarkFirst;
+                const int gx = smooth ? (idx % 16) * kSmoothCellW + 2 : (idx % 16) * 16 + 1;
+                const int gy = smooth ? (idx / 16) * kSmoothCellH + 2 : (idx / 16) * 16;
 
                 float u0 = static_cast<float>(gx) * uStep;
-                float v0 = static_cast<float>(gy) * vStep;
-                float u1 = static_cast<float>(gx + 8) * uStep;
-                float v1 = static_cast<float>(gy + 8) * vStep;
+                float v0 = static_cast<float>(mark ? gy + (smooth ? 4 : 2) : gy) * vStep;
+                float u1 = static_cast<float>(gx + (smooth ? 16 : 8)) * uStep;
+                float v1 = static_cast<float>(mark ? gy + (smooth ? 8 : 4) : gy + (smooth ? 20 : 10)) * vStep;
+                const float topY = curY - (mark ? markFrom : 2.0f * scale);     // la celda lleva dos filas encima
+                const float botY = mark ? curY - markGap : curY + glyphH;
 
-                TexVertex q[4] = {
-                    { curX,          curY,          0.0f, 1.0f, passCol, u0, v0 },
-                    { curX + glyphW, curY,          0.0f, 1.0f, passCol, u1, v0 },
-                    { curX,          curY + glyphH, 0.0f, 1.0f, passCol, u0, v1 },
-                    { curX + glyphW, curY + glyphH, 0.0f, 1.0f, passCol, u1, v1 }
-                };
-                m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(TexVertex));
+                TexVertex* q = &s_batch[glyphs * 4];
+                const TexVertex tl = { curX,          topY, 0.0f, 1.0f, passCol, u0, v0 };
+                const TexVertex tr = { curX + glyphW, topY, 0.0f, 1.0f, passCol, u1, v0 };
+                const TexVertex br = { curX + glyphW, botY, 0.0f, 1.0f, passCol, u1, v1 };
+                const TexVertex bl = { curX,          botY, 0.0f, 1.0f, passCol, u0, v1 };
+                q[0] = tl; q[1] = tr; q[2] = br; q[3] = bl;
+                if (++glyphs == kBatchGlyphs) {
+                    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_QUADLIST, static_cast<UINT>(glyphs), s_batch, sizeof(TexVertex));
+                    glyphs = 0;
+                }
+                const int sign = mark || idx < 95 ? 0 : kManagerFontExt[idx - 95].mark;
+                idx = sign != 0 ? kFontMarkFirst + sign : 0;
             }
             curX += adv;
+        }
+        if (glyphs > 0) {
+            ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_QUADLIST, static_cast<UINT>(glyphs), s_batch, sizeof(TexVertex));
         }
     }
 }
@@ -1132,7 +1302,7 @@ void XboxClassicRenderer::DrawLine3D(
         { x0, y0, z0, 1.0f, c0 },
         { x1, y1, z1, 1.0f, c1 }
     };
-    m_device->DrawPrimitiveUP(D3DPT_LINELIST, 1, v, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_LINELIST, 1, v, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawWireframeSphereGrid(
@@ -1197,7 +1367,7 @@ void XboxClassicRenderer::DrawOrbitalRing3D(
         strip[i * 2 + 1].x = cx + ox; strip[i * 2 + 1].y = cy + oy; strip[i * 2 + 1].z = cz + oz;
         strip[i * 2 + 1].w = 1.0f; strip[i * 2 + 1].color = colOuter;
     }
-    m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, segs * 2, strip, sizeof(ColorVertex));
+    ++m_drawCalls, m_device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, segs * 2, strip, sizeof(ColorVertex));
 }
 
 void XboxClassicRenderer::DrawXboxCenterX3D(float cx, float cy, float cz, float size, float rotY, D3DCOLOR col) {

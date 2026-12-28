@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politica pura de correccion gradual de deriva de reloj en A2DP.

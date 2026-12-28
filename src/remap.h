@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -65,6 +66,8 @@ u8   Remap_Get(u8 target);
 void Remap_GetAll(u8* outTargets);
 void Remap_SetAll(const u8* targets);
 void Remap_Apply(HidPadState& pad);
+// El usuario cambio algun boton o eje, o invirtio A y B.
+bool Remap_IsCustom();
 
 // Ejes: source = RemapAxisSource, invert = niega el eje.
 void Remap_SetAxis(u8 axis, u8 source, bool invert);

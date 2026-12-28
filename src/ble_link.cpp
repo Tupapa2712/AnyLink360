@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "ble_link.h"
 #include "config_store.h"
 #include "logger.h"
@@ -124,6 +125,12 @@ int BleLink_GetFoundCount() {
     return g_foundCount;
 }
 
+bool BleLink_TakeHeard(int index) {
+    if (index < 0 || index >= g_foundCount || !g_found[index].heard) return false;
+    g_found[index].heard = false;
+    return true;
+}
+
 const BleAdvInfo* BleLink_GetFound(int index) {
     if (index < 0 || index >= g_foundCount) return 0;
     return &g_found[index];
@@ -176,6 +183,7 @@ static void UpsertFound(const BleAdvInfo& a) {
         if (a.hasHidService) cur.hasHidService = true;
         cur.addrType = a.addrType;
         cur.rssi = a.rssi;
+        cur.heard = true;
         return;
     }
     if (g_foundCount < 8) {
@@ -216,6 +224,7 @@ bool BleLink_OnHciEvent(const u8* evt, u16 len) {
             memcpy(a.addr, r + 3, 6);
             if (Ble_ParseAdvData(r + 24, dataLen, a)) {
                 a.rssi = static_cast<signed char>(r[13]);
+                a.heard = true;
                 UpsertFound(a);
                 LogAdv(a);
             }
@@ -235,6 +244,7 @@ bool BleLink_OnHciEvent(const u8* evt, u16 len) {
         memcpy(a.addr, evt + off + 2, 6);
         if (Ble_ParseAdvData(evt + off + 9, dataLen, a)) {
             a.rssi = static_cast<signed char>(evt[off + 9 + dataLen]);
+            a.heard = true;
             UpsertFound(a);
             LogAdv(a);
         }

@@ -1,9 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_chipset.h"
 #include "firmware_store.h"
 #include "logger.h"
 
 #include <stdio.h>
 #include <string.h>
+
+// Nombre del chip segun su LMP subversion (dato publico de btbcm); NULL si no se conoce.
+static const char* BcmChipName(u16 lmpSub) {
+    static const struct { u16 sub; char name[12]; } kChips[] = {
+        { 0x2105u, "BCM20703A1" }, { 0x210Bu, "BCM43142A0" }, { 0x2112u, "BCM4314A0" },
+        { 0x2118u, "BCM20702A0" }, { 0x2126u, "BCM4335A0" }, { 0x220Eu, "BCM20702A1" },
+        { 0x230Fu, "BCM4356A2" }, { 0x4106u, "BCM4335B0" }, { 0x410Eu, "BCM20702B0" },
+        { 0x6109u, "BCM4335C0" }, { 0x610Cu, "BCM4354" }, { 0x6607u, "BCM4350C5" }
+    };
+    for (int i = 0; i < static_cast<int>(sizeof(kChips) / sizeof(kChips[0])); ++i) {
+        if (kChips[i].sub == lmpSub) return kChips[i].name;
+    }
+    return NULL;
+}
 
 bool BtBroadcom_Match(const BtChipsetContext* ctx) {
     if (!ctx) return false;
@@ -26,9 +41,9 @@ bool BtBroadcom_LoadFirmware(BtChipsetContext* ctx) {
     ctx->firmwareRequired = true;
 
     const BtAdapterProfile prof = ResolveBtAdapterProfile(ctx->vendorId, ctx->productId);
-    char cand0[64], cand1[64], cand2[64], cand3[64], cand4[64];
-    cand0[0] = cand1[0] = cand2[0] = cand3[0] = cand4[0] = '\0';
-    const char* candidates[6];
+    char cand0[64], cand1[64], cand2[64], cand3[64], cand4[64], byChip[64];
+    byChip[0] = cand0[0] = cand1[0] = cand2[0] = cand3[0] = cand4[0] = '\0';
+    const char* candidates[7];
     int candCount = 0;
 
     if (ctx->fwOverride && ctx->fwOverride[0]) {
@@ -36,6 +51,14 @@ bool BtBroadcom_LoadFirmware(BtChipsetContext* ctx) {
         cand0[sizeof(cand0) - 1u] = '\0';
         candidates[candCount++] = cand0;
     } else {
+        // Primero el del chip que ha contestado; el VID:PID solo no distingue revisiones.
+        const char* chip = BcmChipName(ctx->lmpSubversion);
+        if (chip) {
+            _snprintf(byChip, sizeof(byChip) - 1u, "%s-%04x-%04x.hcd", chip,
+                      static_cast<unsigned>(ctx->vendorId), static_cast<unsigned>(ctx->productId));
+            byChip[sizeof(byChip) - 1u] = '\0';
+            candidates[candCount++] = byChip;
+        }
         if (prof.family == CHIPSET_BROADCOM && prof.firmwareFilename && prof.firmwareFilename[0]) {
             _snprintf(cand0, sizeof(cand0) - 1u, "%s", prof.firmwareFilename);
             cand0[sizeof(cand0) - 1u] = '\0';
@@ -79,6 +102,13 @@ bool BtBroadcom_LoadFirmware(BtChipsetContext* ctx) {
         _snprintf(ctx->reason, sizeof(ctx->reason) - 1u,
                   "Firmware no encontrado en %s (%s)", FwStore_GetRootsLabel(), expected);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
+        if (ctx->vendorId != 0x0A5Cu && !(ctx->fwOverride && ctx->fwOverride[0])) {
+            // Marcas con chip Broadcom: la ROM funciona sin el parche, como en btbcm.
+            LogInfo("[BT-FW][BCM] %s; se sigue con la ROM. Si falla, copia ahi ese archivo.", ctx->reason);
+            ctx->firmwareState = BTC_FW_NOT_NEEDED;
+            ctx->firmwareRequired = false;
+            return true;
+        }
         LogError("[BT-FW][BCM] %s", ctx->reason);
         return false;
     }

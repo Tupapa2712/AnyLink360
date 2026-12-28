@@ -12,8 +12,35 @@
 #include "../core/compat.h"
 
 /* hud_state.visible. HUD_BADGE: only the small persistent mute mark (hud_state.badge)
- * HUD_ANYLINK_VOL: AnyLink 360 Xbox-green live volume bar overlay (BT / USB / Mic). */
-enum { HUD_HIDDEN = 0, HUD_TOAST = 1, HUD_PANEL = 2, HUD_BADGE = 3, HUD_ANYLINK_VOL = 4 };
+ * HUD_ANYLINK: AnyLink 360's own panel (hud_state.al: tabs, rows, bars and help line). */
+enum { HUD_HIDDEN = 0, HUD_TOAST = 1, HUD_PANEL = 2, HUD_BADGE = 3, HUD_ANYLINK = 4 };
+
+/* HUD_ANYLINK: words and values already made by guide_panel.cpp in the user's language and in
+ * the panel's font codes (hud_font_map.h). The picture's height never changes, so nothing of
+ * an older, taller one is left on the game's picture. */
+#define HUD_AL_ROWS 7
+#define HUD_AL_NO_BAR 0xFF
+enum { HUD_AL_TEXT, HUD_AL_GOOD, HUD_AL_WAIT, HUD_AL_BAD, HUD_AL_GREY }; /* inks, icon colours */
+enum { HUD_AL_I_NONE, HUD_AL_I_AUDIO, HUD_AL_I_PAD, HUD_AL_I_KEYS, HUD_AL_I_MOUSE, HUD_AL_I_BT,
+       HUD_AL_I_MIC, HUD_AL_I_WIFI };
+struct hud_al_row {
+	char text[28];
+	char value[16];
+	u8 bar;          /* 0..100, or HUD_AL_NO_BAR */
+	u8 ink;          /* the value's (a bar: HUD_AL_BAD is muted) */
+	u8 icon;         /* HUD_AL_I_*, before the text */
+	u8 reserved;
+};
+struct hud_al {
+	char tabs[4][12];
+	char help[2][38];
+	char notice[38]; /* in place of the second help line while it is not empty */
+	u8 state[4];     /* the status line: Bluetooth, microphone, audio, Wi-Fi (an ink each) */
+	u8 tab, sel, rows;
+	u8 more;         /* bit 0: rows above, bit 1: rows below */
+	u8 pad[2];
+	struct hud_al_row row[HUD_AL_ROWS];
+};
 
 /* The rows. The numbers are bit positions in hud_rows() and indexes of per-row tables and
  * XWPN counters, so they never move; rows 8 and up have their bit in rows_hi (rows is a u8):
@@ -61,7 +88,8 @@ enum { HUD_GATE_OFF, HUD_GATE_1, HUD_GATE_2, HUD_GATE_AUTO, HUD_GATE_3, HUD_GATE
  * no CUSTOM, no description, the demo idle). Version 5 put preset_flags, custom[] and
  * desc_lines into version 4's reserved bytes and appended desc[]; version 6 shows desc in the
  * help line and leaves byte 55 (desc_lines, the separate description area's height) unused,
- * 0; version 7 appends the demo's two bytes and two reserved. Grow it
+ * 0; version 7 appends the demo's two bytes and two reserved,
+ * the first of them now the language (0, English, is what it always showed). Grow it
  * only into reserved bytes or at the end, and keep XH36's test_* words (hud_360.c, hud.py
  * show) in step: hud.py show is how the panel is checked without hands on the pad. */
 struct hud_state {
@@ -104,14 +132,17 @@ struct hud_state {
 	char desc[HUD_DESC_LEN];
 	u8 demo;         /* [120] SURROUND DEMO: 0 ready (or the row hidden), 1 playing */
 	u8 demo_secs;    /* [121] while playing: seconds played */
-	u8 reserved122[2]; /* [122, 123] 0 */
+	u8 lang;         /* [122] the words' language, lang.h's numbers (0 = English): hud_text.h */
+	u8 reserved123;  /* [123] 0 */
+	struct hud_al al; /* [124..] HUD_ANYLINK only; 0 in every other state */
 };
-_Static_assert(sizeof(struct hud_state) == 124, "hud_360.h version 7 (XH36 test_*, hud.py)");
+_Static_assert(__builtin_offsetof(struct hud_state, al) == 124, "hud_360.h version 7 (XH36 test_*, hud.py)");
 _Static_assert(__builtin_offsetof(struct hud_state, mictest_pct) == 22 &&
 	       __builtin_offsetof(struct hud_state, preset_name) == 32 &&
 	       __builtin_offsetof(struct hud_state, custom) == 52 &&
 	       __builtin_offsetof(struct hud_state, desc) == 56 &&
-	       __builtin_offsetof(struct hud_state, demo) == 120, "hud_360.h version 7 layout");
+	       __builtin_offsetof(struct hud_state, demo) == 120 &&
+	       __builtin_offsetof(struct hud_state, lang) == 122, "hud_360.h version 7 layout");
 /* `flash`: a HUD_TOAST is the mute toast (MIC MUTED / MIC ON). A toast without it, while a mic
  * test records or plays, shows the test instead (the panel was let go of). */
 
@@ -128,7 +159,7 @@ extern "C" {
 /* driver thread: the new state (copied) */
 void hud_publish(const struct hud_state *s);
 
-/* AnyLink 360 Xbox-green live volume overlay (overrides regular panel_360 publishes while open) */
+/* AnyLink 360's panel (overrides regular panel_360 publishes while open) */
 void hud_publish_overlay(const struct hud_state *s);
 int  hud_is_ready(void);
 

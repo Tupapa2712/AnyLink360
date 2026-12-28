@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <stddef.h>
 #include "bt_chipset_db.h"
 
 // ---------------------------------------------------------------------------
@@ -15,6 +17,9 @@ enum BtChipsetFamilyId {
     BTCHIP_BROADCOM,
     BTCHIP_INTEL,
     BTCHIP_MEDIATEK
+#if ANYLINK_WIFI_AIC
+    , BTCHIP_AIC
+#endif
 };
 
 // Valores alineados con BtFirmwareState (usb_bt_driver.h).
@@ -63,10 +68,13 @@ struct BtChipsetContext {
     bool (*sendHciCmdWait)(void* user, u16 opcode, const u8* params, u8 paramLen,
                            u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
     bool (*sendHciBulkOut)(void* user, u16 opcode, const u8* params, u8 paramLen);
-    bool (*sendHciCmdWaitVendor)(void* user, u16 opcode, const u8* params, u8 paramLen,
-                                 u8 expectedEvt, u8 expectedSubOp,
-                                 u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
+    // Peticion de control por el endpoint 0. type con el bit 0x80: lee en buf.
+    bool (*vendorControl)(void* user, u8 type, u8 req, u16 value, u16 index,
+                          u8* buf, u16 len, u32 timeoutMs);
+    // Evento evt ya llegado por la entrada de eventos, sin esperar.
+    bool (*popVendorEvent)(void* user, u8 evt, u8* out, u16 cap);
     void (*delayMs)(void* user, u32 ms);
+    void (*delayUs)(void* user, u32 us);
     void* user;
 };
 
@@ -83,10 +91,25 @@ extern const BtChipsetOps kBtChipsetBroadcom;
 extern const BtChipsetOps kBtChipsetGenericQuirks;
 extern const BtChipsetOps kBtChipsetIntel;
 extern const BtChipsetOps kBtChipsetMediatek;
+#if ANYLINK_WIFI_AIC
+extern const BtChipsetOps kBtChipsetAic; // bt_chipset_aic.cpp
+#endif
 
 // Selecciona modulo por deteccion (o por nombre de familia de dongle.ini).
 const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx, const char* familyOverride);
 const BtChipsetOps* BtChipset_ByFamilyId(u8 familyId);
+
+// MediaTek: VID:PID de sus tablas y nombre del archivo segun lo leido del chip.
+// false: chip sin archivo conocido.
+bool BtMediatek_IsUsbId(u16 vid, u16 pid);
+bool BtMediatek_FirmwareName(u32 devId, u32 fwVersion, bool flavor, char* out, size_t cap);
+// true: hay que cargarle el firmware antes del primer HCI_Reset, porque su ROM no
+// tiene por que contestar a HCI.
+bool BtChipset_LoadsBeforeReset(u16 vid, u16 pid, const char* familyOverride);
+
+// Clon CSR probado por su version, con las reglas de btusb. bcdDevice: el del
+// descriptor USB.
+bool BtChipset_IsCsrFake(u16 manufacturer, u8 hciVersion, u16 hciRevision, u16 lmpSubversion, u16 bcdDevice);
 
 // Helper comun para modulos: HCI_Reset + Read_Local_Version y llenado de post*.
 bool BtChipset_VerifyPostReset(BtChipsetContext* ctx);

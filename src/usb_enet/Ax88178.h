@@ -176,6 +176,7 @@ C_ASSERT(sizeof(AX88178_PHY_PATCH_ENTRY) == 0x4);
 class CAx88178 : public CUsbEnetChipset {
 public:
     virtual const char* GetName() const;
+    virtual BOOL RecoversTransmit() const { return TRUE; }
     virtual USHORT GetVendorIdRaw() const;
     virtual USHORT GetProductIdRaw() const;
     virtual BOOL IsImplemented() const;

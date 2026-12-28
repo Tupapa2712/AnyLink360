@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_chipset.h"
 #include "firmware_store.h"
 #include "logger.h"
@@ -14,7 +15,7 @@ bool IsActions(u16 vid, u16 pid) {
 }
 
 bool IsBarrot(u16 vid, u16 pid) {
-    return (vid == 0x33FAu && (pid == 0x0001u || pid == 0x0010u || pid == 0x0002u));
+    return (vid == 0x33FAu && (pid == 0x0001u || pid == 0x0010u || pid == 0x0012u || pid == 0x0002u));
 }
 
 bool IsCsr(const BtChipsetContext* ctx) {

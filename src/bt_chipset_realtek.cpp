@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_chipset.h"
 #include "firmware_store.h"
 #include "logger.h"
@@ -342,6 +343,8 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
 bool BtRealtek_Match(const BtChipsetContext* ctx) {
     if (!ctx) return false;
     if (ctx->manufacturerId == 0x005Du) return true;
+    // Marcas que casi siempre montan Realtek, salvo que el chip diga que es otro.
+    if (ctx->manufacturerId == 0x000Fu || ctx->manufacturerId == 0x0046u) return false;
     switch (ctx->vendorId) {
         case 0x0BDAu: case 0x2357u: case 0x0B05u: case 0x2550u:
         case 0x2C4Eu: case 0x37ADu: case 0x2B89u: case 0x6655u: case 0x7392u:

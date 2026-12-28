@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -100,6 +101,7 @@ struct BtAdapterInfo {
     u8   devClass;
     u8   devSubClass;
     u8   devProtocol;
+    u16  bcdDevice;
     u8   intrInAddr;
     u16  intrInMaxPkt;
     u8   intrInInterval;
@@ -166,6 +168,7 @@ public:
     // Pausa el trabajo BT durante un cambio de titulo: evita tocar el dongle
     // mientras Aurora arranca (causa HCI_Reset sin respuesta y cuelgue).
     void PauseForTitleChange(unsigned int ms);
+    void PauseForCloudExit(unsigned int ms);
     // Ultimo puerto OHCI donde se enumero el dongle (para reset en frio dirigido).
     void SetColdPort(unsigned char ctrl, unsigned char port);
     bool GetLearnedPort(unsigned char& ctrl, unsigned char& port);
@@ -180,7 +183,13 @@ public:
     bool StartConnectDevice(const BtDiscoveredDevice& dev, bool manual = true);
     void DisconnectActiveDevice();
     void DisconnectAllControllers();
-    void DisconnectControllerByMac(const char* macStr);
+    // Cualquier dispositivo (audio, mando o BLE), conectado o intentandolo. En cola: pedir
+    // varios seguidos no pisa ninguno.
+    bool DisconnectByMac(const char* macStr);
+    // Estado que ve el usuario: BT_LINK_* de anylink_ipc.h.
+    u8   GetLinkView(const char* macStr) const;
+    bool IsUserHeld(const char* macStr) const;
+    u32  GetConnectedAddrs(u8 (*out)[6], u32 cap) const;   // los que ya funcionan
     // Detiene A2DP/HFP antes de lanzar Aurora (evita pantalla negra con audio).
     void StopAudioForExit();
     // Pausa A2DP y MEC durante una transicion de titulo (Manager -> Aurora)
@@ -246,14 +255,43 @@ private:
 // USBD no usa locks internos: cualquier llamada desde un hilo pasivo debe
 // encolarse en el DPC del procesador de USBD para evitar corrupcion de listas
 // cuando corren simultaneamente audio BT, mandos BT y dispositivos USB HID.
-void UsbdDpc_QueueAsync(void* dev, void* trb);
+// false = la transferencia no se encolo: quien llama debe liberar su estado.
+bool UsbdDpc_QueueAsync(void* dev, void* trb);
 void UsbdDpc_CancelAsync(void* trb);
+// Turno del endpoint 0 en un adaptador doble: una transferencia cada vez, sea del
+// Bluetooth o del Wi-Fi. Solo desde hilos, sin otro bloqueo cogido.
+void UsbBt_Ep0Lock();
+void UsbBt_Ep0Unlock();
 void UsbdDpc_CloseEndpoint(void* dev, void* trb, bool isDefault);
 void UsbdDpc_RemoveComplete(void* dev);
-long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp);
-long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp);
+// pollMs: cadencia de espera del resultado.
+long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs = 5u);
+long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp,
+                          u32 pollMs = 5u);
 void UsbdDpc_DrainFromDpc();
+// Diagnostico: build del kernel y si las llamadas USBD van serializadas en su
+// DPC (false = modo directo).
+u16  UsbBt_KernelBuild();
+bool UsbdDpc_IsSerialized();
+// Las llamadas van por el DPC aunque el kernel no sea el reconocido.
+bool UsbdDpc_IsQueued();
+
+// Reiniciar dispositivos (dev_restart.h). Desde cualquier hilo en PASSIVE_LEVEL; lo hace el
+// hilo del adaptador, tambien para Ethernet, Wi-Fi, audio y mandos USB.
+bool UsbBt_DevRestartAsk(u32 kinds);        // 0 cancela; false: ya hay otro en marcha
+u32  UsbBt_DevRestartState();               // DevRestart::Pack; bit 30 mientras dura
+bool UsbBt_CloseForReboot(bool ask);        // enlaces fuera y HCI_Reset; true: ya esta
+// target_processor (CPU + 1) del DPC de USBD; 0 = llamadas directas.
+unsigned char UsbdDpc_TargetProcessor();
 
 // BD_ADDR local del adaptador BT (wire order: outAddr[5]..outAddr[0] es la MAC
 // legible AA:BB:CC:DD:EE:FF). Devuelve false si aun no se conoce (adaptador no listo).
 bool BtDriver_GetLocalBdAddr(u8 outAddr[6]);
+
+// Lo que HID y Bluetooth tienen entre manos, para que el Wi-Fi les ceda el paso
+// (usb_bandwidth_policy.h). Sin bloqueos ni esperas.
+struct UsbBwLoad;
+void UsbBt_GetBandwidthLoad(UsbBwLoad* out);
+
+// Cloud y modo seguro: no se vuelve a ofrecer lo que ya estaba enchufado al encender.
+void UsbBt_SkipColdPorts();

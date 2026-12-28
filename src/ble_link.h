@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "ble_gatt.h"
@@ -16,4 +17,5 @@ bool BleLink_OnHciEvent(const u8* evt, u16 len); // true si era un evento LE
 bool BleLink_IsScanning();
 int  BleLink_GetFoundCount();
 const BleAdvInfo* BleLink_GetFound(int index);
+bool BleLink_TakeHeard(int index);   // true una vez por anuncio nuevo de esa entrada
 void BleLink_Reset();

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -38,7 +39,15 @@ void BleHogp_Tick(u32 elapsedMs);
 
 bool BleHogp_GetPadState(HidPadState& out);
 bool BleHogp_IsPadReady();
-bool BleHogp_IsReconnectSuppressed();
 bool BleHogp_ConsumeGuidePressed();
 void BleHogp_SetRumble(u16 left, u16 right);
 void BleHogp_RequestDisconnect();
+int  BleHogp_LinkLevel(const u8 addr[6]);        // 0 = sin enlace, 1 = abriendose, 2 = listo
+bool BleHogp_GetPeerAddr(u8 outAddr[6]);         // con enlace o intento en marcha
+u16  BleHogp_BeginDisconnect();                  // el enlace que hay que cerrar; 0 si solo era un intento
+bool BleHogp_FindBondType(const u8 addr[6], u8& outAddrType);
+
+// Emparejamientos guardados en <carpeta de config>\ble_bonds.bin.
+void BleHogp_SetBondDir(const char* appsDir);
+void BleHogp_ForgetAllBonds();
+void BleHogp_ForgetBond(const u8 addr[6]);

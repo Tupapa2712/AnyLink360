@@ -67,7 +67,7 @@
 
 #include "hud_360.h"
 
-_Static_assert(sizeof(struct hud_state) == 124, "hud_panel.c needs hud_360.h version 7");
+_Static_assert(__builtin_offsetof(struct hud_state, al) == 124, "hud_panel.c needs hud_360.h version 7");
 _Static_assert(HUD_ROWS == 15, "hp_panel_h, HP_H_MAX: 15 rows at most");
 
 #define HP_W 240          /* canvas units; drawn at integer scale 1/2/3 */
@@ -78,12 +78,14 @@ _Static_assert(HUD_ROWS == 15, "hp_panel_h, HP_H_MAX: 15 rows at most");
 #define HP_H_MAX 184
 /* HP_MARK, HP_MARK_TEXT: the mute mark only. Dim on purpose: it stays up for as long as the
  * mic is muted, over the game, and a bright mark would burn into a plasma or OLED screen. */
-enum { HP_BG, HP_LABEL, HP_BRIGHT, HP_DIM, HP_ACCENT, HP_WARN, HP_MARK, HP_MARK_TEXT, HP_COLOURS };
+enum { HP_BG, HP_LABEL, HP_BRIGHT, HP_DIM, HP_ACCENT, HP_WARN, HP_MARK, HP_MARK_TEXT,
+       HP_GOOD, HP_CAUTION, HP_COLOURS }; /* the last two: AnyLink's panel only */
 #define HP_CLEAR 0xFF     /* transparent: leave the picture */
 /* hp_canvas.anchor: where hud_360.c's geometry() places the canvas. BOTTOM_CENTRE is 0 so a
  * zeroed canvas is placed as before: bottom centre, its bottom edge on the 10 % margin.
  * BADGE: the persistent mute mark's spot (XH36 badge_pos picks it). */
-enum { HP_ANCHOR_BOTTOM_CENTRE = 0, HP_ANCHOR_BADGE = 1 };
+enum { HP_ANCHOR_BOTTOM_CENTRE = 0, HP_ANCHOR_BADGE = 1, HP_ANCHOR_ANYLINK = 2 }; /* 2: as 0, but twice
+ * the size already at 480 lines (it fits, and one line per dot cannot be read from a sofa) */
 struct hp_canvas {
 	u16 w, h;
 	u8 anchor;                /* HP_ANCHOR_*, set by hp_build */

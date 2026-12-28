@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "src/anylink_time.h"
 #include "src/ampjack_time_policy.h"
 #include "manager/manager_layout.h"
@@ -48,13 +49,13 @@ static void TestLayoutMatrix() {
     struct Mode { unsigned int w, h; bool wide; bool expect4x3; int expW, expH; };
     static const Mode modes[] = {
         { 640, 480, false, true,  640, 480 },
-        { 640, 480, true,  true,  640, 480 },
+        { 640, 480, true,  false, 640, 480 },
         { 848, 480, true,  false, 848, 480 },
         { 1024, 768, false, true, 1024, 768 },
         { 1280, 720, true, false, 1280, 720 },
         { 1920, 1080, true, false, 1920, 1080 },
         { 1360, 768, true, false, 1360, 768 },
-        { 1024, 768, true, true, 1024, 768 },
+        { 1024, 768, true, false, 1024, 768 },
         { 1280, 1024, false, true, 1280, 1024 },
     };
     for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
@@ -69,7 +70,9 @@ static void TestLayoutMatrix() {
             ck(cand[c][1] >= 480 && cand[c][1] <= 1080 && (cand[c][1] % 8) == 0, "layout cand h aligned/range");
         }
         ManagerLayoutInfo L = Manager_ComputeLayout(cand[0][0], cand[0][1], modes[i].wide);
-        ck(L.width == modes[i].expW && L.height == modes[i].expH, "layout chosen dims");
+        ck(L.realWidth == modes[i].expW && L.realHeight == modes[i].expH && L.height == modes[i].expH, "layout chosen dims");
+        // La forma la da el modo de video, y el lienzo la tiene con pixeles cuadrados.
+        ck(fabsf(L.aspect - (modes[i].wide ? 16.0f / 9.0f : 4.0f / 3.0f)) < 0.02f, "layout canvas aspect");
         ck(L.is4x3 == modes[i].expect4x3, "layout 4x3 flag");
         ck(Manager_FiniteF(L.aspect) && L.aspect > 1.0f && L.aspect < 2.0f, "layout aspect");
         ck(Manager_FiniteF(L.scaleX) && L.scaleX > 0.0f, "layout scaleX");
@@ -110,7 +113,7 @@ static void TestLayoutMatrix() {
         ManagerLayoutInfo Le = Manager_ComputeLayout(c2[0][0], c2[0][1], extremes[i].wideScreen);
         ck(Le.width > 0 && Le.height > 0, "extreme layout dims >0");
         ck(Manager_FiniteF(Le.aspect) && Manager_FiniteF(Le.uiScale), "extreme layout finite");
-        ck(Manager_MeasureTextWidth(60, 0.0f, Le.textScaleFloor, Le.is4x3) > 0.0f, "extreme measure nonzero");
+        ck(Manager_MeasureTextWidth(60, 0.0f, Le.text) > 0.0f, "extreme measure nonzero");
     }
     // 852x480 se alinea a 848x480 (multiplo de 8)
     ManagerVideoModeIn m852 = { 852, 480, true };
@@ -134,12 +137,12 @@ static void TestTextFitAndScale() {
         const float minScale = 0.70f * L.uiScale;
         for (size_t ci = 0; ci < sizeof(charsList) / sizeof(charsList[0]); ++ci) {
             const int chars = charsList[ci];
-            ManagerTextFitResult r = Manager_ComputeTextFit(chars, maxWidth, maxScale, minScale, L.is4x3, L.textScaleFloor);
+            ManagerTextFitResult r = Manager_ComputeTextFit(chars, maxWidth, maxScale, minScale, L.text);
             ck(r.canDraw, "fit canDraw");
             ck(Manager_FiniteF(r.scale) && r.scale > 0.0f && r.scale <= 8.0f, "fit scale finite/positive");
             ck(r.scale >= minScale - 0.0001f || r.truncated, "fit scale >= min or truncated");
             if (!r.truncated) {
-                const float w = Manager_MeasureTextWidth(chars, r.scale, L.textScaleFloor, L.is4x3);
+                const float w = Manager_MeasureTextWidth(chars, r.scale, L.text);
                 ck(w <= maxWidth + 0.01f, "fit measured width <= maxWidth");
                 ck(r.maxChars == chars, "fit maxChars full");
             } else {
@@ -147,14 +150,14 @@ static void TestTextFitAndScale() {
             }
         }
         // Texto muy largo que obliga a truncar
-        ManagerTextFitResult tr = Manager_ComputeTextFit(500, 120.0f, 2.0f, 1.0f, L.is4x3, L.textScaleFloor);
+        ManagerTextFitResult tr = Manager_ComputeTextFit(500, 120.0f, 2.0f, 1.0f, L.text);
         ck(tr.canDraw && tr.truncated && tr.maxChars >= 1, "fit long text truncates");
         // Escala 0/negativa usa el piso, nunca 0
-        ck(Manager_EffectiveTextScale(0.0f, L.textScaleFloor, L.is4x3) > 0.0f, "eff scale 0 safe");
-        ck(Manager_EffectiveTextScale(-5.0f, L.textScaleFloor, L.is4x3) > 0.0f, "eff scale neg safe");
-        ck(Manager_EffectiveTextScale(1.0f, L.textScaleFloor, L.is4x3) ==
-           (L.is4x3 ? 0.93f : 1.0f), "eff scale 4x3 factor");
-        ck(Manager_MeasureTextWidth(0, 1.0f, L.textScaleFloor, L.is4x3) == 0.0f, "measure 0 chars = 0");
+        ck(Manager_TextHeight(0.0f, L.text) > 0.0f, "eff scale 0 safe");
+        ck(Manager_TextHeight(-5.0f, L.text) > 0.0f, "eff scale neg safe");
+        ck(L.compact ? Manager_TextHeight(1.0f, L.text) >= 12.8f && Manager_TextAdvance(0.0f, L.text) * L.text.pixelX >= 8.0f
+                     : Manager_TextHeight(1.0f, L.text) == 8.0f, "letra minima en SD y 4:3; en HD, la de siempre");
+        ck(Manager_MeasureTextWidth(0, 1.0f, L.text) == 0.0f, "measure 0 chars = 0");
     }
 
     // Invalid extremes: no division by zero, no NaN
@@ -163,18 +166,21 @@ static void TestTextFitAndScale() {
         const unsigned int nanBits = 0x7fc00000u;
         memcpy(&nanv, &nanBits, sizeof(nanv));
     }
+    const ManagerTextGrid grid = Manager_ComputeLayout(1280, 720, true).text;
     ManagerTextFitResult bad;
-    bad = Manager_ComputeTextFit(0, 200.0f, 1.0f, 0.7f, false, 1.0f);
+    bad = Manager_ComputeTextFit(0, 200.0f, 1.0f, 0.7f, grid);
     ck(!bad.canDraw, "fit 0 chars no draw");
-    bad = Manager_ComputeTextFit(10, 0.0f, 1.0f, 0.7f, false, 1.0f);
+    bad = Manager_ComputeTextFit(10, 0.0f, 1.0f, 0.7f, grid);
     ck(!bad.canDraw, "fit 0 maxWidth no draw");
-    bad = Manager_ComputeTextFit(10, -50.0f, 1.0f, 0.7f, false, 1.0f);
+    bad = Manager_ComputeTextFit(10, -50.0f, 1.0f, 0.7f, grid);
     ck(!bad.canDraw, "fit neg maxWidth no draw");
-    bad = Manager_ComputeTextFit(10, nanv, 1.0f, 0.7f, false, 1.0f);
+    bad = Manager_ComputeTextFit(10, nanv, 1.0f, 0.7f, grid);
     ck(!bad.canDraw, "fit NaN maxWidth no draw");
-    bad = Manager_ComputeTextFit(10, 200.0f, 0.5f, 2.0f, false, 1.0f);
+    bad = Manager_ComputeTextFit(10, 200.0f, 0.5f, 2.0f, grid);
     ck(bad.canDraw && Manager_FiniteF(bad.scale) && bad.scale >= 1.0f, "fit min>max clamps to floor");
-    bad = Manager_ComputeTextFit(10, 200.0f, 5.0f, -3.0f, false, 0.0f);
+    ManagerTextGrid noFloor = grid;
+    noFloor.floorScale = 0.0f;
+    bad = Manager_ComputeTextFit(10, 200.0f, 5.0f, -3.0f, noFloor);
     ck(bad.canDraw && Manager_FiniteF(bad.scale) && bad.scale > 0.0f, "fit floor sanitized");
 }
 

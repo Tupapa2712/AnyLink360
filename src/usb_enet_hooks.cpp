@@ -6,7 +6,10 @@
 #include "usb_enet_hooks.h"
 #include "usb_enet_logic.h"
 #include "enet_nic_policy.h"
+#include "cloud_exit_policy.h"
+#include "anylink_time.h"
 #include "../xbox_hooks.h"
+#include "../nic_arbiter.h"
 #include "../logger.h"
 
 namespace {
@@ -91,6 +94,34 @@ static bool IsPlausibleNicUser(CNicUser* User) {
 
 static volatile LONG g_hookFault = 0;
 
+// Arreglos candidatos de salida de Cloud; todo en 0 = comportamiento normal.
+static volatile LONG g_cloudSession = 0;
+static volatile LONG g_cloudSyncDetach = 0;
+static volatile LONG g_cloudSafe = 1;       // cloud_exit_safe
+static volatile LONG g_cloudHoldEndMs = 0;
+static volatile LONG g_cloudOfflineEndMs = 0;
+static volatile LONG g_cloudQuietEndMs = 0;
+
+static bool CloudWindowActive(volatile LONG* end) {
+    return CloudExitFix_WindowActive(
+        static_cast<unsigned long>(InterlockedCompareExchange(end, 0, 0)),
+        AnyLink_NowMs());
+}
+
+static void OpenCloudWindow(volatile LONG* end, unsigned int ms) {
+    InterlockedExchange(end, static_cast<LONG>(CloudExitFix_WindowEnd(AnyLink_NowMs(), ms)));
+}
+
+static DWORD NicUserFilter(CNicUser* User) {
+    const DWORD filter = User->OriginalAttachInfo.ReceiveFilterMask;
+    return filter == XNET_STANDARD_RECEIVE_FILTER ? filter : User->AttachInfo.ReceiveFilterMask;
+}
+
+static bool CloudHoldsUser(CNicUser* User) {
+    return CloudWindowActive(&g_cloudHoldEndMs) &&
+           NicUserFilter(User) == XNET_STANDARD_RECEIVE_FILTER;
+}
+
 static void MarkHookFault() {
     // Se ejecuta potencialmente en DISPATCH/PASSIVE dentro de un hook NIC:
     // solo un flag atomico; el hilo pasivo degrada USB Ethernet y registra.
@@ -102,9 +133,11 @@ static bool UsbEnetInterfaceReady() {
            g_UsbEnetChipset != NULL && !UsbEnet_IsRemoving();
 }
 
-static bool EnsureUsbEnetUser(CNicUser* User, const char* /*source*/) {
+static bool EnsureUsbEnetUser(CNicUser* User, const char* /*source*/,
+                              const DWORD* ScanGeneration = NULL) {
     if (!UsbEnetInterfaceReady()) return false;
     if (!IsPlausibleNicUser(User)) return false;
+    if (CloudHoldsUser(User)) return false;
     // #59: no adjuntar usuarios XNet antes de que el enlace este activo.
     // El enlace puede subir en un DPC; si el usuario ya esta en m_UserList,
     // NotifyLinkStateChangedToUsers() ejecutaria su callback XNet en IRQL
@@ -113,7 +146,7 @@ static bool EnsureUsbEnetUser(CNicUser* User, const char* /*source*/) {
     if ((UsbEnetNicGetLinkState() & kNicLinkActive) == 0u) return false;
     if (!g_UsbEnet.IsUserAttached(User)) {
         if (KeGetCurrentIrql() != PASSIVE_LEVEL) return false;
-        UsbEnetNicAttachUser(User);
+        g_UsbEnet.NicAttachUser(User, ScanGeneration);
     }
     return g_UsbEnet.IsUserAttached(User) != FALSE;
 }
@@ -131,6 +164,8 @@ static void AttachExistingRetailTitleUser() {
     // (netiso/cloud). Seguimos atendiendo a TODOS los usuarios retail, pero sin
     // conservar enlaces de la lista entre iteraciones.
     for (DWORD Pass = 0; Pass < 16; ++Pass) {
+        DWORD Generation = 0;
+        if (!g_UsbEnet.BeginUserScan(&Generation)) break; // NicDetach en curso
         PLIST_ENTRY Link = Head->Flink;
         CNicUser* Candidate = NULL;
         for (DWORD Index = 0; Link != Head && Index < 32; ++Index) {
@@ -153,7 +188,7 @@ static void AttachExistingRetailTitleUser() {
             Link = Next;
         }
         if (Candidate == NULL) break;
-        if (!EnsureUsbEnetUser(Candidate, "retail-existing-title")) break;
+        if (!EnsureUsbEnetUser(Candidate, "retail-existing-title", &Generation)) break;
     }
 }
 
@@ -174,15 +209,61 @@ static VOID __fastcall NicAttach_Hook(PNIC_ATTACH_INFO AttachInfo, CNicUser** Us
     // attach lo recogera AttachExistingRetailTitleUser() en el tick pasivo.
     if ((UsbEnetNicGetLinkState() & kNicLinkActive) == 0u) return;
     __try {
+        if (CloudHoldsUser(User)) return;
         UsbEnetNicAttachUser(User);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         MarkHookFault();
     }
 }
 
+static volatile LONG g_detachSinceMs = 0;
+
+static VOID NicDetachInner(CNicUser* User);
 static VOID __fastcall NicDetach_Hook(CNicUser* User) {
+    InterlockedExchange(&g_detachSinceMs, static_cast<LONG>(AnyLink_NowMs() | 1u));
+    NicDetachInner(User);
+    InterlockedExchange(&g_detachSinceMs, 0);
+}
+
+static VOID NicDetachInner(CNicUser* User) {
     FnNicDetach orig = reinterpret_cast<FnNicDetach>(g_slots[2].record.execStubAddress);
-    DWORD DeviceFlags = User != NULL ? User->AttachInfo.DeviceFlags : 0u;
+    if (User == NULL) {
+        if (orig) orig(User);
+        return;
+    }
+    // #59: desde aqui el escaneo del worker no puede volver a adjuntar a nadie.
+    g_UsbEnet.BeginUserDetach();
+    const bool Attached = g_UsbEnet.IsUserAttached(User) != FALSE;
+    DWORD DeviceFlags = User->AttachInfo.DeviceFlags;
+    if (Attached) DeviceFlags |= kNicInterfaceUsbEnet;
+    // #59: adaptador quitado o interfaz degradada con el usuario aun en nuestra
+    // lista. Sin esto quedaba un puntero a memoria liberada que se usaba al volver
+    // el enlace. En sesiones de Cloud, tambien con cloud_exit_safe=1.
+    if (CloudExitFix_ForgetOnDetach(Attached, UsbEnetInterfaceReady(), g_cloudSession != 0,
+                                    g_cloudSafe != 0) &&
+        KeGetCurrentIrql() == PASSIVE_LEVEL) {
+        __try {
+            UsbEnetFlushXmitCompletions();
+            if (g_UsbEnet.ForgetUser(User)) {
+                User->AttachInfo.DeviceFlags &= ~kNicInterfaceUsbEnet;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            MarkHookFault();
+        }
+    }
+    // cloud_exit_fix_enet_sync_detach: quitarlo de nuestra lista aunque la
+    // interfaz este inactiva/degradada (la ruta normal no lo haria).
+    if (g_cloudSyncDetach != 0 && g_cloudSession != 0 && User != NULL &&
+        !(g_hooksActive != 0 && UsbEnetInterfaceReady() &&
+          (DeviceFlags & kNicInterfaceUsbEnet) != 0u)) {
+        __try {
+            if (g_UsbEnet.ForgetUser(User)) {
+                User->AttachInfo.DeviceFlags &= ~kNicInterfaceUsbEnet;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            MarkHookFault();
+        }
+    }
     if (g_hooksActive != 0 && UsbEnetInterfaceReady() && User != NULL &&
         (DeviceFlags & kNicInterfaceUsbEnet) != 0u) {
         bool detachDone = true;
@@ -193,9 +274,13 @@ static VOID __fastcall NicDetach_Hook(CNicUser* User) {
             detachDone = true;
         }
         // Solo omitir NicDetach original si el desacople USB fue diferido en IRQL elevado.
-        if (!detachDone) return;
+        if (!detachDone) {
+            g_UsbEnet.EndUserDetach();
+            return;
+        }
     }
     if (orig) orig(User);
+    g_UsbEnet.EndUserDetach();
 }
 
 static VOID __fastcall NicXmit_Hook(CNicUser* User, DWORD QueueIndex, PBYTE Frame,
@@ -382,6 +467,10 @@ static void RestoreSlot(int idx) {
     if (idx < 0 || idx >= 10) return;
     EnetHookSlot& s = g_slots[idx];
     if (!s.active) return;
+    if (NicArbiter_UnhookPoint(s.record.targetAddress)) {
+        s.active = false;
+        return;
+    }
     u32 w[4] = {0, 0, 0, 0};
     if (ReadHookWords(reinterpret_cast<u32>(s.record.targetAddress), w) &&
         UsbEnetLogic_IsJump16To(w, reinterpret_cast<u32>(s.detour))) {
@@ -484,7 +573,7 @@ bool UsbEnetHooks_Install(char* conflictOut, size_t conflictCap) {
             for (int j = i - 1; j >= 0; --j) RestoreSlot(j);
             return false;
         }
-        if (!InstallChainedTrampoline(target, kDefs[i].detour, kDefs[i].stub, 32u,
+        if (!NicArbiter_HookPoint(target, kDefs[i].detour, kDefs[i].stub, 32u,
                                       g_slots[i].record)) {
             SetConflict(conflictOut, conflictCap, kDefs[i].name);
             for (int j = i - 1; j >= 0; --j) RestoreSlot(j);
@@ -511,6 +600,7 @@ bool UsbEnetHooks_Install(char* conflictOut, size_t conflictCap) {
 
 bool UsbEnetHooks_ActivateInterface() {
     if (KeGetCurrentIrql() != PASSIVE_LEVEL) return false;
+    if (CloudWindowActive(&g_cloudOfflineEndMs)) return false;
     if (!g_hooksInstalled || !UsbEnet_IsReadyForUsb() || UsbEnet_IsRemoving() ||
         g_UsbEnet.DeviceAttached == 0 || g_UsbEnet.DeviceNode == NULL || g_UsbEnetChipset == NULL ||
         !g_UsbEnetChipset->IsReady(&g_UsbEnet)) return false;
@@ -522,6 +612,7 @@ bool UsbEnetHooks_ActivateInterface() {
         LogError("[ENET] NicInterfaceFlags ya tenia bit USB Ethernet (0x%08X); no se activa interfaz.", cur);
         return false;
     }
+    if (!NicArbiter_Acquire(NIC_OWNER_ENET)) return false;
     g_originalFlags = cur;
     __lwsync();
     InterlockedExchange(&g_hooksActive, 1);
@@ -540,6 +631,7 @@ void UsbEnetHooks_DeactivateInterface() {
     InterlockedExchange(&g_hooksActive, 0);
     __lwsync();
     UnpatchFlags();
+    NicArbiter_Release(NIC_OWNER_ENET);
     InterlockedExchange(&g_traceLastAttach, -1);
     InterlockedExchange(&g_traceLastLink, -1);
     if (wasActive && KeGetCurrentIrql() == PASSIVE_LEVEL) {
@@ -551,6 +643,7 @@ void UsbEnetHooks_Remove() {
     InterlockedExchange(&g_hooksActive, 0);
     __lwsync();
     UnpatchFlags();
+    NicArbiter_Release(NIC_OWNER_ENET);
     for (int i = 9; i >= 0; --i) RestoreSlot(i);
     InterlockedExchange(&g_hooksInstalled, 0);
     InterlockedExchange(&g_hookFault, 0);
@@ -566,7 +659,8 @@ bool UsbEnetHooks_VerifyAndDegrade(char* conflictOut, size_t conflictCap) {
         if (!g_slots[i].active) continue;
         u32 w[4] = {0, 0, 0, 0};
         if (!ReadHookWords(reinterpret_cast<u32>(g_slots[i].record.targetAddress), w) ||
-            !UsbEnetLogic_IsJump16To(w, reinterpret_cast<u32>(g_slots[i].detour))) {
+            !UsbEnetLogic_IsJump16To(w, reinterpret_cast<u32>(
+                NicArbiter_EntryDetour(g_slots[i].record.targetAddress, g_slots[i].detour)))) {
             SetConflict(conflictOut, conflictCap, g_slots[i].name);
             LogError("[ENET] Verificacion pasiva: hook %s sobrescrito por otro plugin; desactivando interfaz USB Ethernet en modo pasivo seguro.",
                      g_slots[i].name);
@@ -577,6 +671,29 @@ bool UsbEnetHooks_VerifyAndDegrade(char* conflictOut, size_t conflictCap) {
         }
     }
     return true;
+}
+
+void UsbEnetHooks_YieldIfAsked() {
+    if (NicArbiter_MayRun(NIC_OWNER_ENET) || g_hooksActive == 0) return;
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL) return;
+    // Soltar a los usuarios antes de devolver el turno: el Wi-Fi los adopta.
+    InterlockedExchange(&g_hooksActive, 0);
+    __lwsync();
+    CNicUser* users[16];
+    const DWORD count = g_UsbEnet.SnapshotUsers(users, ARRAYSIZE(users));
+    __try {
+        UsbEnetFlushXmitCompletions();
+        for (DWORD i = 0; i < count; ++i) {
+            if (g_UsbEnet.ForgetUser(users[i]) && IsPlausibleNicUser(users[i])) {
+                users[i]->AttachInfo.DeviceFlags &= ~kNicInterfaceUsbEnet;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        MarkHookFault();
+    }
+    UsbEnetHooks_DeactivateInterface();
+    LogInfo("[ENET] USB Ethernet cede la red al Wi-Fi (%u usuario(s) soltado(s)).",
+            static_cast<unsigned>(count));
 }
 
 bool UsbEnetHooks_IsInstalled() {
@@ -600,6 +717,67 @@ void UsbEnetHooks_AttachExistingUsers() {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         MarkHookFault();
     }
+}
+
+void UsbEnetHooks_SetCloudSession(bool active) {
+    InterlockedExchange(&g_cloudSession, active ? 1 : 0);
+}
+
+void UsbEnetHooks_SetCloudDetach(bool syncDetach, bool safe) {
+    InterlockedExchange(&g_cloudSyncDetach, syncDetach ? 1 : 0);
+    InterlockedExchange(&g_cloudSafe, safe ? 1 : 0);
+}
+
+unsigned int UsbEnetHooks_DetachBusyMs() {
+    const LONG since = InterlockedCompareExchange(&g_detachSinceMs, 0, 0);
+    return since != 0 ? AnyLink_NowMs() - static_cast<DWORD>(since) + 1u : 0u;
+}
+
+unsigned int UsbEnetHooks_UserCount() {
+    if (g_hooksInstalled == 0) return 0u;
+    CNicUser* users[16];
+    return static_cast<unsigned int>(g_UsbEnet.SnapshotUsers(users, ARRAYSIZE(users)));
+}
+
+unsigned int UsbEnetHooks_CloudExit(unsigned int holdMs, bool takeOffline) {
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL || g_hooksInstalled == 0) return 0u;
+    OpenCloudWindow(&g_cloudHoldEndMs, holdMs);
+    if (takeOffline) OpenCloudWindow(&g_cloudOfflineEndMs, holdMs);
+
+    CNicUser* users[16];
+    const DWORD count = g_UsbEnet.SnapshotUsers(users, ARRAYSIZE(users));
+    unsigned int released = 0u;
+    for (DWORD i = 0; i < count; ++i) {
+        CNicUser* user = users[i];
+        __try {
+            const bool readable = user != NULL && MmIsAddressValid(user) != FALSE &&
+                MmIsAddressValid(reinterpret_cast<PBYTE>(user) + sizeof(CNicUser) - 1) != FALSE;
+            if (CloudExitFix_ShouldForgetNicUser(readable, readable ? NicUserFilter(user) : 0u) &&
+                g_UsbEnet.ForgetUser(user)) {
+                if (readable) user->AttachInfo.DeviceFlags &= ~kNicInterfaceUsbEnet;
+                ++released;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            MarkHookFault();
+        }
+    }
+    if (takeOffline) UsbEnetHooks_DeactivateInterface();
+    LogInfo("[CLOUD-BC] ENET: %u de %u usuario(s) XNet soltado(s)%s.",
+            released, static_cast<unsigned>(count),
+            takeOffline ? "; interfaz USB Ethernet fuera de linea temporalmente" : "");
+    return released;
+}
+
+bool UsbEnetHooks_CloudOfflineActive() {
+    return CloudWindowActive(&g_cloudOfflineEndMs);
+}
+
+void UsbEnetHooks_SetCloudQuiet(unsigned int ms) {
+    OpenCloudWindow(&g_cloudQuietEndMs, ms);
+}
+
+bool UsbEnetHooks_CloudQuietActive() {
+    return CloudWindowActive(&g_cloudQuietEndMs);
 }
 
 void UsbEnetHooks_DrainTrace() {

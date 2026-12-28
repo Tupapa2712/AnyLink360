@@ -1,9 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "ble_hogp.h"
+#include "device_report.h"
 #include "ble_gatt.h"
+#include "ble_link_policy.h"
+#include "rumble_radio.h"
+#include "config_store.h"
 #include "logger.h"
+#include "pad_map.h"
+#include "title_profile.h"
 
 #include <stdio.h>
 #include <string.h>
+#ifdef _XBOX
+#include <xtl.h>
+#endif
 
 // ---------------------------------------------------------------------------
 // HCI LE / SMP
@@ -16,6 +26,9 @@ static const u16 HCI_OP_LE_SET_SCAN_ENABLE      = 0x200Cu;
 static const u16 HCI_OP_LE_ENCRYPT              = 0x2017u;
 static const u16 HCI_OP_LE_RAND                 = 0x2018u;
 static const u16 HCI_OP_LE_START_ENCRYPTION     = 0x2019u;
+static const u16 HCI_OP_LE_CONNECTION_UPDATE    = 0x2013u;
+static const u16 HCI_OP_LE_PARAM_REQ_REPLY      = 0x2020u;
+static const u16 HCI_OP_LE_PARAM_REQ_NEG_REPLY  = 0x2021u;
 
 static const u8  HCI_EVT_DISCONNECTION_COMPLETE = 0x05u;
 static const u8  HCI_EVT_ENCRYPTION_CHANGE      = 0x08u;
@@ -26,6 +39,7 @@ static const u8  HCI_EVT_LE_META                = 0x3Eu;
 static const u8  LE_SUBEVT_CONN_COMPLETE        = 0x01u;
 static const u8  LE_SUBEVT_CONN_UPDATE_COMPLETE = 0x03u;
 static const u8  LE_SUBEVT_REMOTE_FEATURES      = 0x04u;
+static const u8  LE_SUBEVT_REMOTE_CONN_PARAM    = 0x06u;
 static const u8  LE_SUBEVT_ENH_CONN_COMPLETE    = 0x0Au;
 
 static const u16 L2CAP_CID_ATT = 0x0004u;
@@ -75,7 +89,12 @@ static bool g_steamBle = false;
 static SteamBleState g_steamBleState;
 static volatile bool g_padReady = false;
 static volatile bool g_guidePending = false;
-static u32 g_idleMs = 0;
+static u32 g_msSinceAttRx = 0;     // ms desde el ultimo ATT recibido
+static u32 g_msSinceConnect = 0;
+static bool g_attPending = false; // peticion ATT propia sin respuesta
+static u32 g_msAttPending = 0;
+static u32 g_bondLoadRetryMs = 0;
+static int g_connParamLogs = 0;
 static u32 g_connectElapsedMs = 0;
 static u32 g_reports = 0;
 static char g_peerName[64] = "";
@@ -109,19 +128,184 @@ static u8   g_ltk[16];
 static u8   g_ltkRand[8];
 static u16  g_ltkEdiv = 0;
 
-static u16 g_lastRumbleLeft = 0xFFFFu;
-static u16 g_lastRumbleRight = 0xFFFFu;
-static u32 g_suppressReconnectMs = 0;
+// Bonds en disco (ble_bonds.bin). La LTK es un secreto: nunca en logs.
+static BleBondTable g_bonds;
+static bool g_bondsLoaded = false;
+static bool g_bondsConnectTried = false; // carga unica desde StartConnect
+static char g_bondDir[260] = "";
+static volatile bool g_bondRemovePending = false;
+static u8 g_bondRemoveAddr[6];
+static bool g_bondSavePending = false;
+#ifdef _XBOX
+static volatile LONG g_bondLock = 0;
+#endif
+
+// La vibracion la pide el hilo de XInput y la envia el del Bluetooth (Tick).
+static volatile u32 g_rumbleAsk = 0;        // izquierdo << 16 | derecho
+static volatile bool g_rumbleAsked = false;
+static RadioRumble g_rumble;
+static u32 g_rumbleClockMs = 0;
 
 static void PutLe16(u8* p, u16 v) {
     p[0] = static_cast<u8>(v & 0xFFu);
     p[1] = static_cast<u8>((v >> 8) & 0xFFu);
 }
 
-static void SendAtt(const u8* pdu, u16 len) {
-    if (g_sendL2cap && g_handle && pdu && len) {
-        g_sendL2cap(g_handle, L2CAP_CID_ATT, pdu, len);
+// ForgetDevice llega por el hilo IPC; el resto por el worker.
+struct BondLock {
+    BondLock() {
+#ifdef _XBOX
+        while (InterlockedCompareExchange(&g_bondLock, 1, 0) != 0) Sleep(1);
+#endif
     }
+    ~BondLock() {
+#ifdef _XBOX
+        InterlockedExchange(&g_bondLock, 0);
+#endif
+    }
+};
+
+static bool ReadBondFile(const char* path, BleBondTable& table) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    u8 buf[kBleBondsMaxSize + 1u];
+    const size_t n = fread(buf, 1u, sizeof(buf), f);
+    fclose(f);
+    const bool ok = BleBonds_Parse(buf, n, table);
+    memset(buf, 0, sizeof(buf));
+    if (!ok) LogError("[BLE] ble_bonds.bin ignorado: formato o CRC no validos.");
+    return true;
+}
+
+// Con el lock tomado. Si la unidad aun no esta montada se reintenta despues.
+static void LoadBondsLocked() {
+    if (g_bondsLoaded || g_bondDir[0] == '\0') return;
+    char path[300];
+    char tmp[300];
+    _snprintf(path, sizeof(path) - 1u, "%s\\ble_bonds.bin", g_bondDir);
+    _snprintf(tmp, sizeof(tmp) - 1u, "%s\\ble_bonds.tmp", g_bondDir);
+    path[sizeof(path) - 1u] = '\0';
+    tmp[sizeof(tmp) - 1u] = '\0';
+    BleBondTable fromDisk;
+    BleBonds_Clear(fromDisk);
+    // El .tmp solo queda si se corto el guardado entre borrar y renombrar.
+    if (ReadBondFile(path, fromDisk) || ReadBondFile(tmp, fromDisk)) {
+        // Lo que ya este en memoria es mas reciente que el archivo.
+        for (int i = 0; i < g_bonds.count; ++i) BleBonds_Upsert(fromDisk, g_bonds.items[i]);
+        g_bonds = fromDisk;
+        g_bondsLoaded = true;
+    }
+}
+
+static void SaveBondsLocked() {
+    if (g_bondDir[0] == '\0') return;
+    char path[300];
+    char tmp[300];
+    _snprintf(path, sizeof(path) - 1u, "%s\\ble_bonds.bin", g_bondDir);
+    _snprintf(tmp, sizeof(tmp) - 1u, "%s\\ble_bonds.tmp", g_bondDir);
+    path[sizeof(path) - 1u] = '\0';
+    tmp[sizeof(tmp) - 1u] = '\0';
+    u8 buf[kBleBondsMaxSize];
+    const size_t n = BleBonds_Serialize(g_bonds, buf, sizeof(buf));
+    FILE* f = (n != 0u) ? fopen(tmp, "wb") : NULL;
+    bool ok = false;
+    if (f) {
+        ok = fwrite(buf, 1u, n, f) == n && fflush(f) == 0;
+        if (fclose(f) != 0) ok = false;
+    }
+    memset(buf, 0, sizeof(buf));
+    if (ok) {
+        remove(path);
+        ok = rename(tmp, path) == 0;
+    }
+    if (ok) {
+        g_bondsLoaded = true;
+    } else {
+        LogError("[BLE] No se pudo guardar ble_bonds.bin.");
+    }
+}
+
+void BleHogp_SetBondDir(const char* appsDir) {
+    if (!appsDir || appsDir[0] == '\0') return;
+    BondLock lock;
+    if (strcmp(g_bondDir, appsDir) == 0) return;
+    _snprintf(g_bondDir, sizeof(g_bondDir) - 1u, "%s", appsDir);
+    g_bondDir[sizeof(g_bondDir) - 1u] = '\0';
+    g_bondsLoaded = false;
+    g_bondsConnectTried = false;
+    g_bondLoadRetryMs = 0u;
+}
+
+static void ForgetRamLtk() {
+    g_haveLtk = false;
+    g_bondSavePending = false;
+    memset(g_ltk, 0, sizeof(g_ltk));
+    memset(g_ltkRand, 0, sizeof(g_ltkRand));
+    g_ltkEdiv = 0;
+}
+
+void BleHogp_ForgetAllBonds() {
+    BondLock lock;
+    BleBonds_Clear(g_bonds);
+    ForgetRamLtk();
+    SaveBondsLocked();
+    LogInfo("[BLE] Emparejamientos BLE borrados.");
+}
+
+void BleHogp_ForgetBond(const u8 addr[6]) {
+    if (!addr) return;
+    BondLock lock;
+    LoadBondsLocked();
+    if (memcmp(addr, g_peerAddr, 6) == 0) ForgetRamLtk();
+    if (BleBonds_Remove(g_bonds, addr)) {
+        SaveBondsLocked();
+        LogInfo("[BLE] Emparejamiento borrado %02X:%02X:%02X:%02X:%02X:%02X.",
+                addr[5], addr[4], addr[3], addr[2], addr[1], addr[0]);
+    }
+}
+
+// Solo desde Tick (worker): escribir en disco fuera de los eventos HCI.
+static void FlushBondChanges() {
+    if (g_bondRemovePending) {
+        g_bondRemovePending = false;
+        BleHogp_ForgetBond(g_bondRemoveAddr);
+    }
+    if (g_bondSavePending) {
+        g_bondSavePending = false;
+        BondLock lock;
+        LoadBondsLocked();
+        BleBond bond;
+        memset(&bond, 0, sizeof(bond));
+        memcpy(bond.addr, g_peerAddr, 6);
+        bond.addrType = g_peerAddrType;
+        bond.keySize = (g_pres[4] < 16u) ? g_pres[4] : 16u;
+        memcpy(bond.ltk, g_ltk, 16);
+        bond.ediv = g_ltkEdiv;
+        memcpy(bond.rand, g_ltkRand, 8);
+        BleBonds_Upsert(g_bonds, bond);
+        memset(&bond, 0, sizeof(bond));
+        SaveBondsLocked();
+        LogInfo("[BLE] Emparejamiento guardado %02X:%02X:%02X:%02X:%02X:%02X.",
+                g_peerAddr[5], g_peerAddr[4], g_peerAddr[3],
+                g_peerAddr[2], g_peerAddr[1], g_peerAddr[0]);
+    }
+}
+
+static bool SendAttPdu(const u8* pdu, u16 len) {
+    if (g_sendL2cap && g_handle && pdu && len) {
+        const u8 op = pdu[0];
+        if (op == 0x02u || op == 0x04u || op == 0x08u || op == 0x0Au ||
+            op == 0x10u || op == 0x12u) {
+            if (!g_attPending) g_msAttPending = 0;
+            g_attPending = true;
+        }
+        return g_sendL2cap(g_handle, L2CAP_CID_ATT, pdu, len);
+    }
+    return false;
+}
+
+static void SendAtt(const u8* pdu, u16 len) {
+    SendAttPdu(pdu, len);
 }
 
 static void SendSmp(const u8* pdu, u16 len) {
@@ -250,6 +434,8 @@ static void GattMapCb(const u8* map, u16 len) {
 static void StartGatt() {
     g_gatt.Reset();
     g_gatt.SetCallbacks(SendAtt, GattMapCb, GattReportCb);
+    g_gatt.SetRxMtu(BleLink_ChooseMtu(sizeof(g_rxBuf)));
+    g_attPending = false;
     g_gatt.Start();
     g_state = BLE_GATT;
     LogInfo("[BLE-HOGP] Enlace cifrado; descubriendo HID/GATT.");
@@ -257,17 +443,18 @@ static void StartGatt() {
 
 static void GattReportCb(const u8* report, u16 len) {
     if (!report || len == 0u) return;
+    DevReport_CaptureInput(DEVREP_SRC_BLE, 0, report, len);
 
     if (g_steamBle) {
         HidPadState st;
         memset(&st, 0, sizeof(st));
         if (!SteamBle_HandleReport(g_steamBleState, report, len, st) || !st.valid) return;
+        TitleProfile_Chain(TPROF_BLE, 0u, PadMap_MacTag(g_peerAddr), g_bleMap, report, len, st);
         if ((st.buttons & kGuideBit) != 0u && (g_pad.buttons & kGuideBit) == 0u) {
             g_guidePending = true;
         }
         g_pad = st;
         g_padReady = true;
-        g_idleMs = 0;
         ++g_reports;
         return;
     }
@@ -318,12 +505,12 @@ static void GattReportCb(const u8* report, u16 len) {
         }
     }
     st.valid = 1u;
+    TitleProfile_Chain(TPROF_BLE, 0u, PadMap_MacTag(g_peerAddr), g_bleMap, report, len, st);
     if ((st.buttons & kGuideBit) != 0u && (g_pad.buttons & kGuideBit) == 0u) {
         g_guidePending = true;
     }
     g_pad = st;
     g_padReady = true;
-    g_idleMs = 0;
     ++g_reports;
 }
 
@@ -364,6 +551,10 @@ static void ContinueKeyDistribution(u32 elapsedMs) {
         return;
     }
     g_pairing = false;
+    // LTK y EDIV/Rand recibidos: guardar el emparejamiento (lo hace Tick).
+    if (g_haveLtk && (g_keysReceived & (1u << SMP_MASTER_ID)) != 0u) {
+        g_bondSavePending = true;
+    }
     StartGatt();
 }
 
@@ -480,9 +671,13 @@ void BleHogp_Reset() {
     g_keysReceived = 0;
     g_nextKeyToSend = 0;
     g_keyWaitMs = 0;
-    g_idleMs = 0;
-    g_lastRumbleLeft = 0xFFFFu;
-    g_lastRumbleRight = 0xFFFFu;
+    g_msSinceAttRx = 0;
+    g_msSinceConnect = 0;
+    g_attPending = false;
+    g_connParamLogs = 0;
+    g_rumbleAsk = 0;
+    g_rumbleAsked = false;
+    g_rumble.Reset();
     memset(&g_pad, 0, sizeof(g_pad));
     memset(g_stk, 0, sizeof(g_stk));
     memset(g_peerRand, 0, sizeof(g_peerRand));
@@ -515,6 +710,29 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
                   isSteam ? "Steam Controller (BLE)" : "Xbox Wireless Controller (BLE)");
         g_peerName[sizeof(g_peerName) - 1u] = '\0';
     }
+    // Bond guardado para esta direccion: cifrar con su LTK sin re-emparejar.
+    // El archivo lo carga Tick; si el mando conecta antes del primer Tick se lee
+    // aqui, una sola vez (si no existe, los reintentos siguen solo en Tick).
+    {
+        BondLock lock;
+        if (!g_bondsLoaded && !g_bondsConnectTried && g_bondDir[0] != '\0') {
+            g_bondsConnectTried = true;
+            LoadBondsLocked();
+        }
+        const int bi = BleBonds_Find(g_bonds, addr);
+        if (bi < 0 && BleLink_IsResolvablePrivate(addrType, addr)) {
+            LogInfo("[BLE] %02X:%02X:%02X:%02X:%02X:%02X usa direccion privada resoluble: "
+                    "el emparejamiento guardado no se reconoce sin IRK (pendiente).",
+                    addr[5], addr[4], addr[3], addr[2], addr[1], addr[0]);
+        }
+        if (bi >= 0) {
+            memcpy(g_ltk, g_bonds.items[bi].ltk, 16);
+            memcpy(g_ltkRand, g_bonds.items[bi].rand, 8);
+            g_ltkEdiv = g_bonds.items[bi].ediv;
+            g_haveLtk = true;
+        }
+    }
+
     // Reservar el estado antes de cualquier comando sincrono: el puente
     // HCI puede bombear eventos y re-entrar en el escaneo.
     g_state = BLE_CONNECTING;
@@ -641,6 +859,13 @@ static void HandleConnectionComplete(const u8* evt, u16 len, bool enhanced) {
     g_rxActive = false;
     g_gotPeerConfirm = false;
     g_padReady = false;
+    g_msSinceAttRx = 0;
+    g_msSinceConnect = 0;
+    g_attPending = false;
+    g_connParamLogs = 0;
+    // El periferico puede enviar peticiones ATT antes de que arranque GATT.
+    g_gatt.SetCallbacks(SendAtt, GattMapCb, GattReportCb);
+    g_gatt.SetRxMtu(BleLink_ChooseMtu(sizeof(g_rxBuf)));
 
     LogInfo("[BLE-HOGP] Conexion LE OK handle=0x%04X role=%u enhanced=%u.",
             static_cast<unsigned>(g_handle), static_cast<unsigned>(evt[6]), enhanced ? 1u : 0u);
@@ -653,6 +878,31 @@ static void HandleConnectionComplete(const u8* evt, u16 len, bool enhanced) {
     } else {
         SendPairingRequest();
     }
+}
+
+static void LogConnParams(const char* via, const BleConnParams& p, bool accepted) {
+    if (g_connParamLogs >= kBleConnLogLimit) return;
+    ++g_connParamLogs;
+    LogInfo("[BLE] Connection timing %s: min=%u max=%u latency=%u timeout=%u (%s).",
+            via, static_cast<unsigned>(p.intervalMin), static_cast<unsigned>(p.intervalMax),
+            static_cast<unsigned>(p.latency), static_cast<unsigned>(p.timeout),
+            accepted ? "accepted" : "rejected");
+}
+
+// CID 0x0005: el periferico pide parametros de conexion.
+static void HandleSignaling(const u8* pdu, u16 len) {
+    u8 rsp[6];
+    BleConnParams p;
+    const BleSigAction action = BleLink_HandleSignaling(pdu, len, rsp, &p);
+    if (action == BLE_SIG_NONE || !g_sendL2cap || !g_handle) return;
+    g_sendL2cap(g_handle, kBleL2capCidSignaling, rsp, sizeof(rsp));
+    if (action == BLE_SIG_REJECT_COMMAND) return;
+    if (action == BLE_SIG_PARAMS_ACCEPTED && g_sendCmd) {
+        u8 update[14];
+        BleLink_BuildConnUpdate(g_handle, p, update);
+        g_sendCmd(HCI_OP_LE_CONNECTION_UPDATE, update, sizeof(update));
+    }
+    LogConnParams("L2CAP", p, action == BLE_SIG_PARAMS_ACCEPTED);
 }
 
 bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
@@ -685,7 +935,9 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
                      static_cast<unsigned>(evt[2]), static_cast<unsigned>(evt[5]));
             if (g_haveLtk) {
                 // La LTK ya no vale para este mando: re-emparejar en la
-                // siguiente conexion.
+                // siguiente conexion y quitar el bond guardado (en Tick).
+                memcpy(g_bondRemoveAddr, g_peerAddr, 6);
+                g_bondRemovePending = true;
                 g_haveLtk = false;
                 memset(g_ltk, 0, sizeof(g_ltk));
                 memset(g_ltkRand, 0, sizeof(g_ltkRand));
@@ -710,6 +962,13 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
             }
             return true;
         }
+        if (opcode == HCI_OP_LE_PARAM_REQ_REPLY || opcode == HCI_OP_LE_PARAM_REQ_NEG_REPLY) {
+            if (evt[5] != 0x00u) {
+                LogInfo("[BLE] Respuesta HCI 0x%04X status=0x%02X.",
+                        static_cast<unsigned>(opcode), static_cast<unsigned>(evt[5]));
+            }
+            return true;
+        }
         if (opcode == HCI_OP_LE_START_ENCRYPTION) {
             if (evt[5] != 0x00u) {
                 LogError("[BLE-HOGP] LE_Start_Encryption status=0x%02X.", static_cast<unsigned>(evt[5]));
@@ -730,6 +989,12 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
             }
             return true;
         }
+        if (opcode == HCI_OP_LE_CONNECTION_UPDATE && g_handle != 0u) {
+            if (evt[2] != 0x00u) {
+                LogInfo("[BLE] LE_Connection_Update status=0x%02X.", static_cast<unsigned>(evt[2]));
+            }
+            return true;
+        }
         return false;
     }
 
@@ -742,6 +1007,27 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
     }
     if (sub == LE_SUBEVT_ENH_CONN_COMPLETE && len >= 33u) {
         HandleConnectionComplete(evt, len, true);
+        return true;
+    }
+    if (sub == LE_SUBEVT_REMOTE_CONN_PARAM && len >= 13u) {
+        const u16 handle = static_cast<u16>(BleLink_Le16(evt + 3) & 0x0FFFu);
+        if (handle != g_handle || g_handle == 0u || !g_sendCmd) return false;
+        BleConnParams p;
+        p.intervalMin = BleLink_Le16(evt + 5);
+        p.intervalMax = BleLink_Le16(evt + 7);
+        p.latency     = BleLink_Le16(evt + 9);
+        p.timeout     = BleLink_Le16(evt + 11);
+        const bool ok = BleLink_ConnParamsValid(p.intervalMin, p.intervalMax, p.latency, p.timeout);
+        if (ok) {
+            u8 reply[14];
+            BleLink_BuildConnUpdate(g_handle, p, reply);
+            g_sendCmd(HCI_OP_LE_PARAM_REQ_REPLY, reply, sizeof(reply));
+        } else {
+            u8 neg[3];
+            BleLink_BuildParamNegReply(g_handle, 0x3Bu, neg);
+            g_sendCmd(HCI_OP_LE_PARAM_REQ_NEG_REPLY, neg, sizeof(neg));
+        }
+        LogConnParams("LL 0x06", p, ok);
         return true;
     }
     if ((sub == LE_SUBEVT_CONN_UPDATE_COMPLETE || sub == LE_SUBEVT_REMOTE_FEATURES) && len >= 6u) {
@@ -786,9 +1072,19 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
         const u8* data = g_rxBuf + 4;
         const u16 dataLen = static_cast<u16>(g_rxExpected - 4u);
         if (cid == L2CAP_CID_ATT) {
+            g_msSinceAttRx = 0;
+            if (dataLen != 0u) {
+                const u8 op = data[0];
+                if (op == 0x01u || op == 0x03u || op == 0x05u || op == 0x09u ||
+                    op == 0x0Bu || op == 0x11u || op == 0x13u) {
+                    g_attPending = false; // antes de OnPdu: puede enviar otra peticion
+                }
+            }
             g_gatt.OnPdu(data, dataLen);
         } else if (cid == L2CAP_CID_SMP) {
             HandleSmp(data, dataLen);
+        } else if (cid == kBleL2capCidSignaling) {
+            HandleSignaling(data, dataLen);
         }
         g_rxActive = false;
         g_rxLen = 0;
@@ -796,12 +1092,29 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
     }
 }
 
+static void ServiceRumble(u32 elapsedMs) {
+    g_rumbleClockMs += elapsedMs;
+    if (g_steamBle || !g_padReady || g_gatt.OutputHandle() == 0u) return;
+    const u32 now = g_rumbleClockMs;
+    const bool asked = g_rumbleAsked;
+    if (asked) g_rumbleAsked = false; // antes de leer: si cambia en medio, queda otra marca
+    const u32 ask = g_rumbleAsk;
+    g_rumble.Poll(now, static_cast<u16>(ask >> 16), static_cast<u16>(ask & 0xFFFFu), asked, false);
+    if (g_rumble.Due(now, 0u, Rumble_BtTiming(HID_FAMILY_XBOX_BT)) == RadioRumble::kNone) return;
+    const bool noRsp = g_gatt.OutputWriteNoRsp();
+    if (!noRsp && g_attPending) return; // ATT solo admite una peticion a la vez
+
+    u8 rep[8];
+    Rumble_BuildXboxBle(g_rumble.left, g_rumble.right, rep);
+    u8 pdu[24];
+    const size_t n = noRsp ? Ble_AttBuildWriteCmd(pdu, g_gatt.OutputHandle(), rep, sizeof(rep))
+                           : Ble_AttBuildWriteReq(pdu, g_gatt.OutputHandle(), rep, sizeof(rep));
+    const bool ok = n > 0u && SendAttPdu(pdu, static_cast<u16>(n));
+    if (!ok && !noRsp) g_attPending = false; // no salio: nadie va a contestar
+    g_rumble.Sent(now, 0u, ok);
+}
+
 void BleHogp_Tick(u32 elapsedMs) {
-    if (g_suppressReconnectMs > elapsedMs) {
-        g_suppressReconnectMs -= elapsedMs;
-    } else {
-        g_suppressReconnectMs = 0;
-    }
     if (g_state == BLE_CONNECTING) {
         g_connectElapsedMs += elapsedMs;
         if (g_connectElapsedMs >= 15000u) {
@@ -816,9 +1129,49 @@ void BleHogp_Tick(u32 elapsedMs) {
         g_connectElapsedMs = 0u;
     }
     ContinueKeyDistribution(elapsedMs);
-    if (g_padReady) {
-        g_idleMs += elapsedMs;
+    // Cargar ble_bonds.bin aqui (worker); si la unidad aun no esta, cada 5 s.
+    if (!g_bondsLoaded && g_bondDir[0] != '\0') {
+        if (g_bondLoadRetryMs == 0u || g_bondLoadRetryMs >= 5000u) {
+            g_bondLoadRetryMs = 1u;
+            BondLock lock;
+            LoadBondsLocked();
+        } else {
+            g_bondLoadRetryMs += elapsedMs;
+        }
     }
+    FlushBondChanges();
+
+    if (g_handle == 0u || g_state == BLE_IDLE || g_state == BLE_CONNECTING) return;
+    g_msSinceConnect += elapsedMs;
+    g_msSinceAttRx += elapsedMs;
+    if (g_attPending) {
+        g_msAttPending += elapsedMs;
+        if (BleLink_AttPendingExpired(g_attPending, g_msAttPending)) {
+            LogError("[BLE-HOGP] Peticion ATT sin respuesta en 30 s; se libera para no bloquear el keep-alive.");
+            g_attPending = false;
+            g_msAttPending = 0;
+        }
+    }
+    BleLinkState link;
+    link.connected = true;
+    link.keepaliveEnabled = Config_GetBleKeepalive();
+    link.haveReadableHandle = g_gatt.ReadableHandle() != 0u;
+    // Un mando que ya entrega reportes cuenta como listo.
+    const BleTickAction action = BleLink_TickDecision(
+        link, g_msSinceAttRx, g_msSinceConnect, g_gatt.IsReady() || g_padReady, g_attPending);
+    if (action == BLE_TICK_KEEPALIVE) {
+        u8 req[4];
+        const size_t n = Ble_AttBuildReadReq(req, g_gatt.ReadableHandle());
+        SendAtt(req, static_cast<u16>(n));
+    } else if (action == BLE_TICK_DISCONNECT && g_sendCmd) {
+        LogError("[BLE-HOGP] GATT no listo tras 20 s; desconectando (watchdog).");
+        u8 disc[3];
+        PutLe16(disc, g_handle);
+        disc[2] = 0x13u;
+        g_sendCmd(HCI_OP_DISCONNECT, disc, sizeof(disc));
+        g_msSinceConnect = 0; // si no llega el evento, reintentar en 20 s
+    }
+    ServiceRumble(elapsedMs);
 }
 
 bool BleHogp_GetPadState(HidPadState& out) {
@@ -831,8 +1184,29 @@ bool BleHogp_IsPadReady() {
     return g_padReady;
 }
 
-bool BleHogp_IsReconnectSuppressed() {
-    return g_suppressReconnectMs != 0u;
+int BleHogp_LinkLevel(const u8 addr[6]) {
+    if (g_state == BLE_IDLE || memcmp(addr, g_peerAddr, 6) != 0) return 0;
+    return g_padReady ? 2 : 1;
+}
+
+bool BleHogp_GetPeerAddr(u8 outAddr[6]) {
+    if (g_state == BLE_IDLE) return false;
+    memcpy(outAddr, g_peerAddr, 6);
+    return true;
+}
+
+u16 BleHogp_BeginDisconnect() {
+    const u16 h = g_handle;
+    if (h == 0u) BleHogp_Reset();
+    return h;
+}
+
+bool BleHogp_FindBondType(const u8 addr[6], u8& outAddrType) {
+    BondLock lock;
+    const int i = BleBonds_Find(g_bonds, addr);
+    if (i < 0) return false;
+    outAddrType = g_bonds.items[i].addrType;
+    return true;
 }
 
 bool BleHogp_ConsumeGuidePressed() {
@@ -844,36 +1218,12 @@ bool BleHogp_ConsumeGuidePressed() {
 void BleHogp_SetRumble(u16 left, u16 right) {
     if (g_steamBle) return; // haptics Valve BLE no implementadas
     if (!g_padReady || g_gatt.OutputHandle() == 0u) return;
-    if (left == g_lastRumbleLeft && right == g_lastRumbleRight) return;
-    g_lastRumbleLeft = left;
-    g_lastRumbleRight = right;
-
-    // Output Report 0x03 de Xbox por HOGP (mismos valores que BT360).
-    u8 rep[8];
-    rep[0] = 0x03u;
-    rep[1] = 0x00u;
-    rep[2] = 0x00u;
-    rep[3] = static_cast<u8>((static_cast<u32>(left) * 100u) / 255u);
-    rep[4] = static_cast<u8>((static_cast<u32>(right) * 100u) / 255u);
-    rep[5] = 0xFFu;
-    rep[6] = 0x00u;
-    rep[7] = 0x00u;
-
-    u8 pdu[24];
-    size_t n = 0;
-    if (g_gatt.OutputWriteNoRsp()) {
-        n = Ble_AttBuildWriteCmd(pdu, g_gatt.OutputHandle(), rep, sizeof(rep));
-    } else {
-        n = Ble_AttBuildWriteReq(pdu, g_gatt.OutputHandle(), rep, sizeof(rep));
-    }
-    if (n > 0u) {
-        SendAtt(pdu, static_cast<u16>(n));
-    }
+    g_rumbleAsk = (static_cast<u32>(left) << 16) | right;
+    g_rumbleAsked = true;
 }
 
 void BleHogp_RequestDisconnect() {
     if (!g_sendCmd) return;
-    g_suppressReconnectMs = 30000u;
     if (g_handle != 0u) {
         u8 params[3];
         PutLe16(params, g_handle);

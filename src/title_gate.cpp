@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "title_gate.h"
 
 #include <stdio.h>
@@ -215,16 +216,16 @@ unsigned int TitleGate_GetAt(int idx) {
 
 bool TitleGate_MarkSeen(unsigned int titleId) {
     if (titleId == 0u) return false;
-    if (FindSeen(titleId) >= 0) return false;
-    if (g_seenCount >= TITLE_GATE_MAX_SEEN) {
-        // Descartar el mas antiguo para dejar hueco.
-        for (int i = 0; i + 1 < g_seenCount; ++i) {
-            g_seen[i] = g_seen[i + 1];
-        }
+    // El ultimo abierto va al final. El orden solo se guarda cuando aparece uno nuevo.
+    int at = FindSeen(titleId);
+    const bool isNew = at < 0;
+    if (isNew && g_seenCount >= TITLE_GATE_MAX_SEEN) at = 0;    // sale el mas antiguo
+    if (at >= 0) {
+        for (int i = at; i + 1 < g_seenCount; ++i) g_seen[i] = g_seen[i + 1];
         --g_seenCount;
     }
     g_seen[g_seenCount++] = titleId;
-    return true;
+    return isNew;
 }
 
 bool TitleGate_IsSeen(unsigned int titleId) {

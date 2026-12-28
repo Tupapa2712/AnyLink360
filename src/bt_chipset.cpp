@@ -1,4 +1,5 @@
-﻿#include "bt_chipset.h"
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
+#include "bt_chipset.h"
 #include "logger.h"
 
 #include <stdio.h>
@@ -76,6 +77,9 @@ const BtChipsetOps* BtChipset_ByFamilyId(u8 familyId) {
         case BTCHIP_BROADCOM: return &kBtChipsetBroadcom;
         case BTCHIP_INTEL:    return &kBtChipsetIntel;
         case BTCHIP_MEDIATEK: return &kBtChipsetMediatek;
+#if ANYLINK_WIFI_AIC
+        case BTCHIP_AIC:      return &kBtChipsetAic;
+#endif
         default:              return &kBtChipsetGenericQuirks;
     }
 }
@@ -89,6 +93,31 @@ static bool NameIs(const char* a, const char* b) {
         if (ca != cb) return false;
     }
     return *a == '\0' && *b == '\0';
+}
+
+bool BtChipset_LoadsBeforeReset(u16 vid, u16 pid, const char* familyOverride) {
+    if (familyOverride && familyOverride[0] != '\0') {
+        BtChipsetContext none;
+        memset(&none, 0, sizeof(none));
+        return BtChipset_Select(&none, familyOverride) == &kBtChipsetMediatek;
+    }
+    return BtMediatek_IsUsbId(vid, pid);
+}
+
+bool BtChipset_IsCsrFake(u16 manufacturer, u8 hciVersion, u16 hciRevision, u16 lmpSubversion, u16 bcdDevice) {
+    // Ultima lmp_subver que saco CSR con cada version de Bluetooth: si anuncia mas
+    // version de la que le toca, no es de CSR.
+    static const struct { u16 lmpSub; u8 maxHci; } kReal[] = {
+        { 0x034Eu, 1u }, { 0x0529u, 2u }, { 0x0C5Cu, 3u }, { 0x1899u, 4u }, { 0x22BBu, 6u }
+    };
+    if (manufacturer != 0x000Au || hciRevision != lmpSubversion) return true;
+    for (size_t i = 0; i < sizeof(kReal) / sizeof(kReal[0]); ++i) {
+        if (lmpSubversion <= kReal[i].lmpSub) {
+            if (hciVersion > kReal[i].maxHci) return true;
+            break;
+        }
+    }
+    return bcdDevice == 0x0134u && lmpSubversion == 0x0C5Cu && hciVersion == 3u;
 }
 
 const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx, const char* familyOverride) {
@@ -106,5 +135,8 @@ const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx, const char* fa
     if (kBtChipsetBroadcom.match(ctx)) return &kBtChipsetBroadcom;
     if (kBtChipsetIntel.match(ctx)) return &kBtChipsetIntel;
     if (kBtChipsetMediatek.match(ctx)) return &kBtChipsetMediatek;
+#if ANYLINK_WIFI_AIC
+    if (kBtChipsetAic.match(ctx)) return &kBtChipsetAic;
+#endif
     return &kBtChipsetGenericQuirks;
 }

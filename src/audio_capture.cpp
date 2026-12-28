@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio_capture.h"
 #include "anylink_time.h"
 #include "logger.h"
+#include "sys_mem.h"
 #include "xbox_hooks.h"
 #include "usb_audio.h"
 #include "ampjack_bridge.h"
@@ -12,6 +14,7 @@ typedef long LONG;
 typedef void* PVOID;
 #endif
 
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _XBOX
@@ -77,7 +80,6 @@ struct AudioCaptureState {
 
     // Ring buffer circular estéreo 16-bit (productor MEC -> lectores BT/USB/AmpJack).
     // Un unico writePos monotono y un cursor independiente por consumidor.
-    short ring[kAudioRingShorts];
     volatile LONG writePos;
     volatile LONG readPos[AUDIO_READER_COUNT];
     volatile LONG readerOverruns[AUDIO_READER_COUNT];
@@ -90,6 +92,9 @@ struct AudioCaptureState {
 };
 
 static AudioCaptureState g_audio;
+// Anillo de g_audio, kAudioRingShorts muestras. Fuera de la estructura: Initialize la
+// pone a cero con lectores en marcha, y este puntero no puede quedar nulo entonces.
+static short* g_ring = NULL;
 
 static inline bool IsFiniteFloatBits(float v) {
     u32 bits = 0;
@@ -269,7 +274,7 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         const u32 needed = static_cast<u32>(kAudioFrameSamples * 2);
         u32 idx = w;
         for (u32 i = 0; i < needed; ++i) {
-            g_audio.ring[idx & (kAudioRingShorts - 1u)] = g_mecMixed[i];
+            g_ring[idx & (kAudioRingShorts - 1u)] = g_mecMixed[i];
             ++idx;
         }
         __lwsync();
@@ -323,6 +328,15 @@ bool AudioCapture::Initialize() {
         const LONG curConfigured = InterlockedCompareExchange(&g_audio.volumeConfigured, 0, 0);
         const LONG curVol = InterlockedCompareExchange(&g_audio.volumePercent, 0, 0);
         const LONG curMut = InterlockedCompareExchange(&g_audio.muted, 0, 0);
+        // El anillo (64 KB) va en memoria del sistema para no ocupar sitio en la imagen.
+        // No se libera nunca: los lectores pueden seguir en marcha tras Shutdown.
+        const u32 ringBytes = kAudioRingShorts * static_cast<u32>(sizeof(short));
+        if (!g_ring) g_ring = static_cast<short*>(SysMem_Alloc(ringBytes));
+        if (!g_ring) {
+            LogError("[AUDIO] Sin memoria para el anillo de captura.");
+            return false;
+        }
+        memset(g_ring, 0, ringBytes);
         memset(&g_audio, 0, sizeof(g_audio));
         InterlockedExchange(&g_audio.shutdownDone, 0);
         g_audio.volumeConfigured = curConfigured;
@@ -444,7 +458,7 @@ size_t AudioCapture::ReadPcmStereo16(AudioReaderId reader, short* dst, size_t ma
             return 0;
         }
         for (u32 i = 0; i < toRead; ++i) {
-            dst[i] = g_audio.ring[(r + i) & (kAudioRingShorts - 1u)];
+            dst[i] = g_ring[(r + i) & (kAudioRingShorts - 1u)];
         }
         __lwsync();
         if (InterlockedCompareExchange(cursor, static_cast<LONG>(r + toRead), rSigned) == rSigned) {
@@ -540,7 +554,7 @@ void AudioCapture::PollTelemetry() {
             LogInfo("[AUDIO] Captura MEC activa: frames=%u peak=%u (ring=%u KB)",
                     static_cast<unsigned>(st.capturedFrames),
                     static_cast<unsigned>(st.peakLevel),
-                    static_cast<unsigned>(sizeof(g_audio.ring) / 1024u));
+                    static_cast<unsigned>(kAudioRingShorts * sizeof(short) / 1024u));
         }
     }
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Politica pura de aislamiento de AmpJack xw (re-oferta USBD de nodos no

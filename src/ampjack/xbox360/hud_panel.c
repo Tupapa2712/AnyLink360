@@ -9,6 +9,7 @@
  * are clamped, never trusted (hud.py show writes them straight from xbdm).
  */
 #include "hud_panel.h"
+#include "hud_text.h" /* the words, in the 7 languages, and their extra glyphs */
 
 /* tests/test_panel.c: every text and shape's box, to prove nothing overlaps or leaves the
  * canvas. Nothing in the plugin build. */
@@ -29,6 +30,8 @@ const u32 hp_palette[HP_COLOURS] = {
 	0xc42b1c, /* HP_WARN: the MIC MUTED box, the toast's muted dot */
 	0x8c1a10, /* HP_MARK: the mute mark's dot (dark red) */
 	0x9a9a9a, /* HP_MARK_TEXT: the mute mark's MUTED (grey) */
+	0x6cc62e, /* HP_GOOD: AnyLink's panel: connected, working */
+	0xf0c020, /* HP_CAUTION: AnyLink's panel: waiting, needs a look */
 };
 
 /* ---- the font: 5 x 7, the hud_360.c set plus '<' and '>' ------------------------------------ */
@@ -81,12 +84,32 @@ static const u8 FONT[][HP_TEXT_H] = {
 };
 _Static_assert(sizeof(FONT) / sizeof(FONT[0]) == sizeof(FONT_CHARS) - 1, "font table");
 
+#define FONT_N ((int)(sizeof(FONT) / sizeof(FONT[0])))
+#define HT_FONT_N ((int)(sizeof(HT_FONT) / sizeof(HT_FONT[0])))
+_Static_assert(HP_TEXT_H == 7, "HT_FONT's glyphs are 7 lines tall, as FONT's");
+
+/* 0 .. FONT_N - 1: FONT; from FONT_N: hud_text.h's accented and Cyrillic capitals */
 static int glyph(char ch)
 {
+	int k = (int)(u8)ch - 0x80;
+
+	if (k >= 0)
+		return k < HT_FONT_N ? FONT_N + k : -1;
 	for (int i = 0; FONT_CHARS[i]; i++)
 		if (FONT_CHARS[i] == ch)
 			return i;
 	return -1; /* space and anything unknown: blank */
+}
+
+static const u8 *glyph_rows(int g)
+{
+	return g < FONT_N ? FONT[g] : HT_FONT[g - FONT_N];
+}
+
+/* the text `id` in the state's language (an unknown number: English) */
+static const char *tx(const struct hud_state *s, int id)
+{
+	return HT_TEXT[s->lang < HT_LANGS ? s->lang : 0][id];
 }
 
 static int clampi(int v, int lo, int hi)
@@ -132,7 +155,7 @@ static void text(struct hp_canvas *c, int x, int y, const char *s, u8 colour)
 			continue;
 		for (int r = 0; r < HP_TEXT_H; r++)
 			for (int b = 0; b < 5; b++)
-				if (FONT[g][r] & (0x10 >> b))
+				if (glyph_rows(g)[r] & (0x10 >> b))
 					fill(c, x + n * 6 + b, y + r, 1, 1, colour);
 	}
 }
@@ -193,37 +216,19 @@ static const char *num(char *buf, int v)
 
 /* ---- the rows ------------------------------------------------------------------------------- */
 
-static const char *const ROW_LABEL[HUD_ROWS] = {
-	"BALANCE",   "VOLUME",
-	"SIDETONE", "MIC VOLUME",
-	"NOISE GATE",   "TEST TONE",
-	"TEAM VOL",     "TEAM CH",
-	"MIC TEST",  "PRESET",
-	"SURROUND", "BASS",
-	"MIDS",         "TREBLE",
-	"SURROUND DEMO",
+static const u8 ROW_LABEL[HUD_ROWS] = {
+	HT_BALANCE, HT_VOLUME, HT_SIDETONE, HT_MIC_VOL, HT_GATE, HT_TONE, HT_TEAM_VOL, HT_TEAM_CH,
+	HT_MIC_TEST, HT_PRESET, HT_SURROUND, HT_BASS, HT_MIDS, HT_TREBLE, HT_DEMO,
 };
 
 /* the help line: what the selected row does, in words a player knows (at most HP_HELP_COLS,
- * 36 characters; the font has no comma). PRESET's is shown only when the selected preset has
+ * 36 characters). PRESET's is shown only when the selected preset has
  * no description (row_help). */
-static const char *const ROW_HELP[HUD_ROWS] = {
-	"< MORE GAME            MORE CHAT >",
-	"EVERYTHING YOU HEAR",
-	"YOUR OWN VOICE IN YOUR EARS",
-	"HOW LOUD TEAMMATES HEAR YOU",
-	"HIGHER CUTS MORE BACKGROUND NOISE",
-	"A STEADY BEEP TO CHECK YOUR EARS",
-	"TEAM CHAT VOLUME",
-	"TEAM CHAT CHANNEL",
-	"> RECORD THEN TRY NOISE GATE ON IT",
-	"EQUALIZER FOR EVERYTHING YOU HEAR",
-	"GAME 5.1 SOUND AROUND YOUR HEAD",
+static const u8 ROW_HELP[HUD_ROWS] = {
+	HT_H_BALANCE, HT_H_VOLUME, HT_H_SIDETONE, HT_H_MIC_VOL, HT_H_GATE, HT_H_TONE,
+	HT_H_TEAM_VOL, HT_H_TEAM_CH, HT_H_MIC_TEST, HT_H_PRESET, HT_H_SURROUND,
 	/* CUSTOM's controls: what Left / Right change, as a player hears it (no frequencies) */
-	"MORE OR LESS THUMP AND RUMBLE",
-	"MORE OR LESS VOICE AND BODY",
-	"MORE OR LESS SPARKLE AND CRUNCH",
-	"> PLAY A 40 SECOND SURROUND SAMPLE",
+	HT_H_BASS, HT_H_MIDS, HT_H_TREBLE, HT_H_DEMO,
 };
 
 static int mictest_of(const struct hud_state *s)
@@ -238,6 +243,12 @@ static int auto_offered(const struct hud_state *s)
 	return s->mic_auto_level != 0;
 }
 
+/* the selected preset is CUSTOM: its index is after the file's presets */
+static int preset_custom(const struct hud_state *s)
+{
+	return s->preset_flags & HUD_PF_CUSTOM && s->preset == s->preset_count + 1;
+}
+
 /* the help line's text for the selected row (buf: HP_HELP_COLS + 1, for a description) */
 static const char *row_help(const struct hud_state *s, int row, char *buf)
 {
@@ -245,34 +256,39 @@ static const char *row_help(const struct hud_state *s, int row, char *buf)
 	case HUD_ROW_MICTEST:
 		switch (mictest_of(s)) {
 		case HUD_MT_RECORDING:
-			return "TALK NOW.   > PLAY IT   < DISCARD";
+			return tx(s, HT_MT_REC);
 		case HUD_MT_PLAYING:
-			return "THIS IS YOU.   > PAUSE   < DISCARD";
+			return tx(s, HT_MT_PLAY);
 		case HUD_MT_PAUSED:
-			return "> PLAY ON              < DISCARD";
+			return tx(s, HT_MT_PAUSED);
 		case HUD_MT_READY:
-			return "> PLAY AGAIN           < DISCARD";
+			return tx(s, HT_MT_READY);
 		}
 		if (s->muted)
-			return "TAP SHARE TO UNMUTE FIRST";
+			return tx(s, HT_MT_UNMUTE);
 		break;
 	case HUD_ROW_MIC:
 		if (s->mic_level == HUD_MIC_AUTO)
-			return "AUTO: KEEPS YOUR VOICE AT ONE LEVEL";
+			return tx(s, HT_H_MIC_AUTO);
 		break;
 	case HUD_ROW_DEMO:
 		if (s->demo)
-			return "GO UP TO FLIP SURROUND.  > STOPS IT";
+			return tx(s, HT_H_DEMO_ON);
 		break;
 	case HUD_ROW_PRESET:
 		if (!s->preset_count && !(s->preset_flags & HUD_PF_CUSTOM))
-			return "NO PRESETS INSTALLED";
-		/* what the selected preset sounds like, in place of what the row is */
+			return tx(s, HT_NO_PRESETS);
+		/* what the selected preset sounds like, in place of what the row is. FLAT's and
+		 * CUSTOM's are ours, so in the player's language; the rest is the file's text */
+		if (s->desc[0] && !s->preset)
+			return tx(s, HT_D_FLAT);
+		if (s->desc[0] && preset_custom(s))
+			return tx(s, HT_D_CUSTOM);
 		if (hp_help_cut(s->desc, buf))
 			return buf;
 		break;
 	}
-	return ROW_HELP[row];
+	return tx(s, ROW_HELP[row]);
 }
 
 /* row `row`'s label and its colour (the selected row's is bright) */
@@ -282,20 +298,20 @@ static const char *row_label(const struct hud_state *s, int row, int sel, u8 *in
 	if (row == HUD_ROW_DEMO && s->demo)
 		*ink = HP_ACCENT; /* playing, as MIC TEST's PLAYING */
 	if (row != HUD_ROW_MICTEST)
-		return ROW_LABEL[row];
+		return tx(s, ROW_LABEL[row]);
 	switch (mictest_of(s)) {
 	case HUD_MT_RECORDING:
 		*ink = HP_WARN;
-		return "RECORDING";
+		return tx(s, HT_RECORDING);
 	case HUD_MT_PLAYING:
 		*ink = HP_ACCENT;
-		return "PLAYING";
+		return tx(s, HT_PLAYING);
 	case HUD_MT_PAUSED:
-		return "PAUSED";
+		return tx(s, HT_PAUSED);
 	case HUD_MT_READY:
-		return "YOUR CLIP";
+		return tx(s, HT_CLIP);
 	}
-	return ROW_LABEL[row];
+	return tx(s, ROW_LABEL[row]);
 }
 
 /* a thin bar across the control column, `pct` % of it accented */
@@ -322,6 +338,17 @@ static void cbar(struct hp_canvas *c, int y, int v)
 	}
 }
 
+/* `s` copied to buf; its length */
+static int put(char *buf, const char *s)
+{
+	int n = 0;
+
+	for (; s[n]; n++)
+		buf[n] = s[n];
+	buf[n] = 0;
+	return n;
+}
+
 /* v followed by `tail` (buf: at least 12) */
 static const char *num_with(char *buf, int v, const char *tail)
 {
@@ -344,8 +371,8 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 			    char *buf, int *at_min, int *at_max)
 {
 	/* by HUD_GATE_* (stored number): OFF, 1, 2, AUTO, 3, 4 */
-	static const char *const GATE[6] = { "OFF", "1", "2", "AUTO", "3", "4" };
-	static const char *const TONE[3] = { "OFF", "440 HZ", "1 KHZ" };
+	static const char *const GATE[6] = { "", "1", "2", "", "3", "4" }; /* "": in words */
+	static const char *const TONE[3] = { "", "440 HZ", "1 KHZ" };
 	int v, hi;
 
 	switch (row) {
@@ -355,13 +382,12 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		*at_min = v == -5;
 		*at_max = v == 5;
 		if (!v)
-			return "EVEN";
+			return tx(s, HT_EVEN);
 		/* the side that is louder, and by how many steps: GAME 3, CHAT 5 */
-		for (int i = 0; i < 4; i++)
-			buf[i] = (v < 0 ? "GAME" : "CHAT")[i];
-		buf[4] = ' ';
-		buf[5] = (char)('0' + (v < 0 ? -v : v));
-		buf[6] = 0;
+		hi = put(buf, tx(s, v < 0 ? HT_GAME : HT_CHAT));
+		buf[hi] = ' ';
+		buf[hi + 1] = (char)('0' + (v < 0 ? -v : v));
+		buf[hi + 2] = 0;
 		return buf;
 	case HUD_ROW_VOLUME:
 		v = clampi(s->volume, 0, 10);
@@ -374,7 +400,7 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		meter(c, y, v);
 		*at_min = v == 0;
 		*at_max = v == 10;
-		return v ? num(buf, v) : "OFF";
+		return v ? num(buf, v) : tx(s, HT_OFF);
 	case HUD_ROW_MIC:
 		/* MIC VOLUME: the control is the live mic meter (after this volume, before the
 		 * noise gate: what the teammates get while they hear you), in AUTO too; the
@@ -383,7 +409,7 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		if (s->mic_level == HUD_MIC_AUTO) {
 			*at_min = 1;
 			*at_max = 0;
-			return "AUTO";
+			return tx(s, HT_AUTO);
 		}
 		v = clampi(s->mic_level, 1, 10);
 		*at_min = v == 1 && !auto_offered(s);
@@ -396,7 +422,7 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		v = clampi(s->gate, 0, 5);
 		*at_min = v == HUD_GATE_AUTO || (v == HUD_GATE_OFF && !auto_offered(s));
 		*at_max = v == HUD_GATE_4;
-		return GATE[v];
+		return v == HUD_GATE_OFF ? tx(s, HT_OFF) : v == HUD_GATE_AUTO ? tx(s, HT_AUTO) : GATE[v];
 	case HUD_ROW_PRESET:
 		/* FLAT, CUSTOM if offered (its index is after the presets, its place in the walk
 		 * right after FLAT: panel_360.c preset_pos), then the presets by name; drawn
@@ -407,7 +433,9 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		*at_max = s->preset_flags & HUD_PF_CUSTOM ? v == (s->preset_count ? s->preset_count : hi)
 							  : v >= hi;
 		if (!v || !s->preset_name[0])
-			return "FLAT";
+			return tx(s, HT_FLAT);
+		if (preset_custom(s))
+			return tx(s, HT_CUSTOM);
 		for (v = 0; v < HUD_NAME_LEN && s->preset_name[v]; v++)
 			buf[v] = s->preset_name[v]; /* not NUL-terminated when all 20 are used */
 		buf[v] = 0;
@@ -418,16 +446,16 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		v = s->surround != 0;
 		*at_min = !v;
 		*at_max = v;
-		return v ? "ON" : "OFF";
+		return tx(s, v ? HT_ON : HT_OFF);
 	case HUD_ROW_DEMO:
 		/* Right plays; while it plays, Left and Right both stop it */
 		*at_min = !s->demo;
 		*at_max = 0;
 		if (!s->demo)
-			return "PLAY";
-		for (v = 0; v < 8; v++)
-			buf[v] = "PLAYING "[v];
-		num_with(buf + 8, clampi(s->demo_secs, 0, 99), " SEC");
+			return tx(s, HT_PLAY);
+		v = put(buf, tx(s, HT_PLAYING));
+		buf[v++] = ' ';
+		num_with(buf + v, clampi(s->demo_secs, 0, 99), tx(s, HT_SEC));
 		return buf;
 	case HUD_ROW_BASS:
 	case HUD_ROW_MIDS:
@@ -446,7 +474,7 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		v = clampi(s->tone, 0, 2);
 		*at_min = v == 0;
 		*at_max = v == 2;
-		return TONE[v];
+		return v ? TONE[v] : tx(s, HT_OFF);
 	case HUD_ROW_TEAM:
 		v = clampi(s->team_level, 0, 10);
 		meter(c, y, v);
@@ -460,24 +488,24 @@ static const char *row_draw(struct hp_canvas *c, const struct hud_state *s, int 
 		switch (mictest_of(s)) {
 		case HUD_MT_RECORDING:
 			meter(c, y, s->mic_vu); /* the live mic, as on MIC VOLUME */
-			return num_with(buf, clampi(s->mictest_secs, 0, 99), " SEC");
+			return num_with(buf, clampi(s->mictest_secs, 0, 99), tx(s, HT_SEC));
 		case HUD_MT_PLAYING:
 		case HUD_MT_PAUSED:
 			progress(c, y, s->mictest_pct);
 			return num_with(buf, clampi(s->mictest_pct, 0, 100), "%");
 		case HUD_MT_READY:
-			return num_with(buf, clampi(s->mictest_secs, 0, 99), " SEC");
+			return num_with(buf, clampi(s->mictest_secs, 0, 99), tx(s, HT_SEC));
 		}
 		*at_min = 1;
 		*at_max = s->muted != 0;
-		return s->muted ? "MUTED" : "READY";
+		return tx(s, s->muted ? HT_V_MUTED : HT_V_READY);
 	default: /* HUD_ROW_CHANNEL */
 		v = clampi(s->channel, 0, 8);
 		if (v)
 			peers(c, y, s->team_peers, s->team_talking);
 		*at_min = v == 0;
 		*at_max = v == 8;
-		return v ? num(buf, v) : "OFF";
+		return v ? num(buf, v) : tx(s, HT_OFF);
 	}
 }
 
@@ -511,13 +539,14 @@ static void build_panel(struct hp_canvas *c, const struct hud_state *s)
 	u32 rows = hud_rows(s);
 	char help[HP_HELP_COLS + 1];
 
-	text(c, HP_TITLE_X, HP_TITLE_Y, "HEADSET", HP_BRIGHT);
+	text(c, HP_TITLE_X, HP_TITLE_Y, tx(s, HT_HEADSET), HP_BRIGHT);
 	if (s->muted) {
 		int x = HP_W - HP_TITLE_X - HP_MUTE_W;
 
 		TRACE(HP_T_BOX, x, HP_TITLE_Y - 2, HP_MUTE_W, HP_MUTE_H, "mute box");
 		fill(c, x, HP_TITLE_Y - 2, HP_MUTE_W, HP_MUTE_H, HP_WARN);
-		text(c, x + (HP_MUTE_W - text_w("MIC MUTED")) / 2, HP_TITLE_Y, "MIC MUTED", HP_BRIGHT);
+		text(c, x + (HP_MUTE_W - text_w(tx(s, HT_MIC_MUTED))) / 2, HP_TITLE_Y,
+		     tx(s, HT_MIC_MUTED), HP_BRIGHT);
 	}
 	fill(c, HP_TITLE_X, HP_RULE_Y, HP_W - 2 * HP_TITLE_X, 1, HP_DIM);
 
@@ -550,6 +579,10 @@ static void build_panel(struct hp_canvas *c, const struct hud_state *s)
 			lt = HP_DEMO_X - 8;
 			vx = HP_DEMO_X;
 			vw = HP_DEMO_W;
+		} else if (text_w(val) > vw) {
+			/* BALANCE where "game" has five letters (JUEGO 3): one more character than
+			 * the column holds, so its '<' steps left of it */
+			lt = vx + (vw - text_w(val)) / 2 - 8;
 		}
 		text(c, vx + (vw - text_w(val)) / 2, y, val, ink);
 		if (sel) {
@@ -570,7 +603,7 @@ static void build_panel(struct hp_canvas *c, const struct hud_state *s)
 struct anchor {
 	const char *s;
 	int x, y;
-	char buf[16];
+	char buf[24];
 };
 
 /* a toast that shows the mic test (the panel was let go of while one records or plays)
@@ -582,19 +615,15 @@ static int toast_mictest(const struct hud_state *s)
 	       (mictest_of(s) == HUD_MT_RECORDING || mictest_of(s) == HUD_MT_PLAYING);
 }
 
-/* the mic test toast's text: REC 9 SEC / PLAYING 40% (buf: at least 16) */
+/* the mic test toast's text: REC 9 SEC / PLAYING 40% (buf: at least 24) */
 static const char *mictest_toast(const struct hud_state *s, char *buf)
 {
 	bool rec = mictest_of(s) == HUD_MT_RECORDING;
-	const char *pre = rec ? "REC " : "PLAYING ";
-	int n = 0;
+	int n = put(buf, tx(s, rec ? HT_REC : HT_PLAYING));
 
-	while (pre[n]) {
-		buf[n] = pre[n];
-		n++;
-	}
+	buf[n++] = ' ';
 	if (rec)
-		num_with(buf + n, clampi(s->mictest_secs, 0, 99), " SEC");
+		num_with(buf + n, clampi(s->mictest_secs, 0, 99), tx(s, HT_SEC));
 	else
 		num_with(buf + n, clampi(s->mictest_pct, 0, 100), "%");
 	return buf;
@@ -603,116 +632,157 @@ static const char *mictest_toast(const struct hud_state *s, char *buf)
 /* the mute mark's burn-in steps (badge_shift): one unit each, around a 2 x 2 square */
 static const u8 BADGE_SHIFT[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 
-/* ---- AnyLink 360 live Xbox-green volume overlay (HUD_ANYLINK_VOL) --------------------------- */
-#define AL_VOL_H 74
-#define AL_VOL_TITLE_X 8
-#define AL_VOL_TITLE_Y 6
-#define AL_VOL_ROW0_Y 21
-#define AL_VOL_PITCH 13
-#define AL_VOL_BAR_X 68
-#define AL_VOL_SEGS 20
-#define AL_VOL_LT_X 174
-#define AL_VOL_VAL_X 183
-#define AL_VOL_VAL_W 40
-#define AL_VOL_GT_X 227
+/* ---- AnyLink 360's panel (HUD_ANYLINK) ------------------------------------------------------ */
+#define AL_H 148
+#define AL_X 12
+#define AL_R (HP_W - AL_X)       /* right edge of values and bars */
+#define AL_TITLE "ANYLINK 360"
+#define AL_TITLE_Y 5
+#define AL_TAB_Y 19
+#define AL_ROW0_Y 36
+#define AL_PITCH 12
+#define AL_SEGS 20
+#define AL_BAR_X (AL_R - AL_SEGS * 6 + 1)
+#define AL_HELP_Y 125
 
-static const char *const AL_VOL_TITLE[7] = {
-	"ANYLINK 360 - VOLUME",
-	"ANYLINK 360 - VOLUMEN",
-	"ANYLINK 360 - VOLUME",
-	"ANYLINK 360 - VOLUME",
-	"ANYLINK 360 - VOLUME",
-	"ANYLINK 360 - GLOSNOSC",
-	"ANYLINK 360 - LAUTSTARKE",
+/* 7 x 7, by HUD_AL_I_* - 1 */
+static const u8 AL_ICON[][7] = {
+	{ 0x1C, 0x22, 0x41, 0x41, 0x63, 0x63, 0x63 }, /* headphones */
+	{ 0x00, 0x3E, 0x55, 0x7F, 0x77, 0x63, 0x41 }, /* controller */
+	{ 0x00, 0x7F, 0x55, 0x7F, 0x55, 0x63, 0x7F }, /* keyboard */
+	{ 0x1C, 0x2A, 0x2A, 0x22, 0x22, 0x22, 0x1C }, /* mouse */
+	{ 0x18, 0x54, 0x38, 0x10, 0x38, 0x54, 0x18 }, /* Bluetooth */
+	{ 0x1C, 0x1C, 0x5D, 0x5D, 0x3E, 0x08, 0x1C }, /* microphone */
+	{ 0x3E, 0x41, 0x1C, 0x22, 0x08, 0x1C, 0x08 }, /* Wi-Fi */
 };
 
-static const char *const AL_VOL_HINT[7] = {
-	"DPAD: VOL  X: MUTE  A/B: EXIT",
-	"CRUCETA: VOL  X: MUTE  A/B: SALIR",
-	"DIREC: VOL  X: MUTE  A/B: SAIR",
-	"CROIX: VOL  X: MUET  A/B: FERMER",
-	"DPAD: VOL  X: MUTE  A/B: EXIT",
-	"KRZYZAK: VOL  X: CISZA  A/B: WYJSC",
-	"KREUZ: VOL  X: STUMM  A/B: ENDE",
-};
-
-static void build_anylink_vol(struct hp_canvas *c, const struct hud_state *s)
+static u8 al_ink(int ink)
 {
-	static const char *const LABELS[3] = { "BT AUDIO", "USB AUDIO", "MIC" };
-	int lang = s->flash < 7 ? (int)s->flash : 0;
-	int cur = clampi(s->cursor, 0, 2);
-	int vals[3];
-	int mutes[3];
+	static const u8 INK[5] = { HP_LABEL, HP_GOOD, HP_CAUTION, HP_WARN, HP_DIM };
 
-	vals[0] = clampi(s->volume, 0, 100);
-	vals[1] = clampi(s->sidetone, 0, 100);
-	vals[2] = clampi(s->mic_level, 0, 100);
-	mutes[0] = (s->muted & 1) != 0;
-	mutes[1] = (s->muted & 2) != 0;
-	mutes[2] = (s->muted & 4) != 0;
+	return INK[clampi(ink, 0, 4)];
+}
 
-	/* Xbox green header stripe + subtle bottom frame */
+static void al_icon(struct hp_canvas *c, int x, int y, int icon, u8 colour)
+{
+	if (icon < 1 || icon > (int)(sizeof(AL_ICON) / sizeof(AL_ICON[0])))
+		return;
+	TRACE(HP_T_SHAPE, x, y, 7, 7, "icon");
+	for (int r = 0; r < 7; r++)
+		for (int b = 0; b < 7; b++)
+			if (AL_ICON[icon - 1][r] & (0x40 >> b))
+				fill(c, x + b, y + r, 1, 1, colour);
+}
+
+/* s (at most cap - 1 characters, never trusted to end) cut to w units, at x */
+static int al_text(struct hp_canvas *c, int x, int y, const char *s, int cap, int w, u8 colour)
+{
+	char buf[40];
+	int n = 0;
+
+	while (n < cap - 1 && n < 39 && s[n] && (n + 1) * 6 - 1 <= w) {
+		buf[n] = s[n];
+		n++;
+	}
+	buf[n] = 0;
+	text(c, x, y, buf, colour);
+	return n ? n * 6 - 1 : 0;
+}
+
+static int al_len(const char *s, int cap)
+{
+	int n = 0;
+
+	while (n < cap - 1 && s[n])
+		n++;
+	return n ? n * 6 - 1 : 0;
+}
+
+static void build_anylink(struct hp_canvas *c, const struct hud_al *a)
+{
+	static const u8 STATE[4] = { HUD_AL_I_BT, HUD_AL_I_MIC, HUD_AL_I_AUDIO, HUD_AL_I_WIFI };
+	int x, gap, sum = 0, rows = clampi(a->rows, 0, HUD_AL_ROWS);
+
 	fill(c, 2, 0, HP_W - 4, 2, HP_ACCENT);
-	fill(c, 2, AL_VOL_H - 1, HP_W - 4, 1, HP_DIM);
+	text(c, AL_X, AL_TITLE_Y, AL_TITLE, HP_BRIGHT);
+	for (int i = 0; i < 4; i++)
+		al_icon(c, AL_R - 43 + i * 12, AL_TITLE_Y, STATE[i], al_ink(a->state[i]));
 
-	text(c, AL_VOL_TITLE_X, AL_VOL_TITLE_Y, AL_VOL_TITLE[lang], HP_BRIGHT);
-	if (mutes[cur]) {
-		int mx = HP_W - 8 - 34;
+	/* the tabs, spread between LB and RB */
+	text(c, AL_X, AL_TAB_Y, "LB", HP_MARK_TEXT);
+	text(c, AL_R - 11, AL_TAB_Y, "RB", HP_MARK_TEXT);
+	for (int i = 0; i < 4; i++)
+		sum += al_len(a->tabs[i], 12);
+	gap = clampi((AL_R - AL_X - 22 - sum) / 5, 1, 20);
+	x = AL_X + 11 + gap;
+	for (int i = 0; i < 4; i++) {
+		int w = al_text(c, x, AL_TAB_Y, a->tabs[i], 12, HP_W, i == a->tab ? HP_BRIGHT : HP_MARK_TEXT);
 
-		fill(c, mx, AL_VOL_TITLE_Y - 1, 34, 9, HP_WARN);
-		text(c, mx + (34 - text_w("MUTE")) / 2, AL_VOL_TITLE_Y, "MUTE", HP_BRIGHT);
+		if (i == a->tab)
+			fill(c, x, AL_TAB_Y + 9, w, 2, HP_ACCENT);
+		x += w + gap;
 	}
-	fill(c, AL_VOL_TITLE_X, 16, HP_W - 2 * AL_VOL_TITLE_X, 1, HP_DIM);
+	fill(c, AL_X, AL_TAB_Y + 12, AL_R - AL_X, 1, HP_DIM);
 
-	for (int r = 0; r < 3; r++) {
-		int y = AL_VOL_ROW0_Y + r * AL_VOL_PITCH;
-		int sel = (r == cur);
-		int v = vals[r];
-		int lit = (v + 2) / 5;
-		u8 bar_col = mutes[r] ? HP_MARK : HP_ACCENT;
-		char vbuf[12];
-		const char *vtxt;
+	for (int r = 0; r < rows; r++) {
+		const struct hud_al_row *q = &a->row[r];
+		int y = AL_ROW0_Y + r * AL_PITCH, right = AL_R;
+		u8 ink = r == a->sel ? HP_BRIGHT : HP_LABEL;
 
-		if (lit > AL_VOL_SEGS)
-			lit = AL_VOL_SEGS;
-		if (sel)
+		x = AL_X;
+		if (r == a->sel)
 			fill(c, 4, y - 1, 3, 9, HP_ACCENT);
-		text(c, 10, y, LABELS[r], sel ? HP_BRIGHT : HP_LABEL);
-
-		/* 20-segment solid Xbox green bar (4x7 px per segment, 1 px gap) */
-		for (int k = 0; k < AL_VOL_SEGS; k++)
-			fill(c, AL_VOL_BAR_X + k * 5, y, 4, 7, k < lit ? bar_col : HP_DIM);
-
-		vtxt = mutes[r] ? "MUTE" : num_with(vbuf, v, "%");
-		text(c, AL_VOL_VAL_X + (AL_VOL_VAL_W - text_w(vtxt)) / 2, y, vtxt,
-		     mutes[r] ? HP_WARN : (sel ? HP_BRIGHT : HP_LABEL));
-		if (sel) {
-			text(c, AL_VOL_LT_X, y, "<", v <= 0 ? HP_DIM : HP_ACCENT);
-			text(c, AL_VOL_GT_X, y, ">", v >= 100 ? HP_DIM : HP_ACCENT);
+		if (q->icon) {
+			al_icon(c, x, y, q->icon, ink);
+			x += 11;
 		}
+		if (q->bar <= 100) {
+			int lit = (q->bar + 4) / 5;
+
+			TRACE(HP_T_SHAPE, AL_BAR_X, y, AL_SEGS * 6 - 1, 7, "bar");
+			for (int k = 0; k < AL_SEGS; k++)
+				fill(c, AL_BAR_X + k * 6, y, 5, 7,
+				     k >= lit ? HP_DIM : q->ink == HUD_AL_BAD ? HP_MARK : HP_ACCENT);
+			right = AL_BAR_X - 5;
+		} else if (q->value[0]) {
+			right = AL_R - al_len(q->value, 16);
+			al_text(c, right, y, q->value, 16, HP_W, al_ink(q->ink));
+			right -= 6;
+		}
+		al_text(c, x, y, q->text, 28, right - x, ink);
+	}
+	for (int k = 0; k < 3; k++) {
+		if (a->more & 1)
+			fill(c, HP_W - 7 - k, AL_ROW0_Y + k, 1 + 2 * k, 1, HP_LABEL);
+		if (a->more & 2)
+			fill(c, HP_W - 7 - k, AL_ROW0_Y + (HUD_AL_ROWS - 1) * AL_PITCH + 6 - k, 1 + 2 * k, 1, HP_LABEL);
 	}
 
-	fill(c, AL_VOL_TITLE_X, 58, HP_W - 2 * AL_VOL_TITLE_X, 1, HP_DIM);
-	text(c, AL_VOL_TITLE_X, 62, AL_VOL_HINT[lang], HP_LABEL);
+	fill(c, AL_X, AL_HELP_Y - 5, AL_R - AL_X, 1, HP_DIM);
+	al_text(c, AL_X, AL_HELP_Y, a->help[0], 38, AL_R - AL_X, HP_LABEL);
+	if (a->notice[0]) {
+		fill(c, 4, AL_HELP_Y + 10, 3, 9, HP_GOOD);
+		al_text(c, AL_X, AL_HELP_Y + 11, a->notice, 38, AL_R - AL_X, HP_BRIGHT);
+	} else {
+		al_text(c, AL_X, AL_HELP_Y + 11, a->help[1], 38, AL_R - AL_X, HP_LABEL);
+	}
 }
 
 /* 0 = nothing to show; else the canvas size and its anchor text */
 static int layout(const struct hud_state *s, int *w, int *h, struct anchor *a)
 {
-	if (s->visible == HUD_ANYLINK_VOL) {
-		int lang = s->flash < 7 ? (int)s->flash : 0;
-
+	if (s->visible == HUD_ANYLINK) {
 		*w = HP_W;
-		*h = AL_VOL_H;
-		a->s = AL_VOL_TITLE[lang];
-		a->x = AL_VOL_TITLE_X;
-		a->y = AL_VOL_TITLE_Y;
+		*h = AL_H;
+		a->s = AL_TITLE;
+		a->x = AL_X;
+		a->y = AL_TITLE_Y;
 		return 1;
 	}
 	if (s->visible == HUD_PANEL && s->headset) {
 		*w = HP_W;
 		*h = hp_panel_h(hud_rows(s));
-		a->s = "HEADSET";
+		a->s = tx(s, HT_HEADSET);
 		a->x = HP_TITLE_X;
 		a->y = HP_TITLE_Y;
 		return 1;
@@ -726,7 +796,7 @@ static int layout(const struct hud_state *s, int *w, int *h, struct anchor *a)
 		if (toast_mictest(s))
 			a->s = mictest_toast(s, a->buf);
 		else
-			a->s = s->visible == HUD_PANEL ? "NO HEADSET" : s->muted ? "MIC MUTED" : "MIC ON";
+			a->s = tx(s, s->visible == HUD_PANEL ? HT_NO_HEADSET : s->muted ? HT_MIC_MUTED : HT_MIC_ON);
 		a->x = (HP_SMALL_W - dw - text_w(a->s)) / 2 + dw;
 		a->y = (HP_SMALL_H - HP_TEXT_H) / 2;
 		return 1;
@@ -736,7 +806,7 @@ static int layout(const struct hud_state *s, int *w, int *h, struct anchor *a)
 
 		*w = HP_BADGE_W;
 		*h = HP_BADGE_H;
-		a->s = "MUTED";
+		a->s = tx(s, HT_BADGE);
 		a->x = HP_BADGE_X + d[0] + HP_BADGE_TEXT;
 		a->y = HP_BADGE_Y + d[1];
 		return 1;
@@ -765,7 +835,8 @@ void hp_build(struct hp_canvas *c, const struct hud_state *s)
 	layout(s, &w, &h, &a);
 	c->w = (u16)w;
 	c->h = (u16)h;
-	c->anchor = badge ? HP_ANCHOR_BADGE : HP_ANCHOR_BOTTOM_CENTRE;
+	c->anchor = badge ? HP_ANCHOR_BADGE : s->visible == HUD_ANYLINK ? HP_ANCHOR_ANYLINK
+								       : HP_ANCHOR_BOTTOM_CENTRE;
 	/* the mark has no background: transparent but for its ink and shadow */
 	for (int y = 0; y < h; y++)
 		for (int x = 0; x < HP_W; x++)
@@ -780,8 +851,8 @@ void hp_build(struct hp_canvas *c, const struct hud_state *s)
 	c->px[0] = c->px[w - 1] = HP_CLEAR;
 	c->px[(h - 1) * HP_W] = c->px[(h - 1) * HP_W + w - 1] = HP_CLEAR;
 
-	if (s->visible == HUD_ANYLINK_VOL) {
-		build_anylink_vol(c, s);
+	if (s->visible == HUD_ANYLINK) {
+		build_anylink(c, &s->al);
 	} else if (s->visible == HUD_PANEL && s->headset) {
 		build_panel(c, s);
 	} else if (s->visible == HUD_PANEL) {
@@ -812,7 +883,7 @@ void hp_sentinels(const struct hud_state *s, u16 xy[4][2])
 			if (g < 0)
 				continue;
 			for (int b = 0; b < 5 && k < 4; b++)
-				if (FONT[g][r] & (0x10 >> b)) {
+				if (glyph_rows(g)[r] & (0x10 >> b)) {
 					xy[k][0] = (u16)(a.x + n * 6 + b);
 					xy[k][1] = (u16)(a.y + r);
 					k++;

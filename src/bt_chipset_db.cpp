@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_chipset_db.h"
 
 namespace {
@@ -102,6 +103,10 @@ const BtAdapterProfile kKnownAdapters[] = {
       BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
       nullptr },
     { 0x33FA, 0x0010, CHIPSET_BARROT, "UGREEN CM748 BT 5.4 (Barrot BR8554)",
+      BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
+      nullptr },
+    // Sin probar: identidad publica en docs/extra/SIN_DATOS.md.
+    { 0x33FA, 0x0012, CHIPSET_BARROT, "UGREEN BT 6.0 (Barrot, sin probar)",
       BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
       nullptr }
 };

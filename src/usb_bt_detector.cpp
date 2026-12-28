@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "usb_bt_detector.h"
 #include "logger.h"
 #include "lang.h"

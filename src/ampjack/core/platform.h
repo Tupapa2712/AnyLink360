@@ -27,6 +27,9 @@ void xa_sleep_ms(unsigned int ms);
 u64 xa_now_ms(void);
 void xa_log(const char *fmt, ...);
 
+/* guitar tilt thresholds from the settings: on << 8 | off */
+u32 xa_guitar_tilt(void);
+
 /* 0 = quiet, 1 = frames and channel changes, 2 = every received message */
 extern int xa_debug;
 

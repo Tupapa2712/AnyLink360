@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Seleccion round-robin de dispositivos de audio Bluetooth guardados para el
@@ -14,4 +15,16 @@ static inline int BtAudioReconnectPolicy_NextIndex(const bool* eligible, int cou
         if (eligible[idx]) return idx;
     }
     return -1;
+}
+
+// Espera hasta el siguiente intento saliente tras `fails` fallos seguidos. Un aparato
+// apagado ocupa la radio unos segundos en cada intento, y mas si hay un mando activo.
+// La conexion entrante no depende de esto: el aparato que vuelve entra al momento.
+static inline unsigned int BtAudioReconnectPolicy_BackoffMs(int fails, bool hidActive) {
+    unsigned int ms = fails <= 0 ? 30000u : fails == 1 ? 60000u : fails == 2 ? 180000u : 600000u;
+    if (hidActive) {
+        if (fails >= 2) ms = 600000u;
+        else if (ms < 180000u) ms = 180000u;
+    }
+    return ms;
 }

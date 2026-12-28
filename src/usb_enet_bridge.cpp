@@ -9,17 +9,22 @@
 #include "usb_enet/UsbEnetChipset.h"
 #include "usb_enet/EnetInitDiag.h"
 #include "usb_enet_hooks.h"
+#include "nic_arbiter.h"
 #include "usb_enet_logic.h"
+#include "dev_restart.h"
+#include "usb_bt_driver.h"
 #include "bt_boot_guard.h"
 #include "usb_cold_owner_policy.h"
 #include "voice_sync.h"
+#include "health.h"
 #include "logger.h"
 #include "xbox_hooks.h"
 #include "compat.h"
+#include "config_store.h"
 
 // Serializador DPC USBD (definido en usb_bt_driver.cpp) para leer descriptores
 // HW por EP0 de forma segura en nodos no reclamados sin competir con BT/HID.
-void UsbdDpc_QueueAsync(void* dev, void* trb);
+bool UsbdDpc_QueueAsync(void* dev, void* trb);
 void UsbdDpc_CancelAsync(void* trb);
 void UsbdDpc_CloseEndpoint(void* dev, void* trb, bool isDefault);
 void UsbdDpc_DrainFromDpc();
@@ -418,7 +423,10 @@ static bool EnetColdControlGetDescriptor(void* devNode, PVOID epHandle, u16 wVal
 
     InterlockedExchange(&g_enetColdCtrlStatus, static_cast<LONG>(STATUS_UNSUCCESSFUL));
     InterlockedExchange(&g_enetColdCtrlPending, 1);
-    UsbdDpc_QueueAsync(devNode, &g_enetColdCtrlReq);
+    if (!UsbdDpc_QueueAsync(devNode, &g_enetColdCtrlReq)) {
+        InterlockedExchange(&g_enetColdCtrlPending, 0);
+        return false;
+    }
 
     DWORD elapsed = 0u;
     while (InterlockedCompareExchange(&g_enetColdCtrlPending, 0, 0) != 0 && elapsed < timeoutMs) {
@@ -519,7 +527,10 @@ static bool EnetControlSetConfiguration(void* devNode, PVOID epHandle, u8 cfgVal
 
     InterlockedExchange(&g_enetColdCtrlStatus, static_cast<LONG>(STATUS_UNSUCCESSFUL));
     InterlockedExchange(&g_enetColdCtrlPending, 1);
-    UsbdDpc_QueueAsync(devNode, &g_enetColdCtrlReq);
+    if (!UsbdDpc_QueueAsync(devNode, &g_enetColdCtrlReq)) {
+        InterlockedExchange(&g_enetColdCtrlPending, 0);
+        return false;
+    }
 
     DWORD elapsed = 0u;
     while (InterlockedCompareExchange(&g_enetColdCtrlPending, 0, 0) != 0 && elapsed < timeoutMs) {
@@ -1211,7 +1222,7 @@ static void InstallEnetHooksAfterGuard() {
     LogError("[ENET] No se pudo instalar hook NIC (%s).", conflict[0] ? conflict : "?");
 }
 
-static void ProcessEnetAdd(void* node, bool enabled) {
+static void ProcessEnetAdd(void* node, bool enabled, bool memory) {
     PUSBD_DEVICE_NODE dev = static_cast<PUSBD_DEVICE_NODE>(node);
     NTSTATUS status = STATUS_DEVICE_REMOVED;
     __try {
@@ -1223,7 +1234,9 @@ static void ProcessEnetAdd(void* node, bool enabled) {
         USBENET_CUSTOM_ENDPOINTS customEps;
         memset(&customEps, 0, sizeof(customEps));
         const USBENET_CUSTOM_ENDPOINTS* customEpsPtr = NULL;
-        if (UsbEnetLifecyclePolicy::ShouldPrepareAdd(enabled, UsbEnet_IsRemoving())) {
+        if (!memory) {
+            status = STATUS_INSUFFICIENT_RESOURCES;     // el nodo se rechaza, sin tocarlo
+        } else if (UsbEnetLifecyclePolicy::ShouldPrepareAdd(enabled, UsbEnet_IsRemoving())) {
             const u16 vid = static_cast<u16>(InterlockedCompareExchange(&g_enetActiveVid, 0, 0));
             const u16 pid = static_cast<u16>(InterlockedCompareExchange(&g_enetActivePid, 0, 0));
             const u16 bcd = static_cast<u16>(InterlockedCompareExchange(&g_enetActiveBcd, 0, 0));
@@ -1308,15 +1321,52 @@ static void ProcessEnetAdd(void* node, bool enabled) {
 // Init/endpoints/memoria/control transfers, RemoveDevice) corre aqui a
 // PASSIVE_LEVEL, nunca en el callback AddDevice/RemoveDevice de USBD (DPC).
 // ---------------------------------------------------------------------------
+static const DWORD kEnetMemoryWaitMs = 12000u;
+
+// Con diag_verbose=1, cada 60 s aunque nada falle: trafico, transferencias en vuelo,
+// tramas perdidas y tiempo ocupado del hilo (#59).
+struct EnetLoad { DWORD sinceMs, loops, busyMs, worstMs; };
+
+static void LogEnetLoad(EnetLoad& load, DWORD now) {
+    static DWORD lastRx = 0u, lastTx = 0u;
+    static USBENET_DIAG_COUNTERS last;
+    USBENET_DIAG_COUNTERS d;
+    UsbEnetGetDiagCounters(&d);
+    DWORD rx = 0u;
+    for (int i = 0; i < 5; ++i) rx += g_UsbEnet.Stats.ReceiveFrameCount[i];
+    const DWORD tx = g_UsbEnet.Stats.TransmitFrameCount;
+    LogInfo("[DIAG-RED] %u s: rx=%u tx=%u | entrada en vuelo=%u errores=%u sin entregar=%u | salida errores=%u "
+            "sin hueco=%u sin buffer=%u avisos perdidos=%u | reinicios=%u | hilo: %u vueltas, %u ms ocupado, %u ms la peor.",
+            static_cast<unsigned>((now - load.sinceMs) / 1000u), static_cast<unsigned>(rx - lastRx),
+            static_cast<unsigned>(tx - lastTx), static_cast<unsigned>(d.RxInFlight),
+            static_cast<unsigned>(d.RxErrors - last.RxErrors),
+            static_cast<unsigned>(d.RxNoDeliveryFrames - last.RxNoDeliveryFrames),
+            static_cast<unsigned>(d.TxErrors - last.TxErrors), static_cast<unsigned>(d.TxPacketDrops - last.TxPacketDrops),
+            static_cast<unsigned>(d.TxBufferDrops - last.TxBufferDrops),
+            static_cast<unsigned>(d.TxCompletionOverflows - last.TxCompletionOverflows),
+            static_cast<unsigned>(d.PipeResets - last.PipeResets), static_cast<unsigned>(load.loops),
+            static_cast<unsigned>(load.busyMs), static_cast<unsigned>(load.worstMs));
+    last = d;
+    lastRx = rx;
+    lastTx = tx;
+    load.sinceMs = now;
+    load.loops = load.busyMs = load.worstMs = 0u;
+}
+
 static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
     LogInfo("[ENET] Worker pasivo iniciado en CPU %u (DriverEntry/AddDevice/Remove fuera del DPC USBD).",
             static_cast<unsigned>(GetCurrentProcessorNumber()));
     bool closing = false;
+    MemWait memWait = { false, false, 0u };
+    DWORD memFirstMs = 0u;
     DWORD lastHookCheck = 0u;
     DWORD lastUserCheck = 0u;
     DWORD lastDiagCheck = 0u;
+    DWORD lastStallCheck = 0u;
+    UsbEnetTxStall stall = { 0u, 0u, 0u, false };
     USBENET_DIAG_COUNTERS prevDiag;
     memset(&prevDiag, 0, sizeof(prevDiag));
+    EnetLoad load = { AnyLink_NowMs(), 0u, 0u, 0u };
     for (;;) {
         const DWORD now = AnyLink_NowMs();
         const bool stop = InterlockedCompareExchange(&g_enetWorkerStop, 0, 0) != 0;
@@ -1353,9 +1403,10 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
                 closing = false;
             }
         }
+        Health_Beat(HT_ENET, "bucle");
         if (stop) {
             if (addNode != NULL) {
-                ProcessEnetAdd(addNode, false);
+                ProcessEnetAdd(addNode, false, true);
                 InterlockedExchange(&g_enetAddReq, 0);
             } else if (ActiveNode() == NULL &&
                        InterlockedCompareExchange(&g_enetPending, 0, 0) == 0) {
@@ -1427,14 +1478,32 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
             }
         }
 
+        // cloud_exit_fix_usb_quiet: sin trabajo USB nuevo durante la salida
+        // (las retiradas de dispositivo ya se atendieron arriba).
+        if (UsbEnetHooks_CloudQuietActive()) {
+            Sleep(50);
+            continue;
+        }
+
         // El callback y este worker no corren simultaneamente en el CPU USBD.
         if (addNode != NULL) {
-            ProcessEnetAdd(addNode, UsbEnet_IsReadyForUsb());
-            InterlockedExchange(&g_enetAddReq, 0);
-            didWork = true;
+            // USBD espera la respuesta: con poca memoria se mira unas pocas veces y se rechaza.
+            const bool wanted = UsbEnet_IsReadyForUsb() && !UsbEnet_IsRemoving();
+            const bool memory = !wanted ||
+                Health_MayOpen("USB Ethernet", LT_MEM_LOW_ENET, memWait, PhysicalBufferSize, true);
+            if (!memory && memFirstMs == 0u) memFirstMs = now | 1u;
+            if (memory || now - memFirstMs >= kEnetMemoryWaitMs) {
+                if (!memory) LogError("[ENET] Adaptador rechazado por falta de memoria; vuelve a enchufarlo para otro intento.");
+                ProcessEnetAdd(addNode, UsbEnet_IsReadyForUsb(), memory);
+                InterlockedExchange(&g_enetAddReq, 0);
+                MemWait_Clear(memWait);
+                memFirstMs = 0u;
+                didWork = true;
+            }
         }
         EnetColdTickPassive();
 
+        UsbEnetHooks_YieldIfAsked();
         if (UsbEnetHooks_ConsumeFault()) {
             DegradeUsbEnet("excepcion en hook NIC");
             UsbEnetHooks_Remove();
@@ -1498,7 +1567,8 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
                     UsbBt_BootGuardReadyForEnet(),
                     InterlockedCompareExchange(&g_enetAdded, 0, 0) != 0,
                     ready)) {
-                if (!UsbEnetHooks_IsInterfaceActive()) {
+                if (!UsbEnetHooks_IsInterfaceActive() && !UsbEnetHooks_CloudOfflineActive() &&
+                    NicArbiter_MayRun(NIC_OWNER_ENET)) {
                     LogInfo("[ENET] Chipset init completado: %s listo (InitStage=%u).",
                             g_enetChipName[0] ? g_enetChipName : "?",
                             static_cast<unsigned>(stage));
@@ -1531,6 +1601,22 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
                             static_cast<unsigned>(rxFrames),
                             static_cast<unsigned>(g_UsbEnet.Stats.TransmitFrameCount));
                 }
+                if (Config_GetDiagVerbose() && now - load.sinceMs >= 60000u) LogEnetLoad(load, now);
+                if (now - lastStallCheck >= 500u) {
+                    if (now - lastStallCheck > 2000u) stall.waiting = false;    // vuelve de estar ausente
+                    lastStallCheck = now;
+                    USBENET_DIAG_COUNTERS d;
+                    UsbEnetGetDiagCounters(&d);
+                    if (stall.Step(now, (curLink & 1u) != 0u && !Config_GetCloudGamingMode(),
+                                   d.TxPending, d.TxCompletes, g_UsbEnetChipset && g_UsbEnetChipset->RecoversTransmit())) {
+                        const bool asked = UsbBt_DevRestartAsk(1u << DK_ETH);
+                        LogError("[ENET] El adaptador no termina ningun envio desde hace rato (%u en vuelo): "
+                                 "reinicio %u/%u, pedido=%d.", static_cast<unsigned>(d.TxPending),
+                                 static_cast<unsigned>(stall.resets),
+                                 static_cast<unsigned>(UsbEnetTxStall::kMaxResets), asked ? 1 : 0);
+                        if (!asked) --stall.resets;     // otro reinicio en curso: no gasta intento
+                    }
+                }
                 if (now - lastDiagCheck >= 10000u) {
                     lastDiagCheck = now;
                     USBENET_DIAG_COUNTERS curDiag;
@@ -1544,11 +1630,14 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
                         curDiag.TxPacketDrops != prevDiag.TxPacketDrops ||
                         curDiag.TxBufferDrops != prevDiag.TxBufferDrops ||
                         curDiag.TxCompletionOverflows != prevDiag.TxCompletionOverflows ||
-                        curDiag.PipeResets != prevDiag.PipeResets) {
+                        curDiag.PipeResets != prevDiag.PipeResets ||
+                        curDiag.RxParked != prevDiag.RxParked ||
+                        curDiag.InterruptParked != prevDiag.InterruptParked ||
+                        curDiag.DetachTimeouts != prevDiag.DetachTimeouts) {
                         const DWORD rxFrames = g_UsbEnet.Stats.ReceiveFrameCount[0] +
                             g_UsbEnet.Stats.ReceiveFrameCount[1] + g_UsbEnet.Stats.ReceiveFrameCount[2] +
                             g_UsbEnet.Stats.ReceiveFrameCount[3] + g_UsbEnet.Stats.ReceiveFrameCount[4];
-                        LogInfo("[ENET-STATS] rxPkt=%u txPkt=%u inFlight=%u | rxErr=%u rxOvr=%u rxParse=%u rxInv=%u rxNoDeliv=%u rxLast=0x%08lX | txErr=%u txPktDrop=%u txBufDrop=%u txCmpOvr=%u txLast=0x%08lX | pipeResets=%u link=0x%08X",
+                        LogInfo("[ENET-STATS] rxPkt=%u txPkt=%u inFlight=%u | rxErr=%u rxOvr=%u rxParse=%u rxInv=%u rxNoDeliv=%u rxLast=0x%08lX | txErr=%u txPktDrop=%u txBufDrop=%u txCmpOvr=%u txLast=0x%08lX | pipeResets=%u link=0x%08X rxPark=%u intPark=%u txPend=%u detachTo=%u",
                                 static_cast<unsigned>(rxFrames),
                                 static_cast<unsigned>(g_UsbEnet.Stats.TransmitFrameCount),
                                 static_cast<unsigned>(curDiag.RxInFlight),
@@ -1564,7 +1653,11 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
                                 static_cast<unsigned>(curDiag.TxCompletionOverflows),
                                 static_cast<unsigned long>(curDiag.TxLastStatus),
                                 static_cast<unsigned>(curDiag.PipeResets),
-                                static_cast<unsigned>(curLink));
+                                static_cast<unsigned>(curLink),
+                                static_cast<unsigned>(curDiag.RxParked),
+                                static_cast<unsigned>(curDiag.InterruptParked),
+                                static_cast<unsigned>(curDiag.TxPending),
+                                static_cast<unsigned>(curDiag.DetachTimeouts));
                         prevDiag = curDiag;
                     }
                 }
@@ -1579,8 +1672,13 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
             }
         }
 
+        const DWORD spent = AnyLink_NowMs() - now;
+        ++load.loops;
+        load.busyMs += spent;
+        if (spent > load.worstMs) load.worstMs = spent;
         Sleep(didWork ? 5u : 20u);
     }
+    Health_Stop(HT_ENET);
     LogInfo("[ENET] Worker pasivo detenido.");
     return 0u;
 }
@@ -1784,6 +1882,16 @@ void UsbEnet_TickPassive() {
 
     CUsbEnetServiceDeferredLinkNotifications();
     UsbEnetHooks_DrainTrace();
+    {
+        UsbEnetTransferTrace::Event e;
+        while (UsbEnetPopTransferEvent(&e)) {
+            LogInfo("[ENET-DIAG] %s #%u tras enlace: len=%u hechos=%u buf=0x%08X status=0x%08X t=%u",
+                    UsbEnetTransferTrace::KindName(e.kind), static_cast<unsigned>(e.seq),
+                    static_cast<unsigned>(e.length), static_cast<unsigned>(e.transferred),
+                    static_cast<unsigned>(e.buffer), static_cast<unsigned>(e.status),
+                    static_cast<unsigned>(e.timeMs));
+        }
+    }
 
     if (InterlockedExchange(&g_enetMatchRejectPending, 0) != 0) {
         const LONG why = InterlockedCompareExchange(&g_enetMatchRejectReason, 0, 0);
@@ -2038,6 +2146,14 @@ bool UsbEnet_BlocksUsbdRescan() {
     if (InterlockedCompareExchange(&g_enetAddReq, 0, 0) != 0) return true;
     if (InterlockedCompareExchange(&g_enetRemoveReq, 0, 0) != 0) return true;
     return false;
+}
+
+bool UsbEnet_IsSupported(const unsigned char* ifDesc, const unsigned char* devDesc) {
+    if (!ifDesc || !devDesc) return false;
+    bool needsCfgSwitch = false;
+    return UsbEnetLogic_ShouldClaimEx(HostReadU16LE(devDesc + 8), HostReadU16LE(devDesc + 10),
+                                      HostReadU16LE(devDesc + 12), devDesc[4], devDesc[17], ifDesc[2], ifDesc[5],
+                                      ifDesc[6], &needsCfgSwitch);
 }
 
 bool UsbEnet_MatchDevice(const unsigned char* ifDesc, const unsigned char* devDesc) {

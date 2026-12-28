@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "bt_hci_transport.h"
 #include "logger.h"
 #include "lang.h"

@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "kbm_map.h"
 #include "anylink_time.h"
+#include "sys_mem.h"
+#include "title_profile.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -21,12 +24,22 @@ static KbmStoredProfile g_profiles[KBM_MAX_PROFILES];
 static int              g_profileCount = 0;
 static unsigned int     g_activeTitleId = 0;
 
+// Lo que fija el perfil del juego (title_profile.h): byte a byte sobre g_cfg.
+struct KbmOverlay {
+    KbmConfig cfg;
+    KbmConfig mask;
+    u8        curve;     // 0 = la de siempre
+};
+static KbmOverlay* g_over = NULL;
+
 static HidKeyboardState g_kb;
 static HidMouseState    g_ms;
 static HidPadState      g_pad;
 
 static volatile long    g_lock = 0;
 static volatile int     g_initialized = 0;
+static bool             g_cloudMode = false;
+static bool             g_cloudSession = false;
 
 static int  g_mouseAccumX = 0;
 static int  g_mouseAccumY = 0;
@@ -46,13 +59,34 @@ static u32  g_lastMouseSeq = 0;
 
 static volatile u32 g_activeMs = 0;
 static volatile int g_active = 0;
+static bool g_mouseMovementCaptured = false;
 static volatile int g_seenDevice = 0;
 static volatile u32 g_generation = 1;
 
 static char g_appsDir[260];
 
 static const int kKbmTextCap = 12288;
-static char g_textBuf[kKbmTextCap];
+
+// Buffer para leer y escribir los .ini; solo se usa desde hilos que tocan el
+// disco. Se pide una vez y ya no se suelta. NULL si no hubo memoria: entonces no
+// se vuelve a pedir, para no guardar encima de un archivo que no se pudo leer.
+static char* KbmTextBuf() {
+    static char* volatile s_buf = NULL;
+    static volatile long s_failed = 0;
+#ifdef _XBOX
+    if (s_buf == NULL && s_failed == 0) {
+        char* p = static_cast<char*>(SysMem_Alloc(kKbmTextCap));
+        if (!p) InterlockedExchange(&s_failed, 1);
+        else if (InterlockedCompareExchangePointer(reinterpret_cast<PVOID volatile*>(&s_buf), p, NULL) != NULL) SysMem_Free(p);
+    }
+#else
+    if (s_buf == NULL && s_failed == 0) {
+        s_buf = static_cast<char*>(SysMem_Alloc(kKbmTextCap));
+        if (s_buf == NULL) s_failed = 1;
+    }
+#endif
+    return s_buf;
+}
 
 static void KbmLock() {
 #ifdef _XBOX
@@ -433,7 +467,11 @@ static void ResetMapping(KbmConfig& cfg) {
     cfg.deadzone = 8;
     cfg.smoothing = 35;
     cfg.invertY = 0;
+    cfg.invertX = 0;
+    cfg.mouseToStick = 1;
     cfg.basePreset = KBM_PRESET_XENIA;
+    // Los ajustes del direct aim sobreviven a un preset; 0 = sin inicializar.
+    if (cfg.mhSensitivity == 0u) cfg.mhSensitivity = 100u;
 }
 
 void Kbm_ApplyPreset(KbmConfig& cfg, u8 preset) {
@@ -568,6 +606,15 @@ static void ApplyConfigLine(KbmConfig& cfg, const char* line) {
         return;
     }
     if (sscanf(line, "invert_y=%d", &val) == 1) { cfg.invertY = (val != 0) ? 1u : 0u; return; }
+    if (sscanf(line, "invert_x=%d", &val) == 1) { cfg.invertX = (val != 0) ? 1u : 0u; return; }
+    if (sscanf(line, "mouse_to_stick=%d", &val) == 1) { cfg.mouseToStick = (val != 0) ? 1u : 0u; return; }
+    if (sscanf(line, "mousehook=%d", &val) == 1) { cfg.mousehook = (val != 0) ? 1u : 0u; return; }
+    if (sscanf(line, "mh_sensitivity=%d", &val) == 1) {
+        cfg.mhSensitivity = (u16)((val < 1) ? 1 : ((val > 400) ? 400 : val));
+        return;
+    }
+    if (sscanf(line, "mh_invert_x=%d", &val) == 1) { cfg.mhInvertX = (val != 0) ? 1u : 0u; return; }
+    if (sscanf(line, "mh_invert_y=%d", &val) == 1) { cfg.mhInvertY = (val != 0) ? 1u : 0u; return; }
     if (sscanf(line, "preset=%d", &val) == 1) {
         cfg.basePreset = (u8)((val < 0 || val >= KBM_PRESET_COUNT) ? KBM_PRESET_CUSTOM : val);
         return;
@@ -617,6 +664,12 @@ static int AppendConfigText(char* out, size_t cap, size_t pos, const KbmConfig& 
     KBM_APPEND("deadzone=%u\n", cfg.deadzone);
     KBM_APPEND("smoothing=%u\n", cfg.smoothing);
     KBM_APPEND("invert_y=%u\n", cfg.invertY);
+    KBM_APPEND("invert_x=%u\n", cfg.invertX);
+    KBM_APPEND("mouse_to_stick=%u\n", cfg.mouseToStick);
+    KBM_APPEND("mousehook=%u\n", cfg.mousehook);
+    KBM_APPEND("mh_sensitivity=%u\n", cfg.mhSensitivity);
+    KBM_APPEND("mh_invert_x=%u\n", cfg.mhInvertX);
+    KBM_APPEND("mh_invert_y=%u\n", cfg.mhInvertY);
     KBM_APPEND("preset=%u\n", cfg.basePreset);
     for (int i = 0; i < KBM_ACTION_COUNT; ++i) {
         _snprintf(line, sizeof(line), "key_%s=%u\n", kKeyNames[i], (unsigned)cfg.keyMap[i]);
@@ -634,9 +687,16 @@ static int AppendConfigText(char* out, size_t cap, size_t pos, const KbmConfig& 
     return static_cast<int>(pos);
 }
 
+// Un archivo anterior a mh_invert_y conserva lo que hacia: seguir a invert_y.
+static const u8 kMhInvertYMissing = 0xFFu;
+static void ResolveMhInvertY(KbmConfig& cfg) {
+    if (cfg.mhInvertY == kMhInvertYMissing) cfg.mhInvertY = cfg.invertY;
+}
+
 static void ParseIniText(const char* text, KbmConfig& cfg) {
     if (!text) return;
     Kbm_ResetDefaults(cfg);
+    cfg.mhInvertY = kMhInvertYMissing;
     const char* p = text;
     while (*p) {
         const char* eol = strchr(p, '\n');
@@ -651,6 +711,7 @@ static void ParseIniText(const char* text, KbmConfig& cfg) {
         if (!eol) break;
         p = eol + 1;
     }
+    ResolveMhInvertY(cfg);
 }
 
 static void ParseProfilesText(const char* text) {
@@ -680,6 +741,7 @@ static void ParseProfilesText(const char* text) {
                     g_profiles[current].titleId = id;
                     Kbm_ApplyPreset(g_profiles[current].cfg, KBM_PRESET_XENIA);
                     g_profiles[current].cfg.enabled = 0;
+                    g_profiles[current].cfg.mhInvertY = kMhInvertYMissing;
                     _snprintf(g_profiles[current].name, sizeof(g_profiles[current].name) - 1u, "Title %08X", id);
                 }
             }
@@ -693,10 +755,12 @@ static void ParseProfilesText(const char* text) {
         if (!eol) break;
         p = eol + 1;
     }
+    for (int i = 0; i < g_profileCount; ++i) ResolveMhInvertY(g_profiles[i].cfg);
 }
 
 static void SaveProfilesFromSnapshot(const KbmStoredProfile* arr, int count) {
-    char* out = g_textBuf;
+    char* out = KbmTextBuf();
+    if (!out) return;
     const size_t cap = static_cast<size_t>(kKbmTextCap);
     size_t pos = 0;
     const char* hdr = "# AnyLink 360 - perfiles KBM por TitleID\n";
@@ -716,9 +780,10 @@ static void SaveProfilesFromSnapshot(const KbmStoredProfile* arr, int count) {
 }
 
 static void SaveDefaultSnapshot(const KbmConfig& cfg) {
-    if (!g_appsDir[0]) return;
-    const int len = AppendConfigText(g_textBuf, static_cast<size_t>(kKbmTextCap), 0, cfg, true);
-    KbmWriteText(g_appsDir, "kbm.ini", g_textBuf, static_cast<size_t>(len));
+    char* text = KbmTextBuf();
+    if (!g_appsDir[0] || !text) return;
+    const int len = AppendConfigText(text, static_cast<size_t>(kKbmTextCap), 0, cfg, true);
+    KbmWriteText(g_appsDir, "kbm.ini", text, static_cast<size_t>(len));
 }
 
 static void SaveProfilesLockedCopy() {
@@ -738,15 +803,17 @@ bool Kbm_Load(const char* appsDir, KbmConfig& cfg) {
     Kbm_ResetDefaults(cfg);
     if (!appsDir || !appsDir[0]) return false;
     size_t len = 0;
-    if (!KbmReadText(appsDir, "kbm.ini", g_textBuf, static_cast<size_t>(kKbmTextCap), len)) return false;
-    ParseIniText(g_textBuf, cfg);
+    char* text = KbmTextBuf();
+    if (!text || !KbmReadText(appsDir, "kbm.ini", text, static_cast<size_t>(kKbmTextCap), len)) return false;
+    ParseIniText(text, cfg);
     return true;
 }
 
 bool Kbm_Save(const char* appsDir, const KbmConfig& cfg) {
-    if (!appsDir || !appsDir[0]) return false;
-    const int len = AppendConfigText(g_textBuf, static_cast<size_t>(kKbmTextCap), 0, cfg, true);
-    return KbmWriteText(appsDir, "kbm.ini", g_textBuf, static_cast<size_t>(len));
+    char* text = KbmTextBuf();
+    if (!appsDir || !appsDir[0] || !text) return false;
+    const int len = AppendConfigText(text, static_cast<size_t>(kKbmTextCap), 0, cfg, true);
+    return KbmWriteText(appsDir, "kbm.ini", text, static_cast<size_t>(len));
 }
 
 static int FindProfileIndex(unsigned int titleId) {
@@ -796,8 +863,9 @@ bool Kbm_Init(const char* appsDir) {
     }
     size_t plen = 0;
     bool haveProfiles = false;
-    if (g_appsDir[0]) {
-        haveProfiles = KbmReadText(g_appsDir, "kbm_profiles.ini", g_textBuf, static_cast<size_t>(kKbmTextCap), plen);
+    char* text = KbmTextBuf();
+    if (g_appsDir[0] && text) {
+        haveProfiles = KbmReadText(g_appsDir, "kbm_profiles.ini", text, static_cast<size_t>(kKbmTextCap), plen);
     }
     KbmStoredProfile parsed[KBM_MAX_PROFILES];
     int parsedCount = 0;
@@ -806,7 +874,7 @@ bool Kbm_Init(const char* appsDir) {
         KbmLock();
         g_profileCount = 0;
         memset(g_profiles, 0, sizeof(g_profiles));
-        ParseProfilesText(g_textBuf);
+        ParseProfilesText(text);
         parsedCount = g_profileCount;
         memcpy(parsed, g_profiles, sizeof(parsed));
         KbmUnlock();
@@ -843,6 +911,13 @@ void Kbm_SetConfig(const KbmConfig& cfg) {
     if (clean.mouseSensitivityY > 100) clean.mouseSensitivityY = 100;
     if (clean.deadzone > 40) clean.deadzone = 40;
     if (clean.smoothing > 100) clean.smoothing = 100;
+    clean.invertX = clean.invertX ? 1u : 0u;
+    clean.mouseToStick = clean.mouseToStick ? 1u : 0u;
+    clean.mousehook = clean.mousehook ? 1u : 0u;
+    if (clean.mhSensitivity == 0u) clean.mhSensitivity = 100u;
+    if (clean.mhSensitivity > 400u) clean.mhSensitivity = 400u;
+    clean.mhInvertX = clean.mhInvertX ? 1u : 0u;
+    clean.mhInvertY = clean.mhInvertY ? 1u : 0u;
     if (clean.basePreset >= KBM_PRESET_COUNT) clean.basePreset = KBM_PRESET_CUSTOM;
     KbmLock();
     clean.enabled = g_cfg.enabled;
@@ -857,6 +932,51 @@ void Kbm_SetConfig(const KbmConfig& cfg) {
 void Kbm_GetConfig(KbmConfig& cfg) {
     KbmLock();
     cfg = g_cfg;
+    KbmUnlock();
+}
+
+static KbmConfig EffectiveLocked() {
+    KbmConfig c = g_cfg;
+    if (g_over) {
+        u8* const out = reinterpret_cast<u8*>(&c);
+        const u8* const v = reinterpret_cast<const u8*>(&g_over->cfg);
+        const u8* const m = reinterpret_cast<const u8*>(&g_over->mask);
+        for (size_t i = 0u; i < sizeof(c); ++i) out[i] = static_cast<u8>((out[i] & ~m[i]) | (v[i] & m[i]));
+    }
+    return c;
+}
+
+void Kbm_GetEffectiveConfig(KbmConfig& cfg) {
+    KbmLock();
+    cfg = EffectiveLocked();
+    KbmUnlock();
+}
+
+void Kbm_SetTitleOverlay(const TitleProfile* p) {
+    KbmOverlay* next = NULL;
+    if (p && p->hasKbm) next = static_cast<KbmOverlay*>(SysMem_Alloc(sizeof(KbmOverlay)));
+    if (next) {
+        next->cfg = p->kbm;
+        next->mask = p->kbmMask;
+        next->curve = p->mouseCurve;
+    }
+    KbmLock();
+    KbmOverlay* const old = g_over;
+    g_over = next;
+    ResetMotionStateLocked();
+    KbmUnlock();
+    SysMem_Free(old);
+}
+
+void Kbm_SetCloudMode(bool active) {
+    KbmLock();
+    g_cloudMode = active;
+    KbmUnlock();
+}
+
+void Kbm_SetCloudSession(bool active) {
+    KbmLock();
+    g_cloudSession = active;
     KbmUnlock();
 }
 
@@ -1213,14 +1333,14 @@ static float ClampF(float v, float lo, float hi) {
     return v;
 }
 
-static short ShapeRightAxis(float v, float outMin) {
+static short ShapeRightAxis(float v, float outMin, float power) {
     const float a = fabsf(v);
     const float inMin = 120.0f; // umbral anti-ruido; por encima salta al minimo de salida
     if (a < inMin || a <= 0.0f) return 0;
     float norm = (a - inMin) / (32767.0f - inMin);
     if (norm < 0.0f) norm = 0.0f;
     if (norm > 1.0f) norm = 1.0f;
-    const float curved = powf(norm, 0.80f);
+    const float curved = powf(norm, power);
     float out = outMin + curved * (32767.0f - outMin);
     if (out > 32767.0f) out = 32767.0f;
     return static_cast<short>(v < 0.0f ? -out : out);
@@ -1240,7 +1360,12 @@ void Kbm_Tick(float dtMs) {
         KbmUnlock();
         return;
     }
-    cfg = g_cfg;
+    cfg = EffectiveLocked();
+    const float power = g_over && g_over->curve ? static_cast<float>(g_over->curve) / 100.0f : 0.80f;
+    if (g_cloudMode || g_cloudSession) {
+        cfg.invertX = 0;
+        cfg.mouseToStick = 1;
+    }
     kb = g_kb;
     ms = g_ms;
     accumX = g_mouseAccumX;
@@ -1248,6 +1373,7 @@ void Kbm_Tick(float dtMs) {
     wheel = g_wheelAccum;
     velX = g_velX;
     velY = g_velY;
+    if (g_mouseMovementCaptured) { accumX = 0; accumY = 0; velX = 0.0f; velY = 0.0f; }
     g_mouseAccumX = 0;
     g_mouseAccumY = 0;
     g_wheelAccum = 0;
@@ -1303,7 +1429,12 @@ void Kbm_Tick(float dtMs) {
     const float sensY = (cfg.mouseSensitivityY < 1) ? 1.0f : static_cast<float>(cfg.mouseSensitivityY);
     float tx = static_cast<float>(accumX) * 520.0f * (sensX / 50.0f);
     float ty = static_cast<float>(accumY) * 520.0f * (sensY / 50.0f);
+    if (cfg.invertX) tx = -tx;
     if (cfg.invertY) ty = -ty;
+    if (!cfg.mouseToStick) {
+        tx = ty = 0.0f;
+        velX = velY = 0.0f;
+    }
     tx = ClampF(tx, -32767.0f, 32767.0f);
     ty = ClampF(ty, -32767.0f, 32767.0f);
 
@@ -1319,8 +1450,8 @@ void Kbm_Tick(float dtMs) {
 
     float outMin = 7000.0f + static_cast<float>(cfg.deadzone) * 300.0f;
     if (outMin > 18000.0f) outMin = 18000.0f;
-    pad.rightX = ShapeRightAxis(velX, outMin);
-    pad.rightY = ShapeRightAxis(velY, outMin);
+    pad.rightX = ShapeRightAxis(velX, outMin, power);
+    pad.rightY = ShapeRightAxis(velY, outMin, power);
 
     pad.hat = 0xFFu;
     const bool du = (pad.buttons & 0x0001u) != 0;
@@ -1336,6 +1467,8 @@ void Kbm_Tick(float dtMs) {
     else if (dd) pad.hat = 4;
     else if (dl) pad.hat = 6;
 
+    TitleProfile_Direct(TPROF_KBM, 0u, 0u, 0u, 0u, pad);
+
     KbmLock();
     g_velX = velX;
     g_velY = velY;
@@ -1346,6 +1479,20 @@ void Kbm_Tick(float dtMs) {
 bool Kbm_GetPadState(HidPadState& out) {
     ReadPadSnapshot(out);
     return (g_cfg.enabled != 0) && (out.valid != 0);
+}
+
+bool Kbm_GetMouseHookDelta(int& dx, int& dy) {
+    bool ok = false;
+    KbmLock();
+    dx = g_mouseAccumX;
+    dy = g_mouseAccumY;
+    ok = (g_cfg.enabled != 0) && (EffectiveLocked().mousehook != 0) && !(g_cloudMode || g_cloudSession);
+    KbmUnlock();
+    return ok;
+}
+
+void Kbm_SetMouseMovementCaptured(bool captured) {
+    g_mouseMovementCaptured = captured;
 }
 
 bool Kbm_IsActive() {
@@ -1362,6 +1509,7 @@ bool Kbm_IsReady() {
 
 u8 Kbm_GetLastKey() { KbmLock(); const u8 v = g_lastKey; KbmUnlock(); return v; }
 u8 Kbm_GetLastMouseButton() { KbmLock(); const u8 v = g_lastMouseButton; KbmUnlock(); return v; }
+u8 Kbm_GetModifiers() { KbmLock(); const u8 v = (u8)g_prevModifiers; KbmUnlock(); return v; }
 u32 Kbm_GetLastKeySeq() { KbmLock(); const u32 v = g_lastKeySeq; KbmUnlock(); return v; }
 u32 Kbm_GetLastMouseSeq() { KbmLock(); const u32 v = g_lastMouseSeq; KbmUnlock(); return v; }
 u32 Kbm_GetGeneration() { KbmLock(); const u32 v = g_generation; KbmUnlock(); return v; }

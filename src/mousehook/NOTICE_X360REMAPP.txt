@@ -1,0 +1,32 @@
+AnyLink 360 - optional mousehook / direct aim
+
+The camera-line engine and camera data in this directory are adapted from:
+
+  X360Remap
+  https://github.com/HB-Agadir/x360remap
+  Copyright HB-Agadir and X360Remap contributors
+  License: GNU General Public License v3.0 (GPL-3.0)
+
+Files ported/adapted:
+  - camera_learn.h
+  - camera_learn.cpp
+  - camera_known.cpp
+  - the direct-aim bridge in mousehook_directaim.cpp/.h
+
+X360Remap itself documents that some camera entries in camera_known.cpp were
+imported from Xenia Canary Mousehook (Clippy95 / marinesciencedude), whose
+hookable camera data is distributed under the BSD-3-Clause license
+("Copyright Ben Vanik. Released under the BSD license"). See the comments at
+the top of camera_known.cpp for the original source notes.
+
+AnyLink adaptation notes:
+  - direct aim is opt-in (mousehook=0 by default; Manager: KBM / Direct aim);
+  - it reads and writes only validated angle addresses through MmIsAddressValid;
+  - pointer-based camera paths use CamStabilityFeed before being written;
+  - it uses only a real HID mouse/keyboard path already captured by KBM;
+  - physical and virtual gamepad state is not modified by this module;
+  - it is disabled for Cloud Gaming Mode and safe mode;
+  - no code/instruction patching is done by this direct-aim module.
+
+The GPL-3.0 license text is in LICENSE in this directory. AnyLink's own
+derivative distribution must keep the applicable license notices and credits.

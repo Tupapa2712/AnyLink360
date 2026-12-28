@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -149,7 +150,11 @@ struct HidDeviceInfo {
     u16  pid;
     u16  inputMaxBits;      // tamano maximo de un reporte de entrada
     u16  outputMaxBits;
+    u16  outputFirstBits;   // primer informe de salida del descriptor (0 = ninguno)
+    u8   outputFirstId;     // su Report ID (0 = sin ID)
     u16  featureMaxBits;
+    u16  appPage;           // coleccion de aplicacion (la de mando si hay varias)
+    u16  appUsage;
     HidField fields[HID_MAX_FIELDS];
 };
 
@@ -166,6 +171,16 @@ struct HidPadState {
     u8   hat;       // 0..7 (N, NE, E, SE, S, SW, W, NW), 0xFF = centrado
     u8   battery;   // 0..100, 0xFF = no reporta
     u8   valid;
+    u8   consumer;  // teclas de la pagina Consumer: bit 0 Home, bit 1 Back
+    u8   rawOrder;  // HidRawOrder
+    u8   epoch;     // cambio de perfil con el que se hizo (title_profile.h)
+};
+
+// Que boton es cada bit de rawButtons cuando no sale de un descriptor.
+enum HidRawOrder {
+    HID_RAW_ORDER_OWN = 0,  // el de la familia (Hid_ButtonOutput)
+    HID_RAW_ORDER_XINPUT,   // los mismos bits que XInput
+    HID_RAW_ORDER_GIP       // bytes 4 y 5 del informe de Xbox One
 };
 
 // rawButtons incluyendo los bits virtuales de la cruceta (16..19), para que el
@@ -190,6 +205,23 @@ struct HidMouseState {
     u8   valid;
 };
 
+// Ejes crudos (valor y rango logico del descriptor) para volantes y pedales.
+enum HidAxisId {
+    HID_AXIS_X = 0, HID_AXIS_Y, HID_AXIS_Z, HID_AXIS_RX, HID_AXIS_RY, HID_AXIS_RZ,
+    HID_AXIS_SLIDER, HID_AXIS_DIAL, HID_AXIS_STEERING, HID_AXIS_ACCEL,
+    HID_AXIS_BRAKE, HID_AXIS_CLUTCH, HID_AXIS_COUNT
+};
+
+struct HidAxes {
+    u32 mask;   // bit i = eje HidAxisId visto alguna vez
+    int value[HID_AXIS_COUNT];
+    int lo[HID_AXIS_COUNT];
+    int hi[HID_AXIS_COUNT];
+};
+
+// Actualiza en io los ejes que trae este reporte; los demas se conservan.
+void Hid_ReadAxes(const HidDeviceInfo& info, const u8* report, u16 len, HidAxes& io);
+
 // Devuelve true si el descriptor se pudo interpretar y contiene datos utiles.
 bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out);
 
@@ -199,6 +231,11 @@ bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len,
 // Xiaomi Mi Gamepad Bluetooth: reporte 0x04 de 21 bytes. Se usa como
 // decodificador best-effort para mandos Android que el descriptor no resuelve.
 bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad);
+
+// Un puerto del adaptador de GameCube: sus 9 bytes (estado, botones, ejes, gatillos).
+bool Hid_DecodeGameCubePort(const u8* d, HidPadState& pad);
+// Lo que da hoy en el mando de 360 el boton fisico raw (bit de rawButtons).
+void Hid_ButtonOutput(const HidDeviceInfo& info, int raw, u16& buttons, u8& lt, u8& rt);
 
 // Decodificadores de familia usados tambien por el camino BLE/HOGP.
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad);
@@ -245,10 +282,11 @@ bool Hid_IsKnownGipController(u16 vid, u16 pid);
 bool Hid_IsXbox360HidPad(u16 vid, u16 pid);
 u8 Hid_DetectFamily(u16 vid, u16 pid);
 
-// Salida LED/rumble compatible PS3 (SET_REPORT 0x01, 48 bytes). Ademas de la
-// familia PS3, el dongle RF PowerA 1427441-01 (20D6:576D) responde a ese
-// protocolo aunque su entrada se decodifique con el perfil generico.
+// Salida LED/rumble PS3 (SET_REPORT 0x01, 48 bytes).
 bool Hid_UsesPs3OutputProtocol(u16 vid, u16 pid, u8 family);
+// Los comandos de inicializacion/emparejamiento DS3 no corresponden a un
+// receptor RF generico aunque se intente usar salida compatible PS3.
+bool Hid_NeedsPs3UsbInitialization(u8 family);
 
 const char* Hid_FamilyName(u8 family);
 const char* Hid_BrandName(u8 brand);

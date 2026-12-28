@@ -1,78 +1,166 @@
-﻿# AnyLink 360 v5.0 - Compatibility and known limitations
+﻿# AnyLink 360 v6.0 - Compatibility and known limitations
 
-This page lists what is confirmed, what was added in v5.0, and what is still waiting for more console tests. If something is not listed as confirmed, test it and send the log.
+**Version 6.0 has been tested on one console so far** (RGH with Aurora, AIC8800D80 Wi-Fi + Bluetooth adapter). The short tables are in the [README](README.md#compatibility). This page has the details.
 
-## Confirmed on real consoles
+| Status | What it means |
+|---|---|
+| Works | Someone confirmed it on a real console, **with 5.3 or earlier**. Please check it again with 6.0. |
+| Works with limits | Confirmed with 5.3 or earlier, with a known problem. |
+| Testing | AnyLink supports it, but we have no confirmation. |
+| Does not work | Known not to work. |
 
-| Area | Status | Notes |
+## Consoles
+
+| Setup | Plugin file | Status | Note |
+|---|---|---|---|
+| RGH / JTAG / RGH3, kernel 17559 | `AnyLink360_RGH.xex` | Works | |
+| ABadAvatar + XeUnshackle | `AnyLink360_XeUnshackle.xex` | Works | |
+| Console without a hard drive (`Usb0:`) | the one for your console | Works | One user report. |
+| Peer Pressure + pploader | `AnyLink360_PeerPressure.xex` | Testing | Experimental. One user reports it does not work (#64). |
+| Kernels 17349 and 17511 | the one for your console | Testing | |
+| Cloud gaming (GodStix / NexusPlay) | the one for your console | Testing | Needs Cloud Gaming Mode. **Turn the console off completely afterwards**: leaving straight back can end in a red light. |
+
+## Other plugins
+
+The Manager and the PC installer list the plugins they know. Nothing is removed from `launch.ini` or `pploader.ini` unless you tick it, and a `.bak` copy is kept.
+
+| Plugin | With AnyLink 360 |
+|---|---|
+| Blue360 / BT360, hiddriver360 and other USB controller drivers, X360Remap, NetUsb360 / CUsbEnet, standalone AmpJack (`xw.xex`, `xw1.xex`, `xa.xex`), USB audio drivers | Remove them: they use the same devices |
+| UsbdSecPatch, XInputCapsPatch | Not needed: already built in (XeUnshackle brings its own UsbdSecPatch) |
+| WirelessInput360, Omni 360 Input Bridge | May show controllers twice |
+| GodStixTools | Uses the same memory area; we do not know whether both load together |
+| Omni 360 Guide, guia360, NexusPlugin, hidmouse | AnyLink steps aside when it cannot share |
+| NexusLink, GsNetIso, stores and dashboards | Not touched |
+
+## Controllers and accessories
+
+| Device | Status | Note |
 |---|---|---|
-| RGH / JTAG / RGH3 | Supported | AnyLink 360 RGH plugin. |
-| ABadAvatar + XeUnshackle | Supported | Use the XeUnshackle plugin. |
-| Peer Pressure + pploader | **Experimental** | Community test plus new installer/Manager support. Peer Pressure does not officially support DashLaunch plugins. See warning below. |
-| Xbox 360 Slim with **no internal HDD**, manual install on **Usb0:** | Reported working | Plugin, Manager and launch.ini on USB. CSR 4.0 dongle, Bluetooth ready, aftermarket PS4 controller working. |
-| CSR 4.0 / clone Bluetooth dongles (`0A12:0001`) | Improved in v5.0 | Cold-boot recovery: if the USB reset does not re-enumerate the dongle, AnyLink closes the old node and retries. |
-| TP-Link UB500 / UB500 Plus / UB600 (`2357:0604`, RTL8761BU) | Improved in v5.0 | Firmware files already included. BLE now uses Extended Scan so the RTL8761BU does not fall into the legacy-scan timeout. |
-| Xbox 360 wireless receiver / wired controller | Supported | Native Xbox 360 controller path. |
+| Xbox 360 wired pad and wireless receiver | Works | Handled by the console. |
+| Xbox One / Series by cable | Works with limits | Some Series pads froze the console (#37). |
+| Xbox One / Series by Bluetooth | Testing | #46. |
+| Xbox Wireless Adapter for Windows | Works with limits | Needs a file from Microsoft (the PC installer can download it). One user paired the pad on a PC first (#49). |
+| PlayStation 3 pads (DualShock 3) | Testing | Plug in by cable once to pair by Bluetooth. |
+| HORI Pad 3 Turbo | Works | By cable. |
+| DualShock 4 | Works with limits | Cable and Bluetooth. PS button problems in some menus (#35). |
+| DualSense / DualSense Edge | Works with limits | By cable; some disconnect on their own (#44). Bluetooth: testing. |
+| Switch Pro (third-party), by cable | Works | |
+| Switch Pro (Nintendo), Joy-Con | Testing | Vibration is new and feels different. |
+| NexiGo NS32 (`057E:2009`) | Testing | Connected and disconnected in a loop before (#55). |
+| Wii Remote with Nunchuk, Classic Controller or Classic Controller Pro | Testing | No pointer, no MotionPlus. Shaking and tilting can act as a button or stick (off by default). See [docs/MANDOS_WII_GC.md](docs/MANDOS_WII_GC.md) (Spanish). |
+| Wii U Pro Controller | Testing | |
+| GameCube adapter (`057E:0337`) | Testing | Up to four players. WaveBird has no vibration. |
+| Other GameCube adapters in PC mode | Testing | Seen as a generic pad. Use the "Wii U" switch if there is one. |
+| raphnet Wii adapters | Testing | Classic Controller and Wii guitars. |
+| 8BitDo, GameSir, Flydigi, EasySMX (incl. X05 Pro), Razer, other pads | Testing | Depends on model and mode. Open reports: #38, #40, #51, #65, #70, #71. |
+| iPega PG-9218 (ShanWan dongle) | Works with limits | Takes 10 to 15 seconds after start (#24). |
+| PowerA PS3 wireless receiver (`20D6:576D`) | Testing | Buttons work. Vibration is new in 6.0 and not confirmed on a console (#60). |
+| Orbita OT-PCG19 (`20BC:5500`) | Testing | #61. |
+| Fantech Revolver II | Testing | Buttons were mixed up before (#32, #45). |
+| ShanWan Twin (`2563:0555`) | Does not work | Optional fix, off by default: `usbd_cfglen_patch=1` in `config.ini` (#53). Not confirmed. |
+| Arc arcade controller | Testing | We need a log. If it is not seen, try `hid_generic=1`. |
+| Unknown pads | Testing | 6.0 has automatic mapping for 381 more models. If buttons change for the worse, turn off the known controller list in the Manager. |
+| PDP Riffmaster and other Rock Band 4 Xbox guitars | Testing | The author of [PR #69](https://github.com/Tupapa2712/AnyLink360/pull/69) got the Riffmaster working in Guitar Hero II, III and Rock Band menus with their own change on 5.3. The 6.0 code has not been run on a console. |
+| PS3 and Wii guitars and drums, wheels, pedals | Testing | Calibrate wheels in the Manager. No force feedback. No Guitar Hero Live. |
+| Keyboard and mouse | Testing | |
+| Direct aim with the mouse | Testing | Offline, listed games only. Off by default. |
+| Bluetooth headsets and speakers | Testing | |
+| USB headsets and sound cards (stereo, 5.1, 7.1) | Testing | C-Media `0D8C:0014` did not come back after a restart in 5.3 (#38); changed in 6.0, not confirmed. |
+| USB network adapter RTL8153 (`0BDA:8153`) | Works with limits | Can hang behind a hub (#59). |
+| Other USB network adapters | Testing | List below. |
+| Android phone as internet (USB cable) | Testing | Off by default. |
 
-## Added or improved in v5.0 (please confirm on your hardware)
+## Bluetooth adapters
 
-- **8BitDo Pro 3 / Bluetooth auto-reconnect:** `config.ini` and Link Keys are now read through the Xbox NT filesystem even when the drive letter is not mounted yet. This is the fix for issue #42 and for controllers that paired correctly but did not reconnect after a reboot.
-- **Flydigi Vader 4 Pro (#38):**
-  - DInput / 2.4 GHz receiver: AnyLink claims the vendor HID interface 2 instead of the configuration interface and decodes the 32-byte Flydigi report, including Home/Guide.
-  - Bluetooth: BLE report-map decoding plus a 15-byte Flydigi fallback and Home from byte 12.
-  - Switch mode: full Switch Pro USB handshake and retry until the controller reports the 0x30 full-mode report.
-- **Flydigi Direwolf 4 (#40):** same DInput/receiver path. If your Direwolf only exposes native XInput and has no vendor HID interface, switch it to DInput mode; that is the mode the controller manufacturer also recommends for Xbox 360.
-- **Razer Wolverine V2 on kernel 17349 (#34):** the AmpJack GIP bridge now has a direct mode when the kernel does not have the 17559 Usbd DPC address. It also avoids the 17559-only boot rescan, so plug the controller after the dashboard has started for the first test.
-- **Kernel 17511 (#42 log):** added to the supported build list together with the config-storage fix.
-- **Cold-boot Bluetooth detection:** the cold probe now uses the official USBD reset/re-enumeration path first and only falls back to direct attach if reset does not produce an AddDevice. BLE is armed after HCI reset and firmware upload. This applies independently of the adapter, console model or hack; please confirm on your dongle.
-- **Several BLE controllers:** BLE is on by default, advertising/scan-response data is merged so a name that arrives in a second packet is not lost, and Flydigi/Vader names are accepted for automatic connection.
-- **AIC8800D80 combo Bluetooth + Wi-Fi adapter (`368B:8D81`):** USB matching now accepts the HCI interface on any interface number of a composite device. This is experimental; that combo adapter needs a different firmware/driver path and is not part of the Realtek RTL8761BU firmware family.
-- **Peer Pressure + pploader (experimental):** a third plugin variant is based on the RGH build and installs to `Hdd:\PeerPressure\AnyLink360.xex`, with the loader entry in `pploader.ini` instead of `launch.ini`. This is not officially supported by Peer Pressure or pploader. Peer Pressure itself modifies NAND and HDD security sectors, and loading kernel/XAM hooks through pploader can cause instability or prevent boot. Use at your own risk; the author is not responsible for bricked consoles, NAND damage, or data loss.
-- **Manager FIRMWARE screen (GitHub):** downloads a separate `firmware.txt` and `AnyLink360_firmware.pack`, verifies SHA256/size/structure, and installs the redistributable Realtek/Broadcom firmware to `Apps\AnyLink 360\firmware`. Reboot to load it. Xbox Wireless Adapter firmware (`02FE`/`02E6`) and Windows Driver Store extraction remain exclusive to the PC installer's Bluetooth Dongle Firmware Tool.
-- **Windows installer file source:** choose **Latest version from GitHub** (downloads the selected plugin and Manager XEX, verifies SHA256, falls back to embedded files on failure) or **Local files included in this installer (offline)** (uses the embedded files directly, no internet needed).
-- **OG Xbox / original Xbox games (XeFu, title `0xFFFE07D2`):** virtual AnyLink controllers now work in Xbox Classic games, including vibration. The kernel input hook is kept minimal/safe inside XeFu and motor strengths are normalized for any controller backend (USB, Bluetooth, BLE, AmpJack/GIP).
+**TP-Link UB500**, **TP-Link UB5A** and **Realtek `2550:8761`** work (reports with earlier versions). **CSR 4.0 clones** work with limits. A **TP-Link UB600** that is plugged in before power on was not found (#73); 6.0 changes this, not yet confirmed. Everything else is **Testing**: any adapter with the standard Bluetooth interface is tried.
+
+| Chip | USB IDs |
+|---|---|
+| CSR 4.0 and clones | `0A12:0001` |
+| Realtek (firmware from the package) | `0BDA:8771`, `0BDA:A725`, `2357:0604`, `2357:0605`, `37AD:0600`, `2C4E:0115`, `2B89:6275`, `0B05:190E`, `0BDA:8761`, `2550:8761`, `0BDA:B851`, `0BDA:8760`, `0BDA:8723`, `0BDA:B001`, `0BDA:A729`, `0BDA:C822`, `0BDA:2852`, `0BDA:C852`, `0BDA:4852`, `0BDA:B00C` |
+| Broadcom | `0A5C:21E8`, `0A5C:21E6`, `0A5C:21D7` |
+| Intel | `8087:0A2B`, `8087:0026`, `8087:0AAA` |
+| MediaTek MT7615, MT7663, MT7668, MT7921, MT7922 (firmware from the package) | `0E8D:0608`, `13D3:3560`, `043E:310C`, `04CA:3801`, `043E:3109`, `0489:E0C8`, `0489:E0CD`, `0489:E0D8`, `0489:E0D9`, `0489:E0E0`, `0489:E0E2`, `0489:E0E4`, `0489:E0F1`, `0489:E0F2`, `0489:E0F5`, `0489:E0F6`, `0489:E102`, `04CA:3802`, `04CA:3804`, `13D3:3563`, `13D3:3564`, `13D3:3567`, `13D3:3568`, `13D3:3578`, `13D3:3583`, `35F5:7922`, `0E8D:7961`, and other MediaTek brand IDs from Linux btusb |
+| Barrot (no firmware needed) | `33FA:0001`, `33FA:0010` |
+| Actions ATS2851 | `10D7:B012` |
+| AICSemi AIC8800D80 | see [Wi-Fi and Bluetooth on the same adapter](#wi-fi-and-bluetooth-on-the-same-adapter) |
+| **UGREEN Bluetooth 6.0** (Barrot) `33FA:0012` | Testing: we need a log from someone who has one. |
+
+The UGREEN BT701 (`0A12:4007`) is a USB sound card with its own Bluetooth inside, not a Bluetooth adapter.
+
+## USB network adapters
+
+Turn them on in the Manager (USB Ethernet). Only these are used:
+
+| Chip | USB IDs | Status |
+|---|---|---|
+| Realtek RTL8153 / RTL8153B | `0BDA:8153`, `2357:0601`, `2357:0602`, `04E8:A101`, `13B1:0041`, `0955:09FF`, `2001:B301`, `413C:B097`, `0B05:1976`, `20F4:E02B`, `20F4:E02C`, `17EF:304F`, `17EF:3054`, `17EF:3062`, `17EF:3069`, `17EF:3082`, `17EF:3098`, `17EF:7205`, `17EF:720C`, `17EF:7214`, `17EF:721E`, `17EF:A359`, `17EF:A387` | `0BDA:8153` works with limits; the rest: testing |
+| ASIX AX88179, AX88179A/B, AX88772D, AX88279 | `0B95:1790`, `04B4:3610`, `2001:4A00`, `0DF6:0072`, `04E8:A100`, `17EF:304B`, `050D:0128`, `0930:0A13`, `0711:0179`, `07C9:000E`, `07C9:000F`, `07C9:0010` | Testing, including revision 0200 (AX88179A/B) |
+| ASIX AX88178A | `0B95:178A` | Testing |
+| ASIX AX88178 | `0B95:1780`, `08DD:0114`, `0411:006E`, `0DF6:0056`, `0DF6:061C`, `0789:0160`, `1737:0039`, `04BB:0930`, `050D:5055`, `14EA:AB11` | Testing |
+
+## Wi-Fi (experimental)
+
+**Only the AIC8800D80 has been confirmed on a console** (6.0, RGH): it connects on 5 GHz with about 5 Mbps download. The other chips have not been tested. Wi-Fi is off by default. Turn it on in the Manager, in **WI-FI**.
+
+| Chip | Band | USB IDs |
+|---|---|---|
+| Realtek RTL8811CU / RTL8821CU | 2.4 + 5 GHz | `0BDA:2006`, `0BDA:8731`, `0BDA:8811`, `0BDA:B820`, `0BDA:B82B`, `0BDA:C80C`, `0BDA:C811`, `0BDA:C820`, `0BDA:C821`, `0BDA:C82A`, `0BDA:C82B`, `2001:331D`, `2C4E:0105`, `7392:C811`, `7392:D811` |
+| Realtek RTL8812BU / RTL8822BU | 2.4 + 5 GHz | `0BDA:B812`, `0BDA:B82C`, `0BDA:2102`, `7392:B822`, `7392:C822`, `7392:D822`, `7392:E822`, `7392:F822`, `0BDA:B81A`, `0B05:1841`, `0B05:184C`, `0B05:19AA`, `0B05:1870`, `0B05:1874`, `2001:331E`, `2001:331C`, `2001:331F`, `13B1:0043`, `13B1:0045`, `2357:012D`, `2357:0138`, `2357:0115`, `2357:012E`, `2357:0116`, `2357:0117`, `0846:9055`, `0E66:0025`, `04CA:8602`, `20F4:808A`, `20F4:805A`, `056E:4011`, `2C4E:0107`, `2C4E:010A`, `2001:3322`, `0411:03D1`, `0411:03D0` |
+| Realtek RTL8822CU | 2.4 + 5 GHz | `0BDA:C82C`, `0BDA:C812`, `0BDA:C82E`, `0BDA:D820`, `0BDA:D82B`, `2001:3329` (`13B1:0043` is listed under 8822B) |
+| Realtek RTL8812AU | 2.4 + 5 GHz | `0BDA:8812`, `0BDA:881A`, `0BDA:881B`, `0BDA:881C`, `0409:0408`, `0411:025D`, `04BB:0952`, `050D:1106`, `050D:1109`, `0586:3426`, `0789:016E`, `07B8:8812`, `0846:9051`, `0B05:17D2`, `0DF6:0074`, `0E66:0022`, `1058:0632`, `13B1:003F`, `148F:9097`, `1740:0100`, `2001:330E`, `2001:3313`, `2001:3315`, `2001:3316`, `2019:AB30`, `20F4:805B`, `2357:0101`, `2357:0103`, `2357:010D`, `2357:010E`, `2357:010F`, `2357:0122`, `2604:0012`, `7392:A822` |
+| Realtek RTL8811AU / RTL8821AU | 2.4 + 5 GHz | `0BDA:0811`, `0BDA:0820`, `0BDA:0821`, `0BDA:8822`, `0BDA:0823`, `0BDA:A811`, `0411:0242`, `0411:029B`, `04BB:0953`, `056E:4007`, `056E:400E`, `056E:400F`, `0846:9052`, `0E66:0023`, `2001:3314`, `2001:3318`, `2019:AB32`, `20F4:804B`, `2357:011E`, `2357:011F`, `2357:0120`, `3823:6249`, `7392:A811`, `7392:A812`, `7392:A813`, `7392:B611` |
+| MediaTek MT7921AU | 2.4 + 5 GHz | `0E8D:7961`, `3574:6211`, `0846:9060`, `0846:9065`, `35BC:0107` |
+| MediaTek MT7612U / MT7632U | 2.4 + 5 GHz | `0E8D:2870`, `0B05:1833`, `0B05:17EB`, `0B05:180B`, `0E8D:7612`, `057C:8503`, `7392:B711`, `056E:400A`, `0E8D:7632`, `0471:2126`, `0471:7600`, `2C4E:0103`, `0846:9014`, `0846:9053`, `2357:0137` |
+| AICSemi AIC8800D80 | 2.4 + 5 GHz | `A69C:8D80` (before its firmware), `A69C:8D81`, `A69C:8D83`, `368B:8D81` |
+
+- Some adapters first show up as a CD drive. AnyLink ejects it by itself.
+- **Not supported:** other AIC8800 chips, MT7902, Intel and Broadcom Wi-Fi, and anything not listed.
+
+### Wi-Fi and Bluetooth on the same adapter
+
+| Adapter | Wi-Fi driver | Bluetooth driver | Both at once | What it needs |
+|---|:---:|:---:|:---:|---|
+| AIC8800D80 with Bluetooth (boots as `A69C:8D80`, runs as `A69C:8D81` or `368B:8D81`) | yes | yes | **works** (6.0, RGH) | Firmware from the package (below). Bluetooth works with `wifi=0`; Wi-Fi needs `wifi=1`. No WPA3. |
+| Realtek RTL8821CU, RTL8822BU, RTL8822CU or RTL8821AU **with** Bluetooth | yes | yes | should work | Firmware from the package. Bluetooth works with `wifi=0`; Wi-Fi needs `wifi=1`. |
+| MediaTek MT7921AU | yes | yes, if the adapter exposes a Bluetooth interface | should work | Firmware from the package, chosen by reading the chip. Bluetooth works with `wifi=0`; Wi-Fi needs `wifi=1`. |
+| MediaTek MT7632U | yes (as MT76x2) | **no** (no public source for its Bluetooth loading) | no | Expect Wi-Fi only. |
+
+Only the AIC8800D80 has been tried on a console. Many adapters with these chips are sold without Bluetooth. Table by USB ID (Spanish): [docs/ADAPTADORES_DOBLES.md](docs/ADAPTADORES_DOBLES.md).
+
+### Networks and limits
+
+- Home networks: open, WPA2 and WPA3. **Not** WEP, WPA, TKIP or company networks.
+- WPA3 does not work with AIC8800, and some older WPA3 routers need WPA2 allowed.
+- Much slower than the number on the box. A cable is better for online play.
+- One Wi-Fi adapter at a time. A USB network cable adapter goes first.
+- **Your Wi-Fi password is saved without encryption** (`wifi.ini`). Anyone with the drive can read it.
+
+### AIC8800D80 files
+
+Its nine firmware files are included in the package and installed with the rest. They belong to AICSemi and **their redistribution license is unclear** ([docs/LICENCIAS_v6.md](docs/LICENCIAS_v6.md)).
+
+## Android phone as internet connection (experimental)
+
+In the Manager: **WI-FI → Phone internet over USB**, then restart. Turn on USB tethering on the phone **after** the console has started. It does not run while Wi-Fi is in use, in safe mode or in Cloud Gaming Mode. iPhone is not supported.
+
+## Safe start
+
+If two starts in a row do not finish, the next one is minimal: no hooks or drivers, only the log and the Manager. You can force it by holding **LB + RB** while the console starts.
 
 ## Known limitations
 
-- **Long-press RB to exit Aurora to the stock dashboard and long-press PS/Guide to power off** can be registered as a simple press when the controller is going through AnyLink. Use the original Xbox 360 controller for those two system actions for now.
-- Some low-cost Bluetooth dongles still need to be unplugged and plugged in again after the console starts. v5.0 adds cold-boot recovery, but it cannot fix every clone's USB power-up behavior.
-- **Flydigi in native XInput mode:** some models/dongles expose only `045E:028E` with no vendor HID interface. Those units need DInput mode on Xbox 360. The v5.0 Flydigi path uses the vendor HID interface when the controller exposes it.
-- **t240.xex / 240p Dream compatibility:** the v5.0 compatibility work did not resolve this in testing. Controllers may still not be detected while 240p is active. Use an original Xbox 360 controller or run the console without the 240p add-on when using AnyLink, for now.
-- The Xbox 360's native XInput stack can be too old for some newer Xbox-mode controllers. This is a console-side limitation, not something a Bluetooth firmware file can solve.
-- **Peer Pressure + pploader:** Peer Pressure requires a compatible console and a mechanical HDD; pploader reads `Usb0:\pploader.ini` first and then `Hdd1:\pploader.ini`, only using `Plugin1..Plugin5` inside `[Plugins]`. The installer updates every accessible `pploader.ini`, creates an HDD fallback, writes without a UTF-8 BOM, rejects files of 16 KB or more before writing, and does not install Peer Pressure or pploader. In PC drive mode it scans other mounted drives; if the active USB file is only connected to the console or is not mountable on Windows, use FTP. A Peer Pressure update can require pploader to be reinstalled. Keep a clean `pploader.ini` USB for recovery.
-- **Manager FIRMWARE screen:** requires a release with `firmware.txt` and `AnyLink360_firmware.pack`. The download is the complete redistributable pack of **60 files (about 9.16 MB)** and is installed with streaming; it does not include Xbox Wireless Adapter firmware or Driver Store files. Reboot after installing. Old legacy leftovers (`rtl8192ee/eu`, extracted `bt_*`) are cleaned, while `xone_dongle_02fe.bin`, `xone_dongle_02e6.bin`, and files named by `firmware=`/`config=` in `dongle.ini` are never deleted.
-
-## Why the firmware tool is not a 100% compatibility guarantee
-
-The installer and Manager already include a Bluetooth firmware loader for supported Realtek/Broadcom chipsets; the Manager's FIRMWARE screen can also download the redistributable base pack from GitHub. It does **not** make every dongle or controller compatible, because:
-
-1. **Firmware only applies to supported radios.** A chipset or firmware revision that is not in the database has nothing to upload.
-2. **It cannot add a controller protocol.** Flydigi, Direwolf, Switch, PS4 and Xbox controllers need HID/GIP/BLE protocol handling in the plugin; their radio firmware is not what makes the buttons work.
-3. **AIC8800D80 and other combo adapters** use a different Bluetooth/Wi-Fi architecture and are not covered by the RTL8761BU files.
-4. **2.4 GHz dongles do not use Bluetooth firmware.** They need a USB HID profile and pairing mode support.
-5. **CSR 4.0 clones use ROM firmware** and cannot be reflashed by the tool; they need correct cold-boot timing and recovery.
-6. **The controller must be in the right mode** (DInput / XInput / Switch / 2.4 GHz / BLE) and in pairing mode.
-7. **USB enumeration and storage timing matter.** The installer copies files, but if the console has no HDD or the drive letter is not mounted at boot, the plugin must use the NT path; v5.0 now does this for `config.ini`.
-8. **Other plugins can still conflict.** Remove or disable other controller/Bluetooth/USB-audio plugins and put AnyLink first in `launch.ini` for the cleanest test.
-
-No installer can guarantee 100% compatibility with every controller and every dongle. v5.0 fixes the reported models and adds diagnostics, but each new proprietary device must be checked on a real console.
-
-## Installer and Manager version match
-
-- AnyLink 360 v5.0 uses IPC protocol **5.0**; the v5.0 plugin and v5.0 Manager must be updated together. A mixed installation does not produce the false `PLUGIN ON DISK - REBOOT CONSOLE` message.
-- The Windows installer is self-contained (no .NET install needed), detects an existing install and updates in place on the same unit/location while preserving settings. Fresh installs default to `Hdd1:` when an internal HDD is detected. With no HDD, `Usb0:` is selected only after an explicit warning and user confirmation. It reuses the AnyLink slot or the first free slot and never forces `plugin1`.
-- The Windows installer tries the **latest GitHub Release** for the selected plugin and Manager XEX, verifies SHA256, and falls back to its **embedded payload** (which includes all 60 firmware files). It does not depend on loose files next to the `.exe`; running it from a project folder with an old `Apps\AnyLink 360 Manager\default.xex` can no longer install the old Manager with the new plugin.
-- For a manual install, use the plugin and Manager from the same release to get all current fixes.
+- Holding RB (leave Aurora) or the Guide button (power off) may count as a short press on controllers that go through AnyLink. Use an Xbox 360 pad for those.
+- With t240.xex / 240p Dream active, controllers may not be detected.
+- Peer Pressure does not officially support plugins: keep a USB stick with a clean `pploader.ini`.
+- Bluetooth audio has some delay, plus whatever your headset adds.
+- Update the plugin and the Manager together, from the same version.
 
 ## Reporting a problem
 
-Open an issue with:
+Tell us the device and its USB ID if you know it, your console and hack, and attach:
 
-- The controller/dongle exact model and USB ID (`VID:PID`) if known.
-- Console model, exploit (RGH/JTAG/RGH3, ABadAvatar/XeUnshackle, Peer Pressure/pploader).
-- Kernel build and whether the console has an internal HDD.
-- `Hdd1:\Apps\AnyLink 360\AnyLink360.log` or `Usb0:\Apps\AnyLink 360\AnyLink360.log`.
-- `manager.log` if the problem is in the Manager.
-- For t240/240p Dream: t240 version and whether `hidmouse.xex` is loaded.
-- For Peer Pressure/pploader: whether the plugin is listed in the active `pploader.ini`, which drive holds that file, and whether `Hdd:\PeerPressure\pploader.xex` exists.
-- For FIRMWARE: the `[FIRMWARE]` lines from `manager.log`, the target `Apps\AnyLink 360\firmware` path, and the adapter model/VID:PID.
+- `Apps\AnyLink 360\AnyLink360.log` (copy it before restarting several times);
+- `Apps\AnyLink 360 Manager\manager.log` if the problem is in the Manager;
+- the `device_report_*.txt` from the Manager (**Diagnostics → Y**) for a device that does not work.

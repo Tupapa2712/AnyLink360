@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "usb_bt_driver.h"
+#include "anylink_ipc.h"
 #include "anylink_time.h"
+#include "dev_restart.h"
+#include "device_report.h"
 #include "config_store.h"
 #include "audio_capture.h"
 #include "bt_hid.h"
@@ -22,18 +26,37 @@
 #include "usb_enet.h"
 #include "usb_enet_logic.h"
 #include "voice_sync.h"
+#include "health.h"
 #include "bt_scan_policy.h"
+#include "bt_worker_policy.h"
 #include "bt_node_verify.h"
 #include "bt_boot_guard.h"
 #include "bt_usbd_state.h"
+#include "bt_rx_path.h"
+#include "usbd_call_ring.h"
+#include "sys_mem.h"
 #include "bt_recover_policy.h"
 #include "audio_drift_policy.h"
 #include "bt_notify_policy.h"
 #include "bt_a2dp_policy.h"
 #include "audio_capture_policy.h"
 #include "usb_cold_owner_policy.h"
+#include "wifi/usb_bandwidth_policy.h"
+#include "wifi/usb_combo_hold.h"
+#include "wifi/usb_combo_owner.h"
+#include "wifi/usb_modeswitch.h"
+#include "wifi/wifi_thread.h"
+#include "wifi/wifi_usb_port.h"
+#include "wifi/usb_tether.h"
+#include "wifi/usb_tether_proto.h"
+#include "new_device.h"
+#if ANYLINK_WIFI_AIC
+#include "wifi/aic8800/aic_usb_boot.h"
+#include "wifi/aic8800/aic_wifi_usb.h"
+#endif
 
 #include <math.h>
+#include "usb_cfg_walk.h"
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -134,6 +157,10 @@ extern "C" {
         DWORD dwCreationFlagsMod
     );
     extern PXBOX_KRNL_VERSION_BT XboxKrnlVersion;
+    VOID __stdcall KeInitializeEvent(PVOID Event, ULONG Type, BOOLEAN State);
+    LONG __stdcall KeSetEvent(PVOID Event, LONG Increment, BOOLEAN Wait);
+    LONG __stdcall KeWaitForSingleObject(PVOID Object, ULONG WaitReason, ULONG WaitMode,
+                                         BOOLEAN Alertable, LONGLONG* Timeout);
 }
 
 #pragma pack(push, 1)
@@ -281,27 +308,6 @@ enum ColdBootState {
     COLD_FAULT_COOLDOWN
 };
 
- // Con dos o mas enlaces ACL activos el dongle emite rafagas de eventos HCI
- // (Number of Completed Packets por handle, SSP, AVRCP...). El anillo de 32
- // podia desbordar mientras el worker codificaba audio, perdiendo completados
- // y descuadrando los creditos ACL. 64 da margen.
- static const int    kHciEvtRingCap   = 64;
- static const size_t kHciEvtMaxBytes  = 260u;
- // Fase 2: ACL RX soporta paquetes de hasta 1024 B de payload (1028 B con
- // cabecera). El anillo baja de 128 x 768 B (~99 KB) a 64 x 1028 B (~66 KB):
- // mismo proposito, menos memoria estatica y sin truncar ACL > 508 B.
- static const int    kAclRxRingCap    = 64;
- static const size_t kAclMaxBytes     = HCI_USB_MAX_ACL_PACKET_BYTES;
-
-struct HciEvtSlot {
-    u16 len;
-    u8  data[kHciEvtMaxBytes];
-};
-
-struct AclRxSlot {
-    u16 len;
-    u8  data[kAclMaxBytes];
-};
 
 static bool ColdVoiceHooksDeferPending();
 
@@ -441,21 +447,10 @@ struct DriverGlobalState {
     __declspec(align(128)) u8 intrRxChunk[128];
     __declspec(align(128)) u8 bulkRxBuf[512];
     __declspec(align(128)) u8 bulkTxBuf[2][896]; // 7 * 128B por slot; cubre ACL 640B + cabecera HCI
-    HciUsbEvtReassembler evtReasm;
-    HciUsbAclReassembler aclReasm;
-
-    // Cola SPSC de eventos HCI (DPC -> hilo pasivo)
-    HciEvtSlot    evtRing[kHciEvtRingCap];
-    volatile LONG evtProd;
-    volatile LONG evtCons;
-    volatile LONG evtDropped;
-
-    // Cola SPSC Bulk IN ACL (DPC -> hilo pasivo)
-    AclRxSlot     aclRing[kAclRxRingCap];
-    volatile LONG aclProd;
-    volatile LONG aclCons;
-    volatile LONG aclDropped;
-    volatile LONG aclBackpressure;
+    volatile LONG rxQuiesce;           // sin serializador: no rearmar Interrupt/Bulk IN
+    volatile LONG transitionLogPending; // OnCloseCompleteCb -> worker
+    volatile LONG bulkOutLostHandle[2]; // handle + 1 del ACL que fallo en el slot
+    u16           bulkOutSlotHandle[2];
 
     // Flags atómicos DPC <-> hilo pasivo
     volatile LONG stage;
@@ -520,8 +515,10 @@ struct DriverGlobalState {
     volatile LONG      connectRequested;
     volatile LONG      disconnectRequested;
     volatile LONG      disconnectPadsRequested;
-    volatile LONG      disconnectMacRequested;
-    char               pendingDisconnectMac[18];
+    u8                 disconnectQueue[8][6];   // con g_drv.lock
+    volatile LONG      disconnectQueued;
+    BtLinkShown        linkShown[24];  // copia para otros hilos, con g_drv.lock
+    u32                linkShownCount;
     volatile LONG      profileModeRequested;
     volatile LONG      pendingProfileMode;
     BtDiscoveredDevice pendingConnectTarget;
@@ -548,6 +545,9 @@ struct DriverGlobalState {
     u32                a2dpLatencyTrims;
     u32                a2dpDriftDrops;
     u32                a2dpYieldStreak;
+    A2dpBitpoolPolicy  a2dpBitpool;
+    A2dpDiag           a2dpDiagLast;
+    DWORD              a2dpDiagMs;
     u16                a2dpPeakPcm;
     u32                resamplePhase;
     short              resamplePrevL;
@@ -610,6 +610,8 @@ static const u32 kBtUnrecPortCount      = 8u;
 static BtUsbdReportConnectFn g_pBtReportDeviceConnect = NULL;
 static bool g_btReportConnectChecked = false;
 static bool g_btColdUnrecLogged = false;
+// Puertos sin identificar ya reofertados (solo con el turno USB frio cogido).
+static BtColdUnknownPorts g_btColdUnknown;
 
 // AddDevice en DPC jamas acopla ni llama a USBD: encola el nodo para el worker
 // pasivo. Los rechazos (nodo distinto con dongle activo operativo o pendiente
@@ -858,38 +860,112 @@ static int FindOrAddDiscovered(BtDiscoveredDevice* list, int& count, int maxCoun
     return idx;
 }
 
-// Empuja un evento HCI completo desde DPC al buffer circular SPSC (cero locks ni E/S).
-static void PushHciEventFromDpc(const u8* data, u16 len) {
-    if (!data || len < 2 || len > kHciEvtMaxBytes) return;
-    LONG prod = g_drv.evtProd;
-    LONG cons = InterlockedCompareExchange(&g_drv.evtCons, 0, 0);
+// ---------------------------------------------------------------------------
+// Worker por evento (bt_worker_event=1, opt-in) y metricas [BT-WORKER].
+// Con bt_worker_event=0 el DPC no senaliza nada y el worker sigue con Sleep.
+// ---------------------------------------------------------------------------
+// KEVENT real del kernel (16 bytes): KeInitializeEvent los escribe todos y el
+// KEVENT del SDK es un tipo opaco mas pequeno, por eso se declara aqui.
+struct BtWorkerKevent {
+    u8            type;
+    u8            absolute;
+    u8            size;
+    u8            inserted;
+    volatile LONG signalState;
+    void*         waitFlink;
+    void*         waitBlink;
+};
+typedef char assert_bt_worker_kevent[(sizeof(BtWorkerKevent) == 16u) ? 1 : -1];
+
+// Fuera de g_drv: el memset de Initialize() no debe tocar el evento.
+static __declspec(align(16)) BtWorkerKevent g_btWorkerEvent;
+static volatile LONG g_btWorkerEventReady = 0;
+// Fin de una peticion EP0 del cargador de firmware (ChipsetBridgeVendorControl).
+static __declspec(align(16)) BtWorkerKevent g_btCtrlEvent;
+static volatile LONG g_btCtrlEventWanted = 0;
+
+
+// Solo las usa el worker.
+static BtWorkerStats g_btWorkerStats;
+static u32  g_btLastPopStampUs = 0u;
+static u32  g_btLastTickMs = 0u;
+static bool g_btHaveLastTick = false;
+
+static u32 BtWorkerNowUs() {
+    return static_cast<u32>(__mftb() / 50ULL); // Time Base a 50 MHz
+}
+
+static u32 BtWorkerStampFromDpc() {
+    if (!Config_GetDiagVerbose()) return 0u;
+    const u32 us = BtWorkerNowUs();
+    return us ? us : 1u;
+}
+
+static bool BtWorkerEventMode() {
+    return Config_GetBtWorkerEvent() &&
+           InterlockedCompareExchange(&g_btWorkerEventReady, 0, 0) != 0;
+}
+
+// Valido en DISPATCH_LEVEL (Wait=FALSE).
+static void BtWorkerSignalFromDpc() {
+    if (BtWorkerEventMode()) KeSetEvent(&g_btWorkerEvent, 0, FALSE);
+}
+
+static void BtWorkerInitEventOnce() {
+    if (InterlockedCompareExchange(&g_btWorkerEventReady, 0, 0) != 0) return;
+    KeInitializeEvent(&g_btWorkerEvent, 1u /* SynchronizationEvent */, FALSE);
     __lwsync();
-    if ((prod - cons) >= kHciEvtRingCap) {
-        InterlockedIncrement(&g_drv.evtDropped);
+    InterlockedExchange(&g_btWorkerEventReady, 1);
+}
+
+// Espera entre vueltas: Sleep(ms) de siempre, o el evento con ese timeout.
+static void BtWorkerWait(DWORD ms) {
+    if (!BtWorkerEventMode()) {
+        Sleep(ms);
         return;
     }
-    LONG slotIdx = prod & (kHciEvtRingCap - 1);
-    memcpy(g_drv.evtRing[slotIdx].data, data, len);
-    g_drv.evtRing[slotIdx].len = len;
-    __lwsync();
-    InterlockedIncrement(&g_drv.evtProd);
+    LONGLONG timeout = -static_cast<LONGLONG>(ms) * 10000LL; // relativo, 100 ns
+    KeWaitForSingleObject(&g_btWorkerEvent, 0u, 0u, FALSE, &timeout);
+}
+
+static u32 BtWorkerTickMs(u32 legacyMs) {
+    const u32 now = AnyLink_NowMs();
+    const u32 dt = BtWorker_TickMs(BtWorkerEventMode(), g_btHaveLastTick, now,
+                                   g_btLastTickMs, legacyMs);
+    g_btLastTickMs = now;
+    g_btHaveLastTick = true;
+    return dt;
+}
+
+// Tras sacar un paquete en el bucle principal del worker.
+static void BtWorkerNotePacket() {
+    if (g_btLastPopStampUs != 0u) {
+        BtWorkerStats_Packet(g_btWorkerStats, g_btLastPopStampUs, BtWorkerNowUs());
+    }
+}
+
+static void BtWorkerNoteLoop() {
+    BtWorkerReport rep;
+    if (BtWorkerStats_Loop(g_btWorkerStats, Config_GetDiagVerbose(), AnyLink_NowMs(), rep)) {
+        LogInfo("[BT-WORKER] event=%d vueltas/s=%u paquetes=%u latencia media=%u us max=%u us (60 s).",
+                BtWorkerEventMode() ? 1 : 0,
+                static_cast<unsigned>(rep.loopsPerSec), static_cast<unsigned>(rep.packets),
+                static_cast<unsigned>(rep.avgUs), static_cast<unsigned>(rep.maxUs));
+    }
+}
+
+// Reensambladores y anillos de recepcion (DPC -> worker); ver bt_rx_path.h. Son 82 KB
+// que solo toca la CPU: se reservan una vez en Initialize, antes de registrar el
+// driver USB, y no se liberan nunca (un DPC tardio los encontraria).
+static BtRxPath* g_btRx = NULL;
+
+// Empuja un evento HCI completo desde DPC al buffer circular SPSC (cero locks ni E/S).
+static void PushHciEventFromDpc(const u8* data, u16 len) {
+    if (BtRx_PushEvt(*g_btRx, data, len, BtWorkerStampFromDpc())) BtWorkerSignalFromDpc();
 }
 
 static bool PopHciEvent(u8* outData, u16& outLen, u16 cap) {
-    LONG cons = g_drv.evtCons;
-    LONG prod = InterlockedCompareExchange(&g_drv.evtProd, 0, 0);
-    __lwsync();
-    if (cons == prod) {
-        return false;
-    }
-    LONG slotIdx = cons & (kHciEvtRingCap - 1);
-    u16 len = g_drv.evtRing[slotIdx].len;
-    if (len > cap) len = cap;
-    memcpy(outData, g_drv.evtRing[slotIdx].data, len);
-    outLen = len;
-    __lwsync();
-    InterlockedIncrement(&g_drv.evtCons);
-    return true;
+    return BtRx_PopEvt(*g_btRx, outData, outLen, cap, g_btLastPopStampUs);
 }
 
 static void FlushHciEvents() {
@@ -901,25 +977,8 @@ static void FlushHciEvents() {
 }
 
 static bool PushAclFromDpc(const u8* data, u16 len) {
-    if (!data || len == 0 || len > kAclMaxBytes) {
-        InterlockedIncrement(&g_drv.aclDropped);
-        return false;
-    }
-    LONG prod = g_drv.aclProd;
-    LONG cons = InterlockedCompareExchange(&g_drv.aclCons, 0, 0);
-    __lwsync();
-    if ((prod - cons) >= kAclRxRingCap) {
-        // Descarte explicito: nunca silencioso. El worker lo registra y aplica
-        // backpressure al Bulk IN cuando el anillo vuelve a bajar del umbral.
-        InterlockedIncrement(&g_drv.aclDropped);
-        InterlockedExchange(&g_drv.aclBackpressure, 1);
-        return false;
-    }
-    LONG slotIdx = prod & (kAclRxRingCap - 1);
-    memcpy(g_drv.aclRing[slotIdx].data, data, len);
-    g_drv.aclRing[slotIdx].len = len;
-    __lwsync();
-    InterlockedIncrement(&g_drv.aclProd);
+    if (!BtRx_PushAcl(*g_btRx, data, len, BtWorkerStampFromDpc())) return false;
+    BtWorkerSignalFromDpc();
     return true;
 }
 
@@ -932,20 +991,7 @@ static void PushHciEventFromDpcAdapter(void* /*ctx*/, const u8* evt, u16 len) {
 }
 
 static bool PopAclPacket(u8* outData, u16& outLen, u16 cap) {
-    LONG cons = g_drv.aclCons;
-    LONG prod = InterlockedCompareExchange(&g_drv.aclProd, 0, 0);
-    __lwsync();
-    if (cons == prod) {
-        return false;
-    }
-    LONG slotIdx = cons & (kAclRxRingCap - 1);
-    u16 len = g_drv.aclRing[slotIdx].len;
-    if (len > cap) len = cap;
-    memcpy(outData, g_drv.aclRing[slotIdx].data, len);
-    outLen = len;
-    __lwsync();
-    InterlockedIncrement(&g_drv.aclCons);
-    return true;
+    return BtRx_PopAcl(*g_btRx, outData, outLen, cap, g_btLastPopStampUs);
 }
 
 // Forward declarations de callbacks USBD (ejecutan en contexto DPC)
@@ -999,7 +1045,8 @@ enum BtUsbdCallOp {
     BT_USBD_OP_ADD_DEVICE_COMPLETE,
     BT_USBD_OP_OPEN_DEFAULT_RAW,
     BT_USBD_OP_OPEN_EP_RAW,
-    BT_USBD_OP_REPORT_CONNECT
+    BT_USBD_OP_REPORT_CONNECT,
+    BT_USBD_OP_RESET_RX
 };
 
 enum BtUsbdTag {
@@ -1046,9 +1093,18 @@ static KeInitDpc_fn    g_pKeInitDpc = NULL;
 static KeInsertDpc_fn  g_pKeInsertDpc = NULL;
 static volatile LONG   g_btUsbdDpcReady = 0;
 static volatile LONG   g_btUsbdDrainBusy = 0;
-static volatile LONG   g_btUsbdCallHead = 0;
-static volatile u32    g_btUsbdCallTail = 0;
-static BtUsbdCallEntry g_btUsbdCalls[kBtUsbdCallRingCap];
+static UsbdCallRing<BtUsbdCallEntry, kBtUsbdCallRingCap> g_btUsbdCalls;
+// Kernel 17559 reconocido: solo entonces se confia en direcciones fijas suyas.
+static volatile LONG   g_btUsbdSignature = 0;
+// target_processor (CPU + 1) aprendido de los callbacks; 0 = aun sin dato.
+static volatile LONG   g_btUsbdLearnedCpu = 0;
+
+// Los callbacks de USBD corren en su DPC: su CPU es la que debe usar el nuestro.
+static __forceinline void NoteUsbdCallbackCpu() {
+    if (InterlockedCompareExchange(&g_btUsbdSignature, 0, 0) != 0) return;
+    if (KeGetCurrentIrql360() < 2u) return;
+    InterlockedExchange(&g_btUsbdLearnedCpu, static_cast<LONG>(GetCurrentProcessorNumber() + 1u));
+}
 // One reference for the passive caller and one for the queue/DPC. A timed-out
 // waiter never releases the DPC's reference, even if the ring wraps meanwhile.
 static BtUsbdRequest g_btUsbdRequests[kBtUsbdCallRingCap + 1u];
@@ -1240,6 +1296,14 @@ static void ExecuteBtUsbdEntryOnDpc(const BtUsbdCallEntry& c) {
                 }
                 break;
             }
+            case BT_USBD_OP_RESET_RX: {
+                // Mismo contexto que Feed/Push: ningun paquete a medio extraer.
+                if (c.node == BtGetActiveDevice() && c.gen == static_cast<u32>(BtCurrentAttachGen())) {
+                    BtRx_ResetFromProducer(*g_btRx);
+                    result = STATUS_SUCCESS;
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -1256,8 +1320,10 @@ static void ExecuteBtUsbdEntryOnDpc(const BtUsbdCallEntry& c) {
         if (resetStarted) InterlockedExchange(&g_drv.resetReenumPending, 0);
         if (c.op == BT_USBD_OP_ADD_DEVICE_COMPLETE && c.trb && c.node == BtGetActiveDevice() &&
             c.gen == static_cast<u32>(BtCurrentAttachGen()) &&
-            InterlockedCompareExchange(&g_drv.stage, USB_STAGE_ERROR, USB_STAGE_SET_CONFIG) ==
-                USB_STAGE_SET_CONFIG) {
+            (InterlockedCompareExchange(&g_drv.stage, USB_STAGE_ERROR, USB_STAGE_SET_CONFIG) ==
+                 USB_STAGE_SET_CONFIG ||
+             InterlockedCompareExchange(&g_drv.stage, USB_STAGE_ERROR, USB_STAGE_READ_CONFIG) ==
+                 USB_STAGE_READ_CONFIG)) {
             FailTaggedBtTransferFromDpc(BT_USBD_TAG_CTRL, result);
             InterlockedExchange(&g_drv.lastUsbError, result);
             InterlockedExchange(&g_drv.errorLogPending, 1);
@@ -1275,18 +1341,8 @@ static void DrainBtUsbdCallsFromDpc() {
     if (InterlockedCompareExchange(&g_btUsbdDpcReady, 0, 0) == 0) return;
     if (InterlockedCompareExchange(&g_btUsbdDrainBusy, 1, 0) != 0) return;
     __try {
-        for (;;) {
-            const u32 head = static_cast<u32>(InterlockedCompareExchange(&g_btUsbdCallHead, 0, 0));
-            if (g_btUsbdCallTail == head) break;
-            BtUsbdCallEntry& c = g_btUsbdCalls[g_btUsbdCallTail & (kBtUsbdCallRingCap - 1u)];
-            if (InterlockedCompareExchange(&c.ready, 0, 0) == 0) break;
-            __lwsync();
-            BtUsbdCallEntry copy = c;
-            __lwsync();
-            InterlockedExchange(&c.ready, 0);
-            g_btUsbdCallTail = g_btUsbdCallTail + 1u;
-            ExecuteBtUsbdEntryOnDpc(copy);
-        }
+        BtUsbdCallEntry copy;
+        while (g_btUsbdCalls.TryPop(copy)) ExecuteBtUsbdEntryOnDpc(copy);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     __lwsync();
@@ -1300,77 +1356,95 @@ static void BtUsbdCallDpcRoutine(void* /*dpc*/, void* /*ctx*/, void* /*arg1*/, v
 static void InitBtUsbdDpcSerializer() {
     InterlockedExchange(&g_btUsbdDpcReady, 0);
     InterlockedExchange(&g_btUsbdDrainBusy, 0);
-    InterlockedExchange(&g_btUsbdCallHead, 0);
-    g_btUsbdCallTail = 0;
-    memset(g_btUsbdCalls, 0, sizeof(g_btUsbdCalls));
+    InterlockedExchange(&g_btUsbdSignature, 0);
+    memset(&g_btUsbdCalls, 0, sizeof(g_btUsbdCalls));
     memset(&g_btUsbdDpc, 0, sizeof(g_btUsbdDpc));
 
+    bool signature = false;
     __try {
-        if (*(volatile u32*)0x800D6184u != 0x3D60801Bu ||
-            *(volatile u32*)0x800D618Cu != 0x3BCB8048u ||
-            *(volatile u16*)0x801721D0u != 0x0013u) {
-            LogInfo("[BT] USBD DPC serializer: firma 17559 ausente; usando modo directo compatible.");
-            return;
-        }
+        signature = *(volatile u32*)0x800D6184u == 0x3D60801Bu &&
+                    *(volatile u32*)0x800D618Cu == 0x3BCB8048u &&
+                    *(volatile u16*)0x801721D0u == 0x0013u;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        signature = false;
+    }
+    __try {
         g_pKeInitDpc   = reinterpret_cast<KeInitDpc_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_KE_INIT_DPC));
         g_pKeInsertDpc = reinterpret_cast<KeInsertDpc_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_KE_INSERT_DPC));
         if (!g_pKeInitDpc || !g_pKeInsertDpc) {
+            LogError("[BT] Serializador DPC USBD no disponible (faltan funciones del kernel); llamadas USBD directas.");
             return;
         }
-        const u8 usbdProc = *(volatile u8*)(0x801721D0u + 3u);
+        // Sin la firma no se conoce el DPC de USBD: se parte de su CPU en 17559
+        // (CPU 2, codificada 3) y se corrige con la CPU real de los callbacks.
+        const u8 usbdProc = signature ? *(volatile u8*)(0x801721D0u + 3u) : 3u;
         g_pKeInitDpc(&g_btUsbdDpc, BtUsbdCallDpcRoutine, NULL);
         g_btUsbdDpc.target_processor = usbdProc;
         __lwsync();
+        InterlockedExchange(&g_btUsbdSignature, signature ? 1 : 0);
         InterlockedExchange(&g_btUsbdDpcReady, 1);
-        LogInfo("[BT] Serializador DPC USBD activo (proc=%u); todas las llamadas USBD serializadas.",
-                static_cast<unsigned>(usbdProc));
+        if (signature) {
+            LogInfo("[BT] Serializador DPC USBD activo (proc=%u); todas las llamadas USBD serializadas.",
+                    static_cast<unsigned>(usbdProc));
+        } else {
+            LogInfo("[BT] Serializador DPC USBD activo sin firma 17559 (proc=%u estimado; se ajusta con los callbacks).",
+                    static_cast<unsigned>(usbdProc));
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         InterlockedExchange(&g_btUsbdDpcReady, 0);
     }
 }
 
+static void InsertBtUsbdDpc() {
+    const LONG learned = InterlockedCompareExchange(&g_btUsbdLearnedCpu, 0, 0);
+    if (learned != 0 && g_btUsbdDpc.target_processor != static_cast<u8>(learned) &&
+        g_btUsbdDpc.inserted == 0) {
+        g_btUsbdDpc.target_processor = static_cast<u8>(learned);
+        __lwsync();
+    }
+    g_pKeInsertDpc(&g_btUsbdDpc, NULL, NULL);
+}
+
+// false = no se encolo (cola llena mucho tiempo): nada quedo a medias y quien llama
+// debe liberar su estado. Cerrar y retirar un dispositivo insiste mas, porque USBD
+// se queda esperando esa respuesta.
 static bool PostBtUsbdCall(u32 op, void* node, void* trb, u32 tag,
                             BtUsbdRequest* request = NULL) {
+    BtUsbdCallEntry in;
+    in.ready = 1;
+    in.op = op;
+    in.node = node;
+    in.trb = trb;
+    in.tag = tag;
+    in.gen = static_cast<u32>(BtCurrentAttachGen());
+    in.request = request;
     if (InterlockedCompareExchange(&g_btUsbdDpcReady, 0, 0) == 0 || !g_pKeInsertDpc) {
-        BtUsbdCallEntry direct;
-        direct.ready = 1;
-        direct.op = op;
-        direct.node = node;
-        direct.trb = trb;
-        direct.tag = tag;
-        direct.gen = static_cast<u32>(BtCurrentAttachGen());
-        direct.request = request;
-        ExecuteBtUsbdEntryOnDpc(direct);
+        ExecuteBtUsbdEntryOnDpc(in);
         return true;
     }
 
-    for (int wait = 0; wait < 200; ++wait) {
-        const LONG h = InterlockedCompareExchange(&g_btUsbdCallHead, 0, 0);
-        const u32 t = g_btUsbdCallTail;
-        if (static_cast<u32>(h) - t >= kBtUsbdCallRingCap) {
-            g_pKeInsertDpc(&g_btUsbdDpc, NULL, NULL);
-            Sleep(1);
-            continue;
-        }
-        if (InterlockedCompareExchange(&g_btUsbdCallHead, h + 1, h) == h) {
-            BtUsbdCallEntry& c = g_btUsbdCalls[static_cast<u32>(h) & (kBtUsbdCallRingCap - 1u)];
-            for (int sw = 0; sw < 100 && InterlockedCompareExchange(&c.ready, 0, 0) != 0; ++sw) {
-                g_pKeInsertDpc(&g_btUsbdDpc, NULL, NULL);
-                Sleep(1);
-            }
-            c.op = op;
-            c.node = node;
-            c.trb = trb;
-            c.tag = tag;
-            c.gen = static_cast<u32>(BtCurrentAttachGen());
-            c.request = request;
+    const bool mustArrive = op == BT_USBD_OP_CLOSE_BEGIN || op == BT_USBD_OP_CLOSE_EP_RAW ||
+                            op == BT_USBD_OP_CLOSE_DEFAULT_RAW || op == BT_USBD_OP_REMOVE_COMPLETE_RAW;
+    const int maxWaits = mustArrive ? 2000 : 200;
+    for (int wait = 0; wait < maxWaits;) {
+        const UsbdCallPost r = g_btUsbdCalls.TryPost(in);
+        if (r == USBD_CALL_OK) {
             __lwsync();
-            InterlockedExchange(&c.ready, 1);
-            __lwsync();
-            g_pKeInsertDpc(&g_btUsbdDpc, NULL, NULL);
+            InsertBtUsbdDpc();
             return true;
         }
+        if (r == USBD_CALL_RACE) continue;
+        ++wait;
+        InsertBtUsbdDpc();
+        if (KeGetCurrentIrql360() >= 2u) {
+            // En un DPC no se puede dormir. Si es el de USBD, se hace hueco aqui mismo.
+            if (wait > 1 || GetCurrentProcessorNumber() + 1u != g_btUsbdDpc.target_processor) break;
+            DrainBtUsbdCallsFromDpc();
+            continue;
+        }
+        Sleep(1);
     }
+    InterlockedIncrement(&g_btUsbdCalls.dropped);
     return false;
 }
 
@@ -1463,7 +1537,7 @@ static BtUsbdReportConnectFn ResolveBtReportDeviceConnect() {
     if (g_btReportConnectChecked) return g_pBtReportDeviceConnect;
     g_btReportConnectChecked = true;
     g_pBtReportDeviceConnect = NULL;
-    if (InterlockedCompareExchange(&g_btUsbdDpcReady, 0, 0) == 0) {
+    if (InterlockedCompareExchange(&g_btUsbdSignature, 0, 0) == 0) {
         return NULL;
     }
     const u32 reportAddr = 0x800D7D20u;
@@ -1530,8 +1604,19 @@ static void BtColdLogUnrecognizedTableOnce() {
     }
 }
 
+// Palabra +08h de un driver del kernel: la clase USB que atiende. 0 si no es del kernel.
+static u32 ColdDriverClass(u32 driver) {
+    if (driver < 0x80040000u || driver >= 0x80200000u || (driver & 3u) != 0u ||
+        !IsMemoryAddressValid(reinterpret_cast<const void*>(driver + 8u))) return 0u;
+    return *reinterpret_cast<const volatile u32*>(driver + 8u);
+}
+
 static bool BtColdNodeIsListedHub(void* node) {
     if (!node || ResolveBtReportDeviceConnect() == NULL) return false;
+    // La clase que guarda USBD es la del ultimo aparato, que suele colgar del hub.
+    if (IsMemoryAddressValid(node) &&
+        ColdDriverClass(reinterpret_cast<u32>(static_cast<const BtUsbdDeviceNode17559*>(node)->driverObject)) ==
+            MSW_DRIVER_HUB) return true;
     const u32 tableEnd = kBtUnrecPortTable17559 +
         sizeof(BtUnrecPortEntry17559) * kBtUnrecPortCount - 1u;
     if (!IsMemoryAddressValid(reinterpret_cast<const void*>(kBtUnrecPortTable17559)) ||
@@ -1606,7 +1691,8 @@ static const void* BtResolveInterfaceLevelDriverObject() {
 
 static bool BtColdInspectNodeOwnership(void* hubNode, void* parentNode,
                                        bool& outParentNull, bool& outParentIsIfaceDrv,
-                                       u32& outValidChildren, u32& outClaimedChildren) {
+                                       u32& outValidChildren, u32& outClaimedChildren,
+                                       const BtUsbdDeviceNode17559** outChildren = NULL) {
     outParentNull = false;
     outParentIsIfaceDrv = false;
     outValidChildren = 0u;
@@ -1666,6 +1752,7 @@ static bool BtColdInspectNodeOwnership(void* hubNode, void* parentNode,
                 outClaimedChildren = 1u;
                 return true;
             }
+            if (outChildren) outChildren[outValidChildren] = child;     // 16 como mucho
             ++outValidChildren;
             if (child->driverObject != NULL) {
                 ++outClaimedChildren;
@@ -1853,6 +1940,7 @@ static void SubmitInterruptInFromDpc() {
     __try {
         if (!g_drv.device || g_drv.intrTrb.endpoint == 0 ||
             !g_drv.p_QueueAsyncTransfer ||
+            InterlockedCompareExchange(&g_drv.rxQuiesce, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) {
             return;
@@ -1881,6 +1969,7 @@ static void SubmitBulkInFromDpc() {
     __try {
         if (!g_drv.device || g_drv.bulkInHandle == 0 ||
             !g_drv.p_QueueAsyncTransfer ||
+            InterlockedCompareExchange(&g_drv.rxQuiesce, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) {
             return;
@@ -1902,17 +1991,22 @@ static void SubmitBulkInFromDpc() {
     }
 }
 
+// bulkInArmed e intrArmed se ponen a 0 DESPUES de leer estado, longitud y datos: en
+// cuanto valen 0, el worker puede rearmar y borrar el bufer (con llamadas directas,
+// desde otra CPU).
 static LONG OnBulkInCompleteCb(void* trb, LONG status) {
+    NoteUsbdCallbackCpu();
     if (trb == &g_drv.bulkInTrb && BtIsStaleTrbGen(&g_drv.bulkInTrbGen)) {
         InterlockedIncrement(&g_drv.staleCompletionIgnored);
         DrainBtUsbdCallsFromDpc();
         return 0;
     }
-    InterlockedExchange(&g_drv.bulkInArmed, 0);
+    bool released = false;
     __try {
         if (InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0 ||
             g_drv.device == NULL) {
+            InterlockedExchange(&g_drv.bulkInArmed, 0);
             return 0;
         }
         bool shouldRearm = false;
@@ -1932,14 +2026,12 @@ static LONG OnBulkInCompleteCb(void* trb, LONG status) {
                 // 512 B puede contener varios ACL, un ACL partido o la cola de uno
                 // seguida del inicio del siguiente. El nucleo valida cabecera
                 // (handle/flags/dataLen) y solo entrega paquetes completos.
-                HciUsb_AclReasmFeed(&g_drv.aclReasm, g_drv.bulkRxBuf, static_cast<u16>(n),
+                HciUsb_AclReasmFeed(&g_btRx->aclReasm, g_drv.bulkRxBuf, static_cast<u16>(n),
                                     PushAclFromDpcAdapter, NULL);
             }
-            const LONG occ = InterlockedCompareExchange(&g_drv.aclProd, 0, 0) -
-                             InterlockedCompareExchange(&g_drv.aclCons, 0, 0);
-            if (occ >= (kAclRxRingCap - 8)) {
+            if (BtRx_AclCount(*g_btRx) >= (kAclRxRingCap - 8)) {
                 // Backpressure: no rearmar Bulk IN en DPC hasta que el worker drene.
-                InterlockedExchange(&g_drv.aclBackpressure, 1);
+                InterlockedExchange(&g_btRx->aclBackpressure, 1);
                 shouldRearm = false;
             } else {
                 shouldRearm = true;
@@ -1951,6 +2043,9 @@ static LONG OnBulkInCompleteCb(void* trb, LONG status) {
                 shouldRearm = true;
             }
         }
+        released = true;
+        LF_BARRIER();
+        InterlockedExchange(&g_drv.bulkInArmed, 0);
 
         if (shouldRearm) {
             if (InterlockedCompareExchange(&g_drv.bulkInDepth, 1, 0) != 0) {
@@ -1975,12 +2070,14 @@ static LONG OnBulkInCompleteCb(void* trb, LONG status) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         InterlockedExchange(&g_drv.bulkInDepth, 0);
+        if (!released) InterlockedExchange(&g_drv.bulkInArmed, 0);
     }
     DrainBtUsbdCallsFromDpc();
     return 0;
 }
 
 static LONG OnBulkOutCompleteCb(void* trb, LONG status) {
+    NoteUsbdCallbackCpu();
     int slotIdx = -1;
     if (trb == GetBulkOutTrb(0)) slotIdx = 0;
     else if (trb == GetBulkOutTrb(1)) slotIdx = 1;
@@ -1989,6 +2086,12 @@ static LONG OnBulkOutCompleteCb(void* trb, LONG status) {
         DrainBtUsbdCallsFromDpc();
         return 0;
     }
+    // El estado, antes de liberar el slot: quien espera lo lee en cuanto queda libre.
+    InterlockedExchange(&g_drv.bulkOutStatus, status);
+    if (status != 0 && slotIdx >= 0 && g_drv.bulkOutSlotHandle[slotIdx] != 0u) {
+        InterlockedExchange(&g_drv.bulkOutLostHandle[slotIdx], g_drv.bulkOutSlotHandle[slotIdx]);
+    }
+    LF_BARRIER();
     if (slotIdx == 0) {
         InterlockedExchange(&g_drv.bulkOutSlotBusy[0], 0);
     } else if (slotIdx == 1) {
@@ -1998,7 +2101,6 @@ static LONG OnBulkOutCompleteCb(void* trb, LONG status) {
         InterlockedExchange(&g_drv.bulkOutSlotBusy[1], 0);
         InterlockedExchange(&g_drv.hciInitRetries, 0);
     }
-    InterlockedExchange(&g_drv.bulkOutStatus, status);
     if (InterlockedCompareExchange(&g_drv.bulkOutSlotBusy[0], 0, 0) == 0 &&
         InterlockedCompareExchange(&g_drv.bulkOutSlotBusy[1], 0, 0) == 0) {
         InterlockedExchange(&g_drv.bulkOutPending, 0);
@@ -2099,17 +2201,9 @@ static void OpenHciEndpointsAndStart(void* device, const HciUsbIfInfo& info) {
         GetBulkOutTrb(1)->endpoint = g_drv.bulkOutHandle;
     }
 
-    // Reiniciar reensambladores/anillos del adaptador nuevo.
-    HciUsb_EvtReasmReset(&g_drv.evtReasm);
-    memset(&g_drv.evtReasm, 0, sizeof(g_drv.evtReasm));
-    memset(&g_drv.aclReasm, 0, sizeof(g_drv.aclReasm));
-    InterlockedExchange(&g_drv.evtProd, 0);
-    InterlockedExchange(&g_drv.evtCons, 0);
-    InterlockedExchange(&g_drv.evtDropped, 0);
-    InterlockedExchange(&g_drv.aclProd, 0);
-    InterlockedExchange(&g_drv.aclCons, 0);
-    InterlockedExchange(&g_drv.aclDropped, 0);
-    InterlockedExchange(&g_drv.aclBackpressure, 0);
+    // Reensambladores y anillos del adaptador nuevo (DPC, sin entrada armada aun).
+    BtRx_ResetFromProducer(*g_btRx);
+    BtRx_ClearDropCounters(*g_btRx);
     g_drv.adapterInfo.hciReady = false;
     g_drv.adapterInfo.firmwareState = BT_FW_NOT_ATTEMPTED;
 
@@ -2119,7 +2213,19 @@ static void OpenHciEndpointsAndStart(void* device, const HciUsbIfInfo& info) {
     InterlockedExchange(&g_drv.attachLogPending, 1);
 }
 
+static void FillReadConfigTrb() {
+    memset(g_drv.cfgDescBuf, 0, sizeof(g_drv.cfgDescBuf));
+    g_drv.ctrlTrb.packet.bmRequestType = 0x80u; // Device->Host | Standard | Device
+    g_drv.ctrlTrb.packet.bRequest      = 0x06u; // GET_DESCRIPTOR
+    g_drv.ctrlTrb.packet.wValue        = BT_LE16(0x0200u); // CONFIGURATION
+    g_drv.ctrlTrb.packet.wIndex        = BT_LE16(0u);
+    g_drv.ctrlTrb.packet.wLength       = BT_LE16(static_cast<u16>(sizeof(g_drv.cfgDescBuf)));
+    g_drv.ctrlTrb.trb.buffer        = g_drv.cfgDescBuf;
+    g_drv.ctrlTrb.trb.length        = static_cast<u32>(sizeof(g_drv.cfgDescBuf));
+}
+
 static LONG OnControlCompleteCb(void* trb, LONG status) {
+    NoteUsbdCallbackCpu();
     if (trb == &g_drv.ctrlTrb.trb && BtIsStaleTrbGen(&g_drv.ctrlTrbGen)) {
         InterlockedIncrement(&g_drv.staleCompletionIgnored);
         DrainBtUsbdCallsFromDpc();
@@ -2127,6 +2233,7 @@ static LONG OnControlCompleteCb(void* trb, LONG status) {
     }
     InterlockedExchange(&g_drv.ctrlStatus, status);
     InterlockedExchange(&g_drv.ctrlPending, 0);
+    if (InterlockedCompareExchange(&g_btCtrlEventWanted, 0, 0) != 0) KeSetEvent(&g_btCtrlEvent, 0, FALSE);
 
     __try {
         if (InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
@@ -2137,7 +2244,8 @@ static LONG OnControlCompleteCb(void* trb, LONG status) {
         }
         const LONG stage = InterlockedCompareExchange(&g_drv.stage, 0, 0);
 
-        if (status != 0) {
+        // Un STALL al repetir la configuracion no la quita: se sigue con la que puso USBD.
+        if (status != 0 && !(stage == USB_STAGE_SET_CONFIG && status == static_cast<LONG>(0xC0051004L))) {
             if (stage == USB_STAGE_SET_CONFIG) {
                 InterlockedExchange(&g_drv.lastUsbError, status);
                 InterlockedExchange(&g_drv.stage, USB_STAGE_ERROR);
@@ -2168,14 +2276,7 @@ static LONG OnControlCompleteCb(void* trb, LONG status) {
         if (stage == USB_STAGE_SET_CONFIG) {
             // Leer el configuration descriptor completo para elegir la interfaz
             // HCI real (soporta compuestos, alt settings y allowlist 0xFF).
-            memset(g_drv.cfgDescBuf, 0, sizeof(g_drv.cfgDescBuf));
-            g_drv.ctrlTrb.packet.bmRequestType = 0x80u; // Device->Host | Standard | Device
-            g_drv.ctrlTrb.packet.bRequest      = 0x06u; // GET_DESCRIPTOR
-            g_drv.ctrlTrb.packet.wValue        = BT_LE16(0x0200u); // CONFIGURATION
-            g_drv.ctrlTrb.packet.wIndex        = BT_LE16(0u);
-            g_drv.ctrlTrb.packet.wLength       = BT_LE16(static_cast<u16>(sizeof(g_drv.cfgDescBuf)));
-            g_drv.ctrlTrb.trb.buffer        = g_drv.cfgDescBuf;
-            g_drv.ctrlTrb.trb.length        = static_cast<u32>(sizeof(g_drv.cfgDescBuf));
+            FillReadConfigTrb();
             g_drv.ctrlTrb.trb.flags         = 1;
             g_drv.ctrlTrb.trb.callback      = reinterpret_cast<u32>(OnControlCompleteCb);
             g_drv.ctrlTrb.trb.savedEndpoint = g_drv.ctrlTrb.trb.endpoint;
@@ -2300,18 +2401,20 @@ static LONG OnControlCompleteCb(void* trb, LONG status) {
 }
 
 static LONG OnInterruptCompleteCb(void* trb, LONG status) {
+    NoteUsbdCallbackCpu();
     if (trb == &g_drv.intrTrb && BtIsStaleTrbGen(&g_drv.intrTrbGen)) {
         InterlockedIncrement(&g_drv.staleCompletionIgnored);
         DrainBtUsbdCallsFromDpc();
         return 0;
     }
-    InterlockedExchange(&g_drv.intrArmed, 0);
+    bool released = false;
 
     __try {
         if (InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_drv.reconfiguringEp0, 0, 0) != 0 ||
             g_drv.device == NULL) {
+            InterlockedExchange(&g_drv.intrArmed, 0);
             DrainBtUsbdCallsFromDpc();
             return 0;
         }
@@ -2327,13 +2430,13 @@ static LONG OnInterruptCompleteCb(void* trb, LONG status) {
                 // Fase 2: reensamblado de eventos HCI del chunk Interrupt IN en
                 // el nucleo (multi-evento, fragmentos, relleno de ceros y
                 // contador de descartes por trama invalida).
-                HciUsb_EvtReasmFeed(&g_drv.evtReasm, g_drv.intrRxChunk,
+                HciUsb_EvtReasmFeed(&g_btRx->evtReasm, g_drv.intrRxChunk,
                                     static_cast<u16>(rxLen), PushHciEventFromDpcAdapter, NULL);
             }
             shouldRearm = true;
         } else {
             // Descartar fragmento incompleto si hubo error transitorio y rearmar EP 0x83
-            HciUsb_EvtReasmReset(&g_drv.evtReasm);
+            HciUsb_EvtReasmReset(&g_btRx->evtReasm);
             if (status != static_cast<LONG>(0xC0000120L)) {
                 InterlockedExchange(&g_drv.lastUsbError, status);
                 InterlockedExchange(&g_drv.errorLogPending, 1);
@@ -2343,6 +2446,9 @@ static LONG OnInterruptCompleteCb(void* trb, LONG status) {
                 }
             }
         }
+        released = true;
+        LF_BARRIER();
+        InterlockedExchange(&g_drv.intrArmed, 0);
 
         if (shouldRearm) {
             if (InterlockedCompareExchange(&g_drv.intrDepth, 1, 0) != 0) {
@@ -2364,123 +2470,17 @@ static LONG OnInterruptCompleteCb(void* trb, LONG status) {
             InterlockedExchange(&g_drv.intrDepth, 0);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        HciUsb_EvtReasmReset(&g_drv.evtReasm);
         InterlockedExchange(&g_drv.intrDepth, 0);
+        if (!released) {
+            HciUsb_EvtReasmReset(&g_btRx->evtReasm);
+            InterlockedExchange(&g_drv.intrArmed, 0);
+        }
     }
     DrainBtUsbdCallsFromDpc();
     return 0;
 }
 
-static LONG OnCloseCompleteCb(void* /*trb*/, LONG /*status*/) {
-    const LONG closeGen = InterlockedCompareExchange(&g_drv.closeTrbGen, 0, 0);
-    const LONG curGen = BtCurrentAttachGen();
-    if (closeGen != 0 && curGen != 0 && closeGen != curGen) {
-        InterlockedIncrement(&g_drv.staleCompletionIgnored);
-        DrainBtUsbdCallsFromDpc();
-        return 0;
-    }
-    void* dev = g_drv.device;
-    __try {
-        if (!dev) return 0;
-
-        u32 ep = g_drv.bulkInHandle;
-        if (ep != 0) {
-            g_drv.bulkInHandle = 0;
-            g_drv.bulkInTrb.endpoint = 0;
-            g_drv.closeTrb.endpoint = ep;
-            g_drv.closeTrb.savedEndpoint = ep;
-            g_drv.closeTrb.flags = 1;
-            g_drv.closeTrb.callback = reinterpret_cast<u32>(OnCloseCompleteCb);
-            g_drv.p_CloseEndpoint(dev, &g_drv.closeTrb.endpoint);
-            return 0;
-        }
-
-        ep = g_drv.bulkOutHandle;
-        if (ep != 0) {
-            g_drv.bulkOutHandle = 0;
-            GetBulkOutTrb(0)->endpoint = 0;
-            GetBulkOutTrb(1)->endpoint = 0;
-            g_drv.closeTrb.endpoint = ep;
-            g_drv.closeTrb.savedEndpoint = ep;
-            g_drv.closeTrb.flags = 1;
-            g_drv.closeTrb.callback = reinterpret_cast<u32>(OnCloseCompleteCb);
-            g_drv.p_CloseEndpoint(dev, &g_drv.closeTrb.endpoint);
-            return 0;
-        }
-
-        ep = g_drv.intrTrb.endpoint;
-        if (ep != 0) {
-            g_drv.intrTrb.endpoint = 0;
-            g_drv.closeTrb.endpoint = ep;
-            g_drv.closeTrb.savedEndpoint = ep;
-            g_drv.closeTrb.flags = 1;
-            g_drv.closeTrb.callback = reinterpret_cast<u32>(OnCloseCompleteCb);
-            g_drv.p_CloseEndpoint(dev, &g_drv.closeTrb.endpoint);
-            return 0;
-        }
-
-        ep = g_drv.ctrlTrb.trb.endpoint;
-        if (ep != 0) {
-            g_drv.ctrlTrb.trb.endpoint = 0;
-            g_drv.closeTrb.endpoint = ep;
-            g_drv.closeTrb.savedEndpoint = ep;
-            g_drv.closeTrb.flags = 1;
-            g_drv.closeTrb.callback = reinterpret_cast<u32>(OnCloseCompleteCb);
-            g_drv.p_CloseDefaultEndpoint(dev, &g_drv.closeTrb.endpoint);
-            return 0;
-        }
-
-        BtSetActiveDevice(NULL);
-        InterlockedExchange(&g_drv.resetReenumPending, 0);
-        InterlockedExchange(&g_drv.hciReadyStableSinceMs, 0);
-        g_drv.adapterInfo.usbAttached = false;
-        g_drv.adapterInfo.hciReady = false;
-        g_drv.adapterInfo.matchedInterface = 0xFFu;
-        g_drv.adapterInfo.firmwareState = BT_FW_NOT_ATTEMPTED;
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "NO ADAPTER");
-        g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
-        g_drv.adapterInfo.reasonText[0] = '\0';
-        InterlockedExchange(&g_drv.intrArmed, 0);
-        InterlockedExchange(&g_drv.intrDepth, 0);
-        InterlockedExchange(&g_drv.intrAgain, 0);
-        InterlockedExchange(&g_drv.intrArmPosted, 0);
-        InterlockedExchange(&g_drv.bulkInArmed, 0);
-        InterlockedExchange(&g_drv.bulkInArmPosted, 0);
-        InterlockedExchange(&g_drv.ctrlPending, 0);
-        InterlockedExchange(&g_drv.bulkOutPending, 0);
-        InterlockedExchange(&g_drv.bulkOutSlotBusy[0], 0);
-        InterlockedExchange(&g_drv.bulkOutSlotBusy[1], 0);
-        InterlockedExchange(&g_drv.removing, 0);
-        InterlockedExchange(&g_drv.removeCloseStarted, 0);
-        InterlockedExchange(&g_drv.deviceAttachLock, 0);
-        InterlockedExchange(&g_drv.attachedViaColdBoot, 0);
-        InterlockedExchange(&g_drv.lastInquiryTimedOut, 0);
-        InterlockedExchange(&g_drv.stage, USB_STAGE_NONE);
-        const bool hasPendingNew = (InterlockedCompareExchange(&g_drv.pendingAttachFlag, 0, 0) != 0) ||
-                                   (g_drv.pendingAttachDevice != NULL);
-        if (hasPendingNew) {
-            LogInfo("[BT] Nodo anterior cerrado limpiamente; transicion al AddDevice pendiente sin FAST_PROBE.");
-        } else {
-            InterlockedExchange(&g_drv.detachLogPending, 1);
-        }
-        InterlockedExchange(&g_drv.adapterChangedForUi, 1);
-        if (g_drv.p_RemoveDeviceComplete) {
-            g_drv.p_RemoveDeviceComplete(dev);
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        BtSetActiveDevice(NULL);
-        InterlockedExchange(&g_drv.hciReadyStableSinceMs, 0);
-        InterlockedExchange(&g_drv.removing, 0);
-        InterlockedExchange(&g_drv.removeCloseStarted, 0);
-        InterlockedExchange(&g_drv.deviceAttachLock, 0);
-        InterlockedExchange(&g_drv.stage, USB_STAGE_NONE);
-        if (dev && g_drv.p_RemoveDeviceComplete) {
-            g_drv.p_RemoveDeviceComplete(dev);
-        }
-    }
-    DrainBtUsbdCallsFromDpc();
-    return 0;
-}
+#include "bt_remove.h"
 
 // Filtro Fail-Safe estricto en DPC (UsbdMatchDevice):
 // - Rechaza inmediatamente VID 0x045E (Wi-Fi, Kinect, mandos Microsoft)
@@ -2599,6 +2599,11 @@ static u32 UsbdMatchDeviceCb(
         const u16 vid = BT_LE16(devDesc->idVendor);
         const u16 pid = BT_LE16(devDesc->idProduct);
 
+        // Informe de dispositivo: apuntar lo que USBD ofrece, se reclame o no.
+        DevReport_NoteMatch(candidateDesc, reinterpret_cast<const u8*>(devDesc));
+        // Volcado [WIFI-USB] y reparto de combos: solo copia, no decide nada.
+        UsbCombo_NoteMatch(candidateDesc, reinterpret_cast<const u8*>(devDesc));
+
         // GIP (Xbox One / Series X|S por CABLE): VID 0x045E, interfaz
         // vendor FF/47/D0 en ifNumber 0. NO debe caer en el rechazo de
         // Microsoft; se deja pasar al driver HID para reclamarlo y decodificar
@@ -2637,10 +2642,40 @@ static u32 UsbdMatchDeviceCb(
             return 0;
         }
 
+        // 1b. Unica excepcion al rechazo de almacenamiento: adaptadores Wi-Fi de
+        // la tabla que arrancan como unidad USB (Msw_Decide). Una memoria USB
+        // del usuario nunca entra aqui.
+        if (UsbModeSwitch_MatchInterface(candidateDesc, vid, pid)) {
+            return 1;
+        }
+#if ANYLINK_WIFI_AIC
+        // 1c. ROM del AIC8800D80: su Bluetooth no existe hasta cargarle firmware.
+        if (AicBoot_MatchInterface(candidateDesc, vid, pid)) {
+            return 1;
+        }
+        // 1d. Ya en marcha: su interfaz Wi-Fi, solo con wifi=1. La Bluetooth sigue
+        // el camino de siempre.
+        if (AicWifiUsb_MatchInterface(candidateDesc, vid, pid)) {
+            return 1;
+        }
+        const bool aicRunning = UsbCombo_IsRunningAic(vid, pid, candidateDesc[5],
+                                                      candidateDesc[6], candidateDesc[7]);
+#else
+        const bool aicRunning = false;
+#endif
+        // 1e. Interfaz Wi-Fi de los demas chips con driver, tambien solo con wifi=1.
+        if (WifiPort_MatchInterface(candidateDesc, vid, pid)) {
+            return 1;
+        }
+        // 1f. Red de un movil con el anclaje USB encendido, solo con usb_tether=1.
+        if (UsbTether_MatchInterface(candidateDesc, reinterpret_cast<const u8*>(devDesc))) {
+            return 1;
+        }
+
         // 2. RECHAZO ABSOLUTO: Mass Storage 0x08 (a nivel dispositivo o interfaz)
-        // Detectar AICSemi AIC8800D80 en modo almacenamiento (#38) para mostrar
-        // un mensaje claro en el Manager (sin reclamar ni inventar mode-switch).
-        if (UsbFilter_IsAicSemiStorage(vid, pid, devDesc->bDeviceClass) ||
+        // AICSemi AIC8800D80 en modo almacenamiento (#38) que no se va a cambiar
+        // (usb_modeswitch=0 o intentos agotados): mensaje claro en el Manager.
+        if ((!aicRunning && UsbFilter_IsAicSemiStorage(vid, pid, devDesc->bDeviceClass)) ||
             (vid == 0x368Bu && pid == 0x8D81u && candidateDesc[5] == USB_CLASS_MASS_STORAGE)) {
             const u32 sig = (static_cast<u32>(vid) << 16) | pid;
             if (static_cast<u32>(g_drv.aicSemiObsSig) != sig) {
@@ -2695,11 +2730,16 @@ static u32 UsbdMatchDeviceCb(
         // el driver nativo sigue atendiendo teclado/raton/mando. Solo se registra
         // VID/PID/subclase/protocolo para diagnostico y para la futura inyeccion.
         if (candidateDesc[5] == 0x03u) {
+            // Frenado por bucle (#55): no repetir [HID-OBS] en cada intento.
+            if (HidUsb_IsLoopBlocked(vid, pid)) return 0;
             g_drv.hidObsVid   = vid;
             g_drv.hidObsPid   = pid;
             g_drv.hidObsSub   = candidateDesc[6];
             g_drv.hidObsProto = candidateDesc[7];
             InterlockedExchange(&g_drv.hidObsPending, 1);
+            if (NewDev_IsUnknownHid(vid, pid, candidateDesc[5], candidateDesc[7])) {
+                NewDev_NoteMatch(NEWDEV_HID, candidateDesc, reinterpret_cast<const u8*>(devDesc));
+            }
             return 0;
         }
 
@@ -2717,7 +2757,17 @@ static u32 UsbdMatchDeviceCb(
         u8 matchSource = 0;
         if (!HciUsb_MatchesInterface(vid, pid, candidateDesc[5], candidateDesc[6],
                                      candidateDesc[7], candidateDesc[3], &matchSource)) {
+            // Un Ethernet de la tabla que no se ha reclamado (otro en uso, o apagado) no es desconocido.
+            if (UsbEnet_IsSupported(candidateDesc, reinterpret_cast<const unsigned char*>(devDesc))) return 0;
+            UsbCombo_NoteUnclaimed(candidateDesc, reinterpret_cast<const u8*>(devDesc));
+            if (UsbCombo_WorthReporting(vid, candidateDesc[5], candidateDesc[6]) && !UsbCombo_IsWifiRelated(vid, pid) &&
+                Tether_KindOf(candidateDesc[5], candidateDesc[6], candidateDesc[7]) == TETHER_NONE) {
+                NewDev_NoteMatch(NEWDEV_WIRELESS, candidateDesc, reinterpret_cast<const u8*>(devDesc));
+            }
             return 0;
+        }
+        if (NewDev_IsUnknownBt(vid, pid)) {
+            NewDev_NoteMatch(NEWDEV_BLUETOOTH, candidateDesc, reinterpret_cast<const u8*>(devDesc));
         }
         // Guard 2: en allowlist la interfaz debe declarar los 3 endpoints HCI
         // (Interrupt IN + Bulk IN + Bulk OUT). Evita reclamar una interfaz de
@@ -2857,15 +2907,11 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice,
         memset(&g_drv.closeTrb, 0, sizeof(g_drv.closeTrb));
         g_drv.bulkInHandle  = 0;
         g_drv.bulkOutHandle = 0;
-        memset(&g_drv.evtReasm, 0, sizeof(g_drv.evtReasm));
-        memset(&g_drv.aclReasm, 0, sizeof(g_drv.aclReasm));
-        InterlockedExchange(&g_drv.evtProd, 0);
-        InterlockedExchange(&g_drv.evtCons, 0);
-        InterlockedExchange(&g_drv.evtDropped, 0);
-        InterlockedExchange(&g_drv.aclProd, 0);
-        InterlockedExchange(&g_drv.aclCons, 0);
-        InterlockedExchange(&g_drv.aclDropped, 0);
-        InterlockedExchange(&g_drv.aclBackpressure, 0);
+        // Los anillos y reensambladores se reinician en el DPC, en
+        // OpenHciEndpointsAndStart, justo antes de armar la entrada.
+        InterlockedExchange(&g_drv.rxQuiesce, 0);
+        InterlockedExchange(&g_drv.bulkOutLostHandle[0], 0);
+        InterlockedExchange(&g_drv.bulkOutLostHandle[1], 0);
         InterlockedExchange(&g_drv.intrArmed, 0);
         InterlockedExchange(&g_drv.intrDepth, 0);
         InterlockedExchange(&g_drv.intrAgain, 0);
@@ -2892,6 +2938,7 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice,
         g_drv.adapterInfo.devClass         = devClass;
         g_drv.adapterInfo.devSubClass      = dd->bDeviceSubClass;
         g_drv.adapterInfo.devProtocol      = dd->bDeviceProtocol;
+        g_drv.adapterInfo.bcdDevice        = BT_LE16(dd->bcdDevice);
         g_drv.adapterInfo.matchedInterface = ifNum;
         g_drv.adapterInfo.matchedAltSetting = matchAlt;
         g_drv.adapterInfo.matchedBy        = matchBy ? matchBy : static_cast<u8>(BT_DETECT_CLASS);
@@ -2989,7 +3036,8 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice,
             g_drv.p_AddDeviceComplete(device, STATUS_SUCCESS);
         }
 
-        // Paso USB estándar: SET_CONFIGURATION (1) sobre EP0
+        // USBD ya configuro el adaptador al enumerarlo. SET_CONFIGURATION (1) solo al tomar en
+        // frio un nodo antiguo, para que los dos lados vuelvan a contar desde DATA0.
         g_drv.ctrlTrb.packet.bmRequestType = 0x00u;
         g_drv.ctrlTrb.packet.bRequest      = 0x09u;
         g_drv.ctrlTrb.packet.wValue        = BT_LE16(1u);
@@ -2998,11 +3046,23 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice,
 
         g_drv.ctrlTrb.trb.buffer        = NULL;
         g_drv.ctrlTrb.trb.length        = 0;
+        LONG firstStage = USB_STAGE_SET_CONFIG;
+        // Recien enumerado, o combo con el Wi-Fi abierto: repetirla reiniciaria tambien los
+        // endpoints del Wi-Fi. Se empieza por leer el descriptor.
+        bool configured = fromUsbdAddDevice || completeUsbdAdd != NULL ||
+            UsbComboHold_WifiOpen(g_usbComboHold, UsbCombo_Key(vid, pid));
+#if ANYLINK_WIFI_AIC
+        configured = configured || AicWifi_IsRunningId(vid, pid);
+#endif
+        if (configured) {
+            FillReadConfigTrb();
+            firstStage = USB_STAGE_READ_CONFIG;
+        }
         g_drv.ctrlTrb.trb.flags         = 1;
         g_drv.ctrlTrb.trb.callback      = reinterpret_cast<u32>(OnControlCompleteCb);
         g_drv.ctrlTrb.trb.savedEndpoint = g_drv.ctrlTrb.trb.endpoint;
 
-        InterlockedExchange(&g_drv.stage, USB_STAGE_SET_CONFIG);
+        InterlockedExchange(&g_drv.stage, firstStage);
         InterlockedExchange(&g_drv.ctrlPending, 1);
         BtTagTrbGen(&g_drv.ctrlTrbGen);
         if (fromUsbdAddDevice) {
@@ -3191,6 +3251,24 @@ static void UsbdAddDeviceCb(void* device) {
         return;
     }
 
+    if (UsbModeSwitch_TryAddDevice(device, vid, pid)) {
+        return;
+    }
+#if ANYLINK_WIFI_AIC
+    if (AicBoot_TryAddDevice(device, vid, pid)) {
+        return;
+    }
+    if (AicWifiUsb_TryAddDevice(device, vid, pid)) {
+        return;
+    }
+#endif
+    if (WifiPort_TryAddDevice(device, vid, pid)) {
+        return;
+    }
+    if (UsbTether_TryAddDevice(device, vid, pid)) {
+        return;
+    }
+
     ColdState_ResetOnHotplug();
 
     const int ajKind = AmpJack_ConsumePendingMatch(vid, pid);
@@ -3294,7 +3372,9 @@ static LONG OnColdCtrlCompleteCb(void* /*trb*/, LONG status) {
 
 // Lectura HW EP0 de solo lectura (GET_DESCRIPTOR) en nodos NO reclamados.
 // Usa TRB y buffer alineados a 128 B dedicados y cierra EP0 siempre.
-static bool ColdBootReadDescriptorEp0(void* devNode, u16 wValue, u8* out, u16 cap) {
+static bool ColdBootReadDescriptorEp0(void* devNode, u16 wValue, u8* out, u16 cap,
+                                      u8 bmRequestType = 0x80u, u16 wIndex = 0u,
+                                      u16* outGot = NULL) {
     if (!devNode || !out || cap < 9u || !g_drv.p_OpenDefaultEndpoint ||
         !g_drv.p_QueueAsyncTransfer) {
         return false;
@@ -3317,15 +3397,18 @@ static bool ColdBootReadDescriptorEp0(void* devNode, u16 wValue, u8* out, u16 ca
     g_coldCtrlTrb.trb.length        = cap;
     g_coldCtrlTrb.trb.flags         = 1;
     g_coldCtrlTrb.trb.callback      = reinterpret_cast<u32>(OnColdCtrlCompleteCb);
-    g_coldCtrlTrb.packet.bmRequestType = 0x80u;
+    g_coldCtrlTrb.packet.bmRequestType = bmRequestType;
     g_coldCtrlTrb.packet.bRequest      = 0x06u;
     g_coldCtrlTrb.packet.wValue        = BT_LE16(wValue);
-    g_coldCtrlTrb.packet.wIndex        = BT_LE16(0u);
+    g_coldCtrlTrb.packet.wIndex        = BT_LE16(wIndex);
     g_coldCtrlTrb.packet.wLength       = BT_LE16(cap);
 
     InterlockedExchange(&g_coldCtrlStatus, 0);
     InterlockedExchange(&g_coldCtrlPending, 1);
-    PostBtUsbdCall(BT_USBD_OP_QUEUE_RAW, devNode, &g_coldCtrlTrb, BT_USBD_TAG_NONE);
+    if (!PostBtUsbdCall(BT_USBD_OP_QUEUE_RAW, devNode, &g_coldCtrlTrb, BT_USBD_TAG_NONE)) {
+        InterlockedExchange(&g_coldCtrlPending, 0);
+        InterlockedExchange(&g_coldCtrlStatus, static_cast<LONG>(STATUS_UNSUCCESSFUL));
+    }
 
     DWORD elapsed = 0;
     while (InterlockedCompareExchange(&g_coldCtrlPending, 0, 0) != 0 && elapsed < 400u) {
@@ -3357,7 +3440,12 @@ static bool ColdBootReadDescriptorEp0(void* devNode, u16 wValue, u8* out, u16 ca
             closeWait += 5u;
         }
     }
-    return completed && InterlockedCompareExchange(&g_coldCtrlStatus, 0, 0) == 0;
+    const bool ok = completed && InterlockedCompareExchange(&g_coldCtrlStatus, 0, 0) == 0;
+    if (outGot) {
+        const u32 got = g_coldCtrlTrb.trb.length;
+        *outGot = ok ? static_cast<u16>(got < cap ? got : cap) : 0u;
+    }
+    return ok;
 }
 
 static bool ColdBootReadDeviceDescriptor(void* devNode, UsbDeviceDescriptor& outDd) {
@@ -3424,6 +3512,7 @@ static bool IsColdBootBtCandidate(void* devNode, const UsbDeviceDescriptor* dd,
     if (ColdBootReadConfigDescriptor(devNode, cfg, sizeof(cfg))) {
         const u16 total = static_cast<u16>(cfg[2] | (static_cast<u16>(cfg[3]) << 8));
         const u16 limit = (total >= 9u && total <= sizeof(cfg)) ? total : static_cast<u16>(sizeof(cfg));
+        UsbCombo_NoteConfig(reinterpret_cast<const u8*>(dd), cfg, limit);
         const u8 wantIf = (hasDp && dp.interfaceNumber != 0xFFu) ? dp.interfaceNumber : 0xFFu;
         const u8 wantAlt = (hasDp && dp.altSetting != 0xFFu) ? dp.altSetting : 0xFFu;
         HciUsbIfInfo info;
@@ -3451,6 +3540,8 @@ static bool IsColdBootBtCandidate(void* devNode, const UsbDeviceDescriptor* dd,
     return false;
 }
 
+// Si no reconoce ninguno (NULL), en outHub, outPort y outDepth queda el primer puerto aparcado
+// que no contesto, si aun no se reoferto.
 static void* FindColdBootBtNodeInHub(void* hubNode, u32 ctrlIdx, int depth,
                                      void*& outHub, u32& outPort, int& outDepth,
                                      UsbDeviceDescriptor& outDd, bool& outHasDd,
@@ -3570,6 +3661,11 @@ static void* FindColdBootBtNodeInHub(void* hubNode, u32 ctrlIdx, int depth,
         UsbDeviceDescriptor hwDd;
         memset(&hwDd, 0, sizeof(hwDd));
         const bool hwOk = ColdBootReadDeviceDescriptor(devNode, hwDd);
+        if (outHub == NULL && g_btColdUnknown.ShouldReoffer(ctrlIdx, depth, port, inUnrec, hwOk)) {
+            outHub     = hubNode;
+            outPort    = port;
+            outDepth   = depth;
+        }
         const UsbDeviceDescriptor* dd = hwOk ? &hwDd : (cachedValid ? cachedDd : NULL);
         if (!dd) {
             if (InterlockedCompareExchange(&g_drv.coldProbeAttempts, 0, 0) <= 1)
@@ -3725,6 +3821,41 @@ static void EnterColdFaultCooldown(u32 ms) {
             static_cast<unsigned>(ms));
 }
 
+// Espera acotada a que una transferencia cancelada termine de verdad.
+static bool WaitBtIdle(volatile LONG* a, volatile LONG* b, DWORD limitMs) {
+    for (DWORD w = 0u; w < limitMs; w += 10u) {
+        if (LfLoad(a) == 0 && LfLoad(b) == 0) return true;
+        Sleep(10);
+    }
+    return LfLoad(a) == 0 && LfLoad(b) == 0;
+}
+
+// Deja la recepcion en limpio sin tocarla mientras USBD pueda escribir. Con el
+// serializador lo hace el propio DPC de USBD, donde no hay ningun callback a medias;
+// con llamadas directas, solo tras confirmar que la entrada paro. false = no se toco
+// nada (hay que reintentar).
+static bool ResetBtRxSafely() {
+    if (LfLoad(&g_btUsbdDpcReady) != 0) {
+        bool posted = false;
+        return WaitBtUsbdCall(BT_USBD_OP_RESET_RX, BtGetActiveDevice(), NULL,
+                              BT_USBD_TAG_NONE, posted) == STATUS_SUCCESS;
+    }
+    InterlockedExchange(&g_drv.rxQuiesce, 1);
+    if (LfLoad(&g_drv.intrArmed) != 0) {
+        PostBtUsbdCall(BT_USBD_OP_CANCEL_BT, g_drv.device, &g_drv.intrTrb, BT_USBD_TAG_NONE);
+    }
+    if (LfLoad(&g_drv.bulkInArmed) != 0) {
+        PostBtUsbdCall(BT_USBD_OP_CANCEL_BT, g_drv.device, &g_drv.bulkInTrb, BT_USBD_TAG_NONE);
+    }
+    const bool idle = WaitBtIdle(&g_drv.intrArmed, &g_drv.bulkInArmed, 500u);
+    if (idle) BtRx_ResetFromProducer(*g_btRx);
+    InterlockedExchange(&g_drv.rxQuiesce, 0);
+    return idle;
+}
+
+// Solo la usa el worker: el ultimo intento no pudo limpiar la recepcion.
+static bool g_btRxResetOwed = false;
+
 static void RecoverHciOnceInner() {
 #ifdef _XBOX
     if (!g_drv.device) return;
@@ -3732,8 +3863,12 @@ static void RecoverHciOnceInner() {
     const DWORD now = AnyLink_NowMs();
     const DWORD cdUntil = static_cast<DWORD>(InterlockedCompareExchange(&g_drv.hciRecoverCooldownUntilMs, 0, 0));
     if (cdUntil != 0u && static_cast<LONG>(now - cdUntil) < 0) return;
-    if (g_drv.lastRecoverTick != 0u && (now - g_drv.lastRecoverTick) < 1500u) return;
+    if (g_drv.lastRecoverTick != 0u && (now - g_drv.lastRecoverTick) < 1500u) {
+        if (g_btRxResetOwed) InterlockedExchange(&g_drv.recoverRequested, 1);
+        return;
+    }
     g_drv.lastRecoverTick = now;
+    g_btRxResetOwed = false;
 
     const LONG attempt = InterlockedIncrement(&g_drv.hciRecoverAttempts);
     g_drv.hciRecoverLastMs = now;
@@ -3761,18 +3896,27 @@ static void RecoverHciOnceInner() {
     LogInfo("[BT-RECOVER] Intento %ld/3: reinicio completo de HCI y recarga de firmware si aplica.",
             static_cast<long>(attempt));
     __try {
+        // Las salidas pendientes se cancelan y se espera a que terminen. Si alguna no
+        // termina, su TRB y su bufer siguen marcados como ocupados y nadie los reutiliza.
+        for (u32 i = 0u; i < 2u; ++i) {
+            if (LfLoad(&g_drv.bulkOutSlotBusy[i]) != 0) {
+                PostBtUsbdCall(BT_USBD_OP_CANCEL_BT, g_drv.device, GetBulkOutTrb(i), BT_USBD_TAG_NONE);
+            }
+        }
+        if (!WaitBtIdle(&g_drv.bulkOutSlotBusy[0], &g_drv.bulkOutSlotBusy[1], 500u)) {
+            LogError("[BT-RECOVER] Una transferencia de salida no termino al cancelarla; su bufer queda apartado.");
+        }
         g_drv.btStack.CancelOrDisconnect();
+        if (!ResetBtRxSafely()) {
+            g_btRxResetOwed = true;
+            InterlockedExchange(&g_drv.recoverRequested, 1);
+            LogError("[BT-RECOVER] La recepcion USB no se pudo parar; no se toca su memoria y se reintentara.");
+            return;
+        }
         g_drv.btStack.Reset();
         g_drv.btStack.ResetHidState();
-        BtHid_Reset();
+        ResetBtPads();
         ResetAclTxQueues();
-        HciUsb_EvtReasmReset(&g_drv.evtReasm);
-        memset(&g_drv.aclReasm, 0, sizeof(g_drv.aclReasm));
-        InterlockedExchange(&g_drv.evtProd, 0);
-        InterlockedExchange(&g_drv.evtCons, 0);
-        InterlockedExchange(&g_drv.aclProd, 0);
-        InterlockedExchange(&g_drv.aclCons, 0);
-        InterlockedExchange(&g_drv.aclBackpressure, 0);
         InterlockedExchange(&g_drv.scanning, 0);
         InterlockedExchange(&g_drv.lastInquiryTimedOut, 0);
         InterlockedExchange(&g_drv.bulkOutFailStreak, 0);
@@ -3799,6 +3943,7 @@ static void RecoverHciOnceInner() {
 
 static void RecoverHciOnce() {
     BtColdRecoverScope coldRecoverScope;
+    Health_Beat(HT_BT, "recuperacion HCI");
     RecoverHciOnceInner();
 }
 
@@ -3846,6 +3991,8 @@ static void ScanCold24GHzInHub(void* hubNode, u32 ctrlIdx, int depth,
         const bool is24 = UsbFilter_IsColdBoot24GHzAllowlisted(vid, pid);
         const bool isWired = !is24 && UsbFilter_IsColdBootHidControllerAllowlisted(vid, pid);
         if (!is24 && !isWired) continue;
+        // Frenado por bucle (#55): no re-enumerar ni repetir avisos.
+        if (HidUsb_IsLoopBlocked(vid, pid)) continue;
         // Nunca resetear un receptor que ya esta reclamado/funcionando.
         if (HidUsb_IsDevice(devNode) || HidUsb_HasActiveVidPid(vid, pid) ||
             UsbAudio_IsDevice(devNode) || devNode == BtGetActiveDevice()) {
@@ -3868,6 +4015,121 @@ static void ScanCold24GHzInHub(void* hubNode, u32 ctrlIdx, int depth,
                 static_cast<unsigned>(ctrlIdx), static_cast<unsigned>(port), depth,
                 static_cast<unsigned>(vid), static_cast<unsigned>(pid));
     }
+}
+
+// Informe de dispositivo (6.0 fase 3): barrido de puertos en el hilo BT. EP0
+// solo se abre en nodos sin driver, con la misma comprobacion que el barrido en
+// frio; nunca se resetea nada.
+static bool DevReportNodeRead(void* node, u8 bmRequestType, u16 wValue, u16 wIndex,
+                              u8* buf, u16 len, u16* got) {
+    return ColdBootReadDescriptorEp0(node, wValue, buf, len, bmRequestType, wIndex, got);
+}
+
+struct DevReportScan {
+    DevReportPort ports[kDevReportMaxPorts];
+    int   count;
+    u16   probeVid;
+    u16   probePid;
+    void* probeNode;
+};
+
+static void DevReportScanHub(void* hubNode, u32 ctrlIdx, int depth, DevReportScan& scan) {
+    for (u32 port = 0u; port < 8u && scan.count < kDevReportMaxPorts; ++port) {
+        void* node = NULL;
+        __try { node = g_drv.p_GetPortDeviceNode(hubNode, port); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { node = NULL; }
+        DevReportPort& p = scan.ports[scan.count++];
+        memset(&p, 0, sizeof(p));
+        p.ctrl = static_cast<u8>(ctrlIdx);
+        p.port = static_cast<u8>(port);
+        p.depth = static_cast<u8>(depth);
+        if (!node || !IsMemoryAddressValid(node)) continue;
+
+        const UsbDeviceDescriptor* cached = NULL;
+        __try { cached = g_drv.p_GetDeviceDescriptor(node); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { cached = NULL; }
+        if (cached && (!IsMemoryAddressValid(cached) || cached->bDescriptorType != 1u)) cached = NULL;
+
+        u8 owner = DEVREP_OWNER_NONE;
+        if (node == BtGetActiveDevice()) owner = DEVREP_OWNER_BT;
+        else if (HidUsb_IsDevice(node)) owner = DEVREP_OWNER_HID;
+        else if (UsbAudio_IsDevice(node)) owner = DEVREP_OWNER_AUDIO;
+        else if (UsbEnet_IsDevice(node)) owner = DEVREP_OWNER_ETH;
+        else if (AmpJack_IsDevice(node)) owner = DEVREP_OWNER_AMPJACK;
+        else if (UsbModeSwitch_IsDevice(node) || WifiPort_IsDevice(node) || UsbTether_IsDevice(node)) owner = DEVREP_OWNER_FOREIGN;
+#if ANYLINK_WIFI_AIC
+        else if (AicBoot_IsDevice(node) || AicWifiUsb_IsDevice(node)) owner = DEVREP_OWNER_FOREIGN;
+#endif
+
+        const bool isHub = (cached && cached->bDeviceClass == 0x09u) || BtColdNodeIsListedHub(node);
+        if (isHub) {
+            owner = DEVREP_OWNER_HUB;
+        } else if (owner == DEVREP_OWNER_NONE) {
+            bool parentNull = false, parentIsIfaceDrv = false;
+            u32 validChildren = 0u, claimedChildren = 0u;
+            const bool ownOk = BtColdInspectNodeOwnership(
+                hubNode, node, parentNull, parentIsIfaceDrv, validChildren, claimedChildren);
+            if (!ownOk || !BtNodeVerify_CanProbeColdEp0(
+                    parentNull, parentIsIfaceDrv, validChildren, claimedChildren, false)) {
+                owner = DEVREP_OWNER_FOREIGN;
+            }
+        }
+        p.owner = owner;
+
+        UsbDeviceDescriptor hw;
+        const bool hwOk = owner == DEVREP_OWNER_NONE && ColdBootReadDeviceDescriptor(node, hw);
+        const UsbDeviceDescriptor* dd = hwOk ? &hw : cached;
+        if (dd) {
+            p.vid = BT_LE16(dd->idVendor);
+            p.pid = BT_LE16(dd->idProduct);
+            p.devClass = dd->bDeviceClass;
+            p.fromCache = hwOk ? 0u : 1u;
+        }
+        if (owner == DEVREP_OWNER_NONE && dd && !scan.probeNode &&
+            p.vid == scan.probeVid && p.pid == scan.probePid &&
+            p.devClass != USB_CLASS_MASS_STORAGE) {
+            scan.probeNode = node;
+        }
+        if (isHub && depth < 3) DevReportScanHub(node, ctrlIdx, depth + 1, scan);
+    }
+}
+
+static void ServiceDeviceReportScan() {
+    u16 vid = 0u;
+    u16 pid = 0u;
+    if (!DevReport_WantsPortScan(vid, pid)) return;
+    static DevReportScan scan;
+    memset(&scan, 0, sizeof(scan));
+    scan.probeVid = vid;
+    scan.probePid = pid;
+    bool scanned = false;
+    if (g_drv.p_GetRootHubDeviceNode && g_drv.p_GetPortDeviceNode && g_drv.p_GetDeviceDescriptor) {
+        if (UsbCold_IsBlocked(USB_COLD_OWNER_BT)) return; // reintentar en la vuelta siguiente
+        UsbColdOwnerHold coldHold(USB_COLD_OWNER_BT);
+        if (!coldHold.AcquireWait(200u)) return;
+        void* seenRoots[4];
+        int seenCount = 0;
+        for (u32 c = 0u; c < 4u; ++c) {
+            void* rh = NULL;
+            __try { rh = g_drv.p_GetRootHubDeviceNode(c); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { rh = NULL; }
+            if (!rh || !IsMemoryAddressValid(rh)) continue;
+            bool dup = false;
+            for (int r = 0; r < seenCount; ++r) {
+                if (seenRoots[r] == rh) { dup = true; break; }
+            }
+            if (dup) continue;
+            if (seenCount < 4) seenRoots[seenCount++] = rh;
+            DevReportScanHub(rh, c, 0, scan);
+        }
+        if (scan.probeNode && (vid != 0u || pid != 0u)) {
+            DevReport_ReadUsbDescriptors(DevReportNodeRead, scan.probeNode);
+        }
+        coldHold.Release();
+        scanned = true;
+    }
+    DevReport_DescriptorsDone();
+    DevReport_PortScanDone(scan.ports, scanned ? scan.count : 0);
 }
 
 static void ProbeAndResetColdBoot24GHzDonglesOnce() {
@@ -3918,6 +4180,386 @@ static void ProbeAndResetColdBoot24GHzDonglesOnce() {
     coldHold.Release();
 }
 
+// Antes de reiniciar o reconfigurar un adaptador doble: su Wi-Fi suelta los
+// endpoints y espera a que el Bluetooth vuelva (usb_combo_hold.h). En los demas no
+// hace nada. No llamar con el turno del EP0 cogido: el Wi-Fi lo necesita para cerrar.
+static void HoldComboWifi(u16 vid, u16 pid) {
+    const LONG key = UsbCombo_Key(vid, pid);
+    const u32 t0 = AnyLink_NowMs();
+    if (!UsbComboHold_Begin(g_usbComboHold, key, t0)) return;
+    LogInfo("[BT-RECOVER] %04X:%04X tambien lleva el Wi-Fi: se para antes de reiniciarlo.",
+            static_cast<unsigned>(vid), static_cast<unsigned>(pid));
+    while (UsbComboHold_WifiOpen(g_usbComboHold, key) && AnyLink_NowMs() - t0 < USB_COMBO_CLOSE_MS &&
+           InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) == 0) {
+        Sleep(10);
+    }
+    LogInfo("[BT-RECOVER] Wi-Fi %s en %u ms.",
+            UsbComboHold_WifiOpen(g_usbComboHold, key) ? "sin cerrar" : "cerrado",
+            static_cast<unsigned>(AnyLink_NowMs() - t0));
+}
+
+// Reset USB del adaptador Bluetooth con el turno cogido; el bucle sigue con el nodo nuevo.
+// Devuelve lo que se espera antes de cerrar el viejo; hold.didReset dice si llego a hacerse.
+static DWORD ResetBtNodeAndWait(void* node, UsbColdOwnerHold& hold) {
+    HoldComboWifi(g_drv.adapterInfo.vendorId, g_drv.adapterInfo.productId);
+    g_drv.forceDetachDevice = node;
+    InterlockedExchange(&g_drv.stage, USB_STAGE_ERROR);
+    InterlockedExchange(&g_drv.coldState, static_cast<LONG>(COLD_SURGICAL_RESET));
+    InterlockedExchange(&g_drv.hciReadyStableSinceMs, 0);
+    if (IsVerifiedBtResetNode(node) && ResetDeviceSerialized(node)) hold.MarkReset();
+    else InterlockedExchange(&g_drv.coldDirectAttachPending, 1);
+    const DWORD delay = hold.didReset ? 2500u : BT_RECOVER_NO_RESET_RECHECK_MS;
+    g_drv.forceDetachAtMs = AnyLink_NowMs() + delay;
+    return delay;
+}
+
+// Reset USB de un nodo que no es el adaptador Bluetooth. ResetDeviceSerialized
+// deja resetReenumPending a 1 y solo lo limpia un acople Bluetooth: sin esto,
+// USB Ethernet se quedaria esperando y un dongle activo pareceria a medias.
+static bool ResetForeignNodeSerialized(void* node) {
+    if (InterlockedCompareExchange(&g_drv.resetReenumPending, 0, 0) != 0) return false;
+    const bool ok = ResetDeviceSerialized(node);
+    InterlockedExchange(&g_drv.resetReenumPending, 0);
+    return ok;
+}
+
+// Nodo reclamado para leer su producto que no era un adaptador: el reset hace
+// que USBD lo vuelva a ofrecer y, ya bloqueado para AnyLink, lo tome la consola.
+static void ServiceModeSwitchGiveBack() {
+    void* node = UsbModeSwitch_TakeGiveBack();
+    if (!node || !UsbModeSwitch_IsDevice(node)) return;
+    const bool ok = ResetForeignNodeSerialized(node);
+    LogInfo("[WIFI-USB] Unidad devuelta a la consola (reset USB ok=%d)%s", ok ? 1 : 0,
+            ok ? "." : ": desenchufala y vuelve a enchufarla.");
+}
+
+#if ANYLINK_WIFI_AIC
+// ROM del AIC8800D80 ya conectada antes de cargar el plugin: un reset USB hace
+// que USBD la vuelva a ofrecer. Misma cautela que en el cambio de modo: solo si
+// no hay duda de cual es y nadie lo ha reclamado.
+static void ReofferColdAicRom(void* node, const MswColdView& view, u16 vid, u16 pid, UsbColdOwnerHold& hold) {
+    if (AicBoot_IsDevice(node)) return;
+    if (!view.sure || view.owned != 0u) {
+        LogInfo("[BT-AIC] %04X:%04X ya estaba conectado y no se puede reiniciar sin arriesgar otro dispositivo: "
+                "desenchufalo y vuelve a enchufarlo.", static_cast<unsigned>(vid), static_cast<unsigned>(pid));
+        return;
+    }
+    const bool ok = ResetForeignNodeSerialized(node);
+    LogInfo("[BT-AIC] Reenumerando %04X:%04X para cargarle el firmware -> ok=%d.",
+            static_cast<unsigned>(vid), static_cast<unsigned>(pid), ok ? 1 : 0);
+    if (ok) hold.MarkReset();
+}
+
+// Estado de la carga en el Manager mientras no haya un adaptador Bluetooth
+// acoplado (si lo hay, manda el suyo).
+static void ServiceAicBootStatus() {
+    static u32 lastCheckMs = 0u;
+    static u32 lastSeq = 0u;
+    static u32 doneSeq = 0u;    // carga que ya acabo en un adaptador acoplado
+    static u32 lostSeq = 0u;
+    const u32 now = AnyLink_NowMs();
+    if (now - lastCheckMs < 500u || !g_drv.lockInit) return;
+    lastCheckMs = now;
+    AicBootStatus st;
+    AicBoot_GetStatus(&st);
+    if (st.seq == 0u) return;
+    if (BtGetActiveDevice() != NULL) {
+        if (st.state == AIC_BOOT_STARTED) doneSeq = st.seq;
+        lastSeq = st.seq;
+        return;
+    }
+    if (st.seq == doneSeq) return;
+    if (st.state == AIC_BOOT_STARTED && now - st.sinceMs > 15000u) {
+        st.state = AIC_BOOT_FAILED;
+        _snprintf(st.reason, sizeof(st.reason) - 1u, "firmware arrancado, pero no aparecio el Bluetooth");
+        if (lostSeq != st.seq) {
+            lostSeq = st.seq;
+            LogError("[BT-AIC] El firmware arranco pero no ha aparecido ningun adaptador Bluetooth en 15 s.");
+        }
+    }
+    char text[96];
+    Aic_FormatStatus(st, text, sizeof(text));
+    const bool fresh = st.seq != lastSeq;
+    lastSeq = st.seq;
+    EnterCriticalSection(&g_drv.lock);
+    BtAdapterInfo& info = g_drv.adapterInfo;
+    const bool ours = strcmp(info.chipsetFamily, "AIC8800D80 ROM") == 0;
+    const bool write = st.state == AIC_BOOT_IDLE ? ours : (fresh || strcmp(info.statusText, text) != 0);
+    if (write) {
+        const bool idle = st.state == AIC_BOOT_IDLE;
+        info.vendorId = idle ? 0u : st.vid;
+        info.productId = idle ? 0u : st.pid;
+        info.hciReady = false;
+        info.firmwareState = static_cast<u8>(
+            st.state == AIC_BOOT_MISSING ? BT_FW_MISSING :
+            (st.state == AIC_BOOT_CORRUPT || st.state == AIC_BOOT_FAILED) ? BT_FW_FAILED : BT_FW_NOT_ATTEMPTED);
+        _snprintf(info.chipsetFamily, sizeof(info.chipsetFamily) - 1u, "%s", idle ? "" : "AIC8800D80 ROM");
+        _snprintf(info.firmwareFile, sizeof(info.firmwareFile) - 1u, "%s", st.file);
+        _snprintf(info.statusText, sizeof(info.statusText) - 1u, "%s", text);
+        _snprintf(info.reasonText, sizeof(info.reasonText) - 1u, "%s", st.reason);
+    }
+    LeaveCriticalSection(&g_drv.lock);
+    if (fresh && st.state == AIC_BOOT_MISSING) ShowConsoleNotification(LT(LT_BT_FIRMWARE_MISSING));
+}
+#endif
+
+// Adaptador solo Wi-Fi ya conectado antes de cargar el plugin: el mismo reset y
+// la misma cautela que con la ROM del AIC. A los combos ya los reinicia el
+// arranque en frio del Bluetooth.
+static void ReofferColdWifi(void* node, const MswColdView& view, u16 vid, u16 pid, UsbColdOwnerHold& hold) {
+    if (WifiPort_IsDevice(node)) return;
+    if (view.owned != 0u || view.parts > 1u) return;
+    if (!view.sure) {
+        LogInfo("[WIFI-USB] %04X:%04X ya estaba conectado y no se puede reiniciar sin arriesgar otro dispositivo: "
+                "desenchufalo y vuelve a enchufarlo.", static_cast<unsigned>(vid), static_cast<unsigned>(pid));
+        return;
+    }
+    const bool ok = ResetForeignNodeSerialized(node);
+    LogInfo("[WIFI-USB] Reenumerando %04X:%04X para usar su Wi-Fi -> ok=%d.",
+            static_cast<unsigned>(vid), static_cast<unsigned>(pid), ok ? 1 : 0);
+    if (ok) hold.MarkReset();
+}
+
+static volatile LONG g_coldModeSwitchDone = 0;
+static void* DevNodeAt(void* hub, u32 port);
+static bool DevNodeIsHub(void* node, u8* outClass);
+
+// Adaptador en modo almacenamiento ya montado por la consola antes de cargar el
+// plugin. Una sola pasada por arranque y sin abrir EP0. USBD guarda un unico
+// descriptor por controlador, el del ultimo que enumero (Msw_LastDevice); solo se
+// reenumera si ademas lo tiene el driver de almacenamiento (Msw_CanColdReset).
+static void ProbeColdModeSwitchOnce() {
+    if (InterlockedCompareExchange(&g_coldModeSwitchDone, 0, 0) != 0) return;
+    const int mode = UsbModeSwitch_GetMode();
+    if (mode == USB_MSW_UNSET) return; // config.ini aun sin leer
+    const bool wifi = WifiThread_WantsDriver();
+    if ((mode == USB_MSW_OFF && !wifi) || !g_drv.p_GetRootHubDeviceNode || !g_drv.p_GetPortDeviceNode ||
+        !g_drv.p_GetDeviceDescriptor || !g_drv.p_ResetDevice || !UsbdDpc_IsSerialized()) {
+        InterlockedExchange(&g_coldModeSwitchDone, 1);
+        return;
+    }
+    if (ColdVoiceHooksDeferPending() || UsbCold_IsBlocked(USB_COLD_OWNER_BT)) return;
+    if (InterlockedCompareExchange(&g_drv.resetReenumPending, 0, 0) != 0) return;
+    UsbColdOwnerHold coldHold(USB_COLD_OWNER_BT);
+    if (!coldHold.AcquireWait(500u)) return;
+    InterlockedExchange(&g_coldModeSwitchDone, 1);
+
+    void* seenRoots[4];
+    int seenCount = 0;
+    for (u32 c = 0u; c < 4u; ++c) {
+        __try {
+            void* rh = g_drv.p_GetRootHubDeviceNode(c);
+            if (!rh || !IsMemoryAddressValid(rh)) continue;
+            bool dup = false;
+            for (int r = 0; r < seenCount; ++r) {
+                if (seenRoots[r] == rh) { dup = true; break; }
+            }
+            if (dup) continue;
+            seenRoots[seenCount++] = rh;
+
+            // La raiz no dice su indice; lo dicen sus hijos.
+            void* first = NULL;
+            for (u32 port = 0u; port < 8u && !first; ++port) first = DevNodeAt(rh, port);
+            if (!first) continue;
+            const u32 root = static_cast<const BtUsbdDeviceNode17559*>(first)->parentNodeIndex;
+            const u8* pool = static_cast<const u8*>(rh) - root * 16u;
+            MswColdView view;
+            if (root >= MSW_POOL_NODES || !IsMemoryAddressValid(pool) ||
+                !IsMemoryAddressValid(pool + MSW_POOL_NODES * 16u - 1u) ||
+                !Msw_LastDevice(pool, static_cast<u8>(root), &view)) continue;
+            void* node = const_cast<u8*>(pool + view.node * 16u);
+            const UsbDeviceDescriptor* dd = g_drv.p_GetDeviceDescriptor(node);
+            if (!dd || !IsMemoryAddressValid(dd) || dd->bLength < sizeof(UsbDeviceDescriptor) ||
+                dd->bDescriptorType != 1u) {
+                continue;
+            }
+            const u16 vid = BT_LE16(dd->idVendor);
+            const u16 pid = BT_LE16(dd->idProduct);
+            if (wifi && WifiPort_Handles(vid, pid)) {
+                ReofferColdWifi(node, view, vid, pid, coldHold);
+                continue;
+            }
+            if (mode == USB_MSW_OFF) continue;
+#if ANYLINK_WIFI_AIC
+            if (Aic_IsBootRom(vid, pid)) {
+                ReofferColdAicRom(node, view, vid, pid, coldHold);
+                continue;
+            }
+#endif
+            const WifiDevice* known = Wifi_FindDevice(vid, pid);
+            if (!known || (known->flags & WIFI_F_STORAGE) == 0) continue;
+            if (!wifi && Msw_NeedsWifi(vid, pid)) continue;
+            // ID generico: con el ajuste por defecto es una memoria cualquiera.
+            if ((known->flags & WIFI_F_AMBIGUOUS_ID) != 0 && mode != USB_MSW_AMBIGUOUS) continue;
+            if (UsbModeSwitch_IsDevice(node)) continue; // ya reclamado al enumerar
+            const u32 driverClass = ColdDriverClass(view.driver);
+            const bool allowed = Msw_CanColdReset(mode, vid, pid, view, driverClass);
+            LogInfo("[WIFI-USB] %04X:%04X ya estaba conectado en modo almacenamiento (c=%u nodo=%u partes=%u "
+                    "duenos=%u clase=%08X seguro=%d).",
+                    static_cast<unsigned>(vid), static_cast<unsigned>(pid), static_cast<unsigned>(c),
+                    static_cast<unsigned>(view.node), static_cast<unsigned>(view.parts),
+                    static_cast<unsigned>(view.owned), static_cast<unsigned>(driverClass), view.sure ? 1 : 0);
+            if (!allowed) {
+                LogInfo("[WIFI-USB] No se puede cambiar de modo sin arriesgar otra unidad USB: desenchufa el "
+                        "adaptador y vuelve a enchufarlo con la consola encendida.");
+                continue;
+            }
+            const bool ok = ResetForeignNodeSerialized(node);
+            LogInfo("[WIFI-USB] Reenumerando %04X:%04X para reclamarlo -> ok=%d.",
+                    static_cast<unsigned>(vid), static_cast<unsigned>(pid), ok ? 1 : 0);
+            if (ok) coldHold.MarkReset();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    coldHold.Release();
+}
+
+static volatile LONG g_coldParkedDone = 0;
+
+// Ni AnyLink ni otro driver tienen este nodo ni ninguna de sus interfaces. No toca el aparato.
+static bool IsColdNodeFree(void* hub, void* node, bool parked) {
+    if (HidUsb_IsDevice(node) || UsbAudio_IsDevice(node) || UsbEnet_IsDevice(node) || AmpJack_IsDevice(node) ||
+        UsbModeSwitch_IsDevice(node) || WifiPort_IsDevice(node) || UsbTether_IsDevice(node) ||
+        node == BtGetActiveDevice()) return false;
+#if ANYLINK_WIFI_AIC
+    if (AicBoot_IsDevice(node) || AicWifiUsb_IsDevice(node)) return false;
+#endif
+    bool parentNull = false, parentIsIfaceDrv = false;
+    u32 children = 0u, claimed = 0u;
+    if (!BtColdInspectNodeOwnership(hub, node, parentNull, parentIsIfaceDrv, children, claimed)) return false;
+    const bool noChildren = static_cast<const BtUsbdDeviceNode17559*>(node)->firstChildNodeIndex == 0xFFu;
+    return BtNodeVerify_CanProbeColdEp0(parentNull, parentIsIfaceDrv, children, claimed, false) ||
+           BtNodeVerify_IsParkedUnclaimed(parked, parentIsIfaceDrv, noChildren, claimed);
+}
+
+// Audio USB o mando de Xbox original que AnyLink aceptaria. Se lee del propio aparato: la
+// identidad que guarda USBD puede ser de otro (#73). Solo con IsColdNodeFree.
+static bool IsColdWantedNode(void* node) {
+    UsbDeviceDescriptor dd;
+    if (!ColdBootReadDeviceDescriptor(node, dd)) return false;
+    __declspec(align(128)) static u8 cfg[512];
+    memset(cfg, 0, sizeof(cfg));
+    if (!ColdBootReadConfigDescriptor(node, cfg, sizeof(cfg))) return false;
+    const u32 total = static_cast<u32>(cfg[2]) | (static_cast<u32>(cfg[3]) << 8);
+    const u32 len = total < sizeof(cfg) ? total : sizeof(cfg);
+    if (HidUsb_IsEnabled() && UsbCfgWalk::Has(cfg, len, 0x58u, 0x42u, 0x00u)) return true;
+    if (!UsbAudio_IsEnabled() || !UsbCfgWalk::IsColdAudio(cfg, len)) return false;
+    u32 off = 0u;
+    for (const u8* d = UsbCfgWalk::Next(cfg, len, off); d; d = UsbCfgWalk::Next(cfg, len, off)) {
+        if (UsbAudio_MatchInterface(d, &dd)) {
+            LogInfo("[USB-AUDIO] %04X:%04X ya estaba conectado al encender y nadie lo usa.",
+                    static_cast<unsigned>(BT_LE16(dd.idVendor)), static_cast<unsigned>(BT_LE16(dd.idProduct)));
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ReofferColdPortsInHub(void* hub, u32 ctrl, int depth, UsbColdOwnerHold& hold) {
+    for (u32 port = 0u; port < 8u; ++port) {
+        if (InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) return;
+        void* node = DevNodeAt(hub, port);
+        if (!node) continue;
+        const bool parked = BtColdPortIsUnrecognized(hub, port);
+        u8 cls = 0u;
+        const bool nodeFree = IsColdNodeFree(hub, node, parked);
+        // Aparcado y libre: la clase guardada puede ser de otro aparato (#73) y no vale como hub.
+        const bool isHub = DevNodeIsHub(node, &cls) && (!parked || !nodeFree || BtColdNodeIsListedHub(node));
+        const BtColdPortAction action = BtNodeVerify_ColdPortAction(
+            parked, isHub, nodeFree, !g_btColdUnknown.ShouldReoffer(ctrl, depth, port, true, false),
+            nodeFree && !parked && !isHub && IsColdWantedNode(node));
+        if (action == BT_COLD_PORT_DESCEND) {
+            if (depth < 3) ReofferColdPortsInHub(node, ctrl, depth + 1, hold);
+            continue;
+        }
+        if (action == BT_COLD_PORT_SKIP) {
+            if (parked && !nodeFree) {
+                LogInfo("[USB-COLD] c=%u p=%u d=%d ya tiene driver: no se vuelve a ofrecer.",
+                        static_cast<unsigned>(ctrl), static_cast<unsigned>(port), depth);
+            }
+            continue;
+        }
+        g_btColdUnknown.MarkTried(ctrl, depth, port);
+        const bool ok = parked ? ReportDeviceConnectSerialized(hub, port) : ResetForeignNodeSerialized(node);
+        LogInfo("[USB-COLD] Aparato enchufado antes de encender y sin usar (c=%u p=%u d=%d): %s, ok=%d.",
+                static_cast<unsigned>(ctrl), static_cast<unsigned>(port), depth,
+                parked ? "se vuelve a ofrecer" : "reset USB", ok ? 1 : 0);
+        if (ok) {
+            hold.MarkReset();
+            Sleep(300u);
+        }
+    }
+}
+
+// Lo que ya estaba enchufado al cargar el plugin y nadie reclamo: USBD no lo vuelve a ofrecer y no
+// funcionaba hasta reconectarlo (audio del #38, receptor del #61, mando del #64). Una pasada por
+// arranque, cuando el Bluetooth ya esta listo o ha tenido tiempo de buscarse.
+static void ReofferColdPortsOnce() {
+    static u32 since = 0u;
+    if (InterlockedCompareExchange(&g_coldParkedDone, 0, 0) != 0 ||
+        InterlockedCompareExchange(&g_cold24GhzProbeDone, 0, 0) == 0 ||
+        InterlockedCompareExchange(&g_coldModeSwitchDone, 0, 0) == 0) return;
+    if (!g_drv.p_GetRootHubDeviceNode || !g_drv.p_GetPortDeviceNode || !g_drv.p_GetDeviceDescriptor ||
+        !g_drv.p_ResetDevice || !UsbdDpc_IsSerialized()) {
+        InterlockedExchange(&g_coldParkedDone, 1);
+        return;
+    }
+    const u32 now = AnyLink_NowMs();
+    if (since == 0u) since = now ? now : 1u;
+    const LONG stage = InterlockedCompareExchange(&g_drv.stage, 0, 0);
+    if (stage != USB_STAGE_READY && (now - since < 15000u || (stage != USB_STAGE_NONE && stage != USB_STAGE_ERROR))) return;
+    if (ColdVoiceHooksDeferPending() || UsbCold_IsBlocked(USB_COLD_OWNER_BT) || g_drv.forceDetachDevice != NULL ||
+        InterlockedCompareExchange(&g_drv.resetReenumPending, 0, 0) != 0 ||
+        InterlockedCompareExchange(&g_drv.pendingAttachFlag, 0, 0) != 0) return;
+    UsbColdOwnerHold hold(USB_COLD_OWNER_BT);
+    if (!hold.AcquireWait(500u)) return;
+    InterlockedExchange(&g_coldParkedDone, 1);
+    void* seen[4];
+    int count = 0;
+    for (u32 c = 0u; c < 4u; ++c) {
+        void* root = DevNodeAt(NULL, c);
+        bool dup = root == NULL;
+        for (int i = 0; i < count && !dup; ++i) dup = seen[i] == root;
+        if (dup) continue;
+        seen[count++] = root;
+        ReofferColdPortsInHub(root, c, 0, hold);
+    }
+    hold.Release();
+}
+
+// Espera, acoplando aqui mismo lo que AddDevice haya encolado (DPC O(1)), a que llegue un
+// adaptador nuevo. Devuelve lo esperado en ms.
+static __declspec(noinline) uint32_t WaitColdAddDevice(uint32_t genBefore, uint32_t waitLimit) {
+    uint32_t waited = 0u;
+    while (waited < waitLimit && InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) == 0) {
+        DrainDeferredAddRejects();
+        if (InterlockedCompareExchange(&g_drv.pendingAttachFlag, 0, 0) != 0) {
+            ServicePendingBtAddDevice();
+        }
+        const uint32_t genNow = static_cast<uint32_t>(BtCurrentAttachGen());
+        if (BtRecover_ReenumDetected(genBefore, genNow) && BtGetActiveDevice() != NULL) break;
+        Sleep(BT_RECOVER_REENUM_POLL_MS);
+        waited += BT_RECOVER_REENUM_POLL_MS;
+    }
+    return waited;
+}
+
+// Ningun nodo se reconocio, pero hay un puerto aparcado que no contesta: se reoferta para que
+// USBD lo enumere de nuevo y decida el filtro del driver. Sin reset ni ciclos de recuperacion.
+static bool ReofferUnknownColdPort(void* hub, u32 ctrl, u32 port, int depth) {
+    if (hub == NULL) return false;
+    g_btColdUnknown.MarkTried(ctrl, depth, port);
+    const uint32_t gen = static_cast<uint32_t>(BtCurrentAttachGen());
+    const bool ok = ReportDeviceConnectSerialized(hub, port);
+    if (ok) WaitColdAddDevice(gen, BT_RECOVER_REENUM_WAIT_MS);
+    const bool attached = BtGetActiveDevice() != NULL;
+    LogInfo("[BT-COLD] Puerto sin identificar (c=%u, p=%u, d=%d): EP0 no contesta; reofertado una vez, ok=%d, "
+            "adaptador=%d.", static_cast<unsigned>(ctrl), static_cast<unsigned>(port), depth, ok ? 1 : 0,
+            attached ? 1 : 0);
+    if (attached) InterlockedExchange(&g_drv.coldState, static_cast<LONG>(COLD_ATTACHED));
+    return attached;
+}
+
 static bool ProbeAndAttachColdBootDongleInner() {
     if (BtGetActiveDevice() != NULL) {
         InterlockedExchange(&g_drv.coldState, static_cast<LONG>(COLD_ATTACHED));
@@ -3945,6 +4587,7 @@ static bool ProbeAndAttachColdBootDongleInner() {
     memset(&nodeDd, 0, sizeof(nodeDd));
     bool hasNodeDd = false;
     bool foundInUnrec = false;
+    bool unknownHub = false;    // foundCtrl ya es el del puerto sin identificar
 
     void* seenRoots[4];
     int seenRootCount = 0;
@@ -3973,6 +4616,10 @@ static bool ProbeAndAttachColdBootDongleInner() {
         }
         btNode = FindColdBootBtNodeInHub(rootHub, ctrlIdx, 0, foundHub, foundPort, foundDepth,
                                          nodeDd, hasNodeDd, foundInUnrec);
+        if (foundHub != NULL && !unknownHub) {
+            unknownHub = btNode == NULL;
+            foundCtrl = ctrlIdx;
+        }
         if (btNode != NULL) {
             foundCtrl = ctrlIdx;
             break;
@@ -3980,8 +4627,9 @@ static bool ProbeAndAttachColdBootDongleInner() {
     }
 
     if (!btNode) {
+        const bool attached = ReofferUnknownColdPort(foundHub, foundCtrl, foundPort, foundDepth);
         InterlockedExchange(&g_drv.coldBootProbeActive, 0);
-        return false;
+        return attached;
     }
 
     u16 nodeVid = hasNodeDd ? BT_LE16(nodeDd.idVendor) : 0u;
@@ -4043,18 +4691,7 @@ static bool ProbeAndAttachColdBootDongleInner() {
                 "esperando AddDevice hasta %u ms...",
                 foundHub, static_cast<unsigned>(foundPort), reportOk ? 1 : 0,
                 static_cast<unsigned>(waitLimit));
-        uint32_t waited = 0u;
-        while (waited < waitLimit &&
-               InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) == 0) {
-            DrainDeferredAddRejects();
-            if (InterlockedCompareExchange(&g_drv.pendingAttachFlag, 0, 0) != 0) {
-                ServicePendingBtAddDevice();
-            }
-            const uint32_t genNow = static_cast<uint32_t>(BtCurrentAttachGen());
-            if (BtRecover_ReenumDetected(genBeforeReport, genNow) && BtGetActiveDevice() != NULL) break;
-            Sleep(BT_RECOVER_REENUM_POLL_MS);
-            waited += BT_RECOVER_REENUM_POLL_MS;
-        }
+        const uint32_t waited = WaitColdAddDevice(genBeforeReport, waitLimit);
         if (BtGetActiveDevice() != NULL) {
             LogInfo("[BT-COLD] Nodo BT recibido por AddDevice tras UsbdReportDeviceConnect "
                     "(espera=%u ms, gen=%u).",
@@ -4094,25 +4731,13 @@ static bool ProbeAndAttachColdBootDongleInner() {
                     static_cast<unsigned>(cycleNum), static_cast<unsigned>(foundCtrl),
                     static_cast<unsigned>(foundPort), foundDepth,
                     static_cast<unsigned>(initDelayMs));
+            HoldComboWifi(nodeVid, nodePid);
             const uint32_t genBeforeReset = static_cast<uint32_t>(BtCurrentAttachGen());
             const bool resetExecuted = ResetDeviceSerialized(btNode);
             const uint32_t waitLimit = BtRecoverResetPolicy::ReenumWaitLimit(resetExecuted);
             LogInfo("[BT-COLD] UsbdResetDevice ejecutado=%d; esperando AddDevice hasta %u ms.",
                     resetExecuted ? 1 : 0, static_cast<unsigned>(waitLimit));
-            uint32_t waited = 0u;
-            while (waited < waitLimit &&
-                   InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) == 0) {
-                // El callback AddDevice solo encolo el nodo (DPC O(1)); el
-                // worker lo acopla aqui mismo durante la ventana de espera.
-                DrainDeferredAddRejects();
-                if (InterlockedCompareExchange(&g_drv.pendingAttachFlag, 0, 0) != 0) {
-                    ServicePendingBtAddDevice();
-                }
-                const uint32_t genNow = static_cast<uint32_t>(BtCurrentAttachGen());
-                if (BtRecover_ReenumDetected(genBeforeReset, genNow) && BtGetActiveDevice() != NULL) break;
-                Sleep(BT_RECOVER_REENUM_POLL_MS);
-                waited += BT_RECOVER_REENUM_POLL_MS;
-            }
+            const uint32_t waited = WaitColdAddDevice(genBeforeReset, waitLimit);
             if (BtGetActiveDevice() != NULL) {
                 LogInfo("[BT-COLD] Nodo BT recibido por AddDevice "
                         "(espera=%u ms, gen=%u).", static_cast<unsigned>(waited),
@@ -4155,6 +4780,7 @@ static bool ProbeAndAttachColdBootDongle() {
     if (!UsbCold_Acquire(USB_COLD_OWNER_BT)) {
         return false;
     }
+    Health_Beat(HT_BT, "sondeo en frio");
     const LONG resetBefore = InterlockedCompareExchange(&g_btUsbResetCount, 0, 0);
     const LONG reenumBefore = InterlockedCompareExchange(&g_btColdReenumCount, 0, 0);
     InterlockedIncrement(&g_drv.btActivityDepth);
@@ -4192,6 +4818,28 @@ static void UsbdRemoveDeviceCb(void* device) {
             HidUsb_RemoveDevice(device);
             return;
         }
+        if (UsbModeSwitch_IsDevice(device)) {
+            UsbModeSwitch_RemoveDevice(device);
+            return;
+        }
+        if (WifiPort_IsDevice(device)) {
+            WifiPort_RemoveDevice(device);
+            return;
+        }
+        if (UsbTether_IsDevice(device)) {
+            UsbTether_RemoveDevice(device);
+            return;
+        }
+#if ANYLINK_WIFI_AIC
+        if (AicBoot_IsDevice(device)) {
+            AicBoot_RemoveDevice(device);
+            return;
+        }
+        if (AicWifiUsb_IsDevice(device)) {
+            AicWifiUsb_RemoveDevice(device);
+            return;
+        }
+#endif
         if (UsbAudio_IsDevice(device)) {
             UsbAudio_RemoveDevice(device);
             return;
@@ -4392,7 +5040,7 @@ static bool SubmitHciCommandEp0(u16 opcode, const u8* params, u8 paramLen, DWORD
 }
 
 // Limpia un posible toggle DATA0/DATA1 atascado en EP Interrupt IN tras warm reboot/reset USB
-static bool SubmitClearEndpointHalt(u8 epAddr) {
+static bool SubmitClearEndpointHaltInner(u8 epAddr) {
     if (epAddr == 0u) return false;
     __try {
         if (!g_drv.device || g_drv.ctrlTrb.trb.endpoint == 0 ||
@@ -4451,7 +5099,15 @@ static bool SubmitClearEndpointHalt(u8 epAddr) {
     }
 }
 
-static bool SubmitSetConfigurationValue(u16 configValue, DWORD timeoutMs) {
+static bool SubmitClearEndpointHalt(u8 epAddr) {
+    EnsureHciCmdCs();
+    EnterCriticalSection(&g_hciCmdCs);
+    const bool ok = SubmitClearEndpointHaltInner(epAddr);
+    LeaveCriticalSection(&g_hciCmdCs);
+    return ok;
+}
+
+static bool SubmitSetConfigurationValueInner(u16 configValue, DWORD timeoutMs) {
 #ifdef _XBOX
     if (!g_drv.device || g_drv.ctrlTrb.trb.endpoint == 0 || !g_drv.p_QueueAsyncTransfer) {
         return false;
@@ -4517,6 +5173,14 @@ static bool SubmitSetConfigurationValue(u16 configValue, DWORD timeoutMs) {
 #endif
 }
 
+static bool SubmitSetConfigurationValue(u16 configValue, DWORD timeoutMs) {
+    EnsureHciCmdCs();
+    EnterCriticalSection(&g_hciCmdCs);
+    const bool ok = SubmitSetConfigurationValueInner(configValue, timeoutMs);
+    LeaveCriticalSection(&g_hciCmdCs);
+    return ok;
+}
+
 // Recuperacion de EP0 tras STATUS_CANCELLED (0xC0000120) o STALL (0xC0051004):
 // desarma primero Interrupt IN y Bulk IN (evita la tormenta de STALL 0xC0051004
 // al desconfigurar el dispositivo), ejecuta desconfiguracion/reconfiguracion
@@ -4527,6 +5191,7 @@ static bool ReissueSetConfigurationEp0() {
     if (!g_drv.device || g_drv.ctrlTrb.trb.endpoint == 0 || !g_drv.p_QueueAsyncTransfer) {
         return false;
     }
+    HoldComboWifi(g_drv.adapterInfo.vendorId, g_drv.adapterInfo.productId);
     InterlockedExchange(&g_drv.reconfiguringEp0, 1);
     if (g_drv.p_CancelAsyncTransfer) {
         if (InterlockedCompareExchange(&g_drv.intrArmed, 0, 0) != 0 && g_drv.intrTrb.endpoint != 0u) {
@@ -4849,11 +5514,10 @@ static AclTxPacket g_audioTxQ[8];
 static volatile LONG g_hidTxHead = 0, g_hidTxTail = 0;
 static volatile LONG g_audioTxHead = 0, g_audioTxTail = 0;
 
+// Vacia desde el lado que lee: head es de quien encola.
 static void ResetAclTxQueues() {
-    InterlockedExchange(&g_hidTxHead, 0);
-    InterlockedExchange(&g_hidTxTail, 0);
-    InterlockedExchange(&g_audioTxHead, 0);
-    InterlockedExchange(&g_audioTxTail, 0);
+    InterlockedExchange(&g_hidTxTail, LfLoad(&g_hidTxHead));
+    InterlockedExchange(&g_audioTxTail, LfLoad(&g_audioTxHead));
 }
 
 static bool EnqueueAcl(const u8* data, u16 len, bool audio) {
@@ -4964,6 +5628,9 @@ static bool SubmitAclPacketBulkOutInner(const u8* data, u16 len, bool asyncMode)
         outTrb->callback      = reinterpret_cast<u32>(OnBulkOutCompleteCb);
         outTrb->savedEndpoint = g_drv.bulkOutHandle;
         InterlockedExchange(&g_drv.bulkOutTrbGen[slot], BtCurrentAttachGen());
+        // Solo los ACL (asincronos) gastan credito; los comandos HCI no.
+        g_drv.bulkOutSlotHandle[slot] = asyncMode
+            ? static_cast<u16>((BT_READ_LE16(data) & 0x0FFFu) + 1u) : 0u;
 
         InterlockedExchange(&g_drv.bulkOutStatus, 0);
         InterlockedExchange(&g_drv.bulkOutSlotBusy[slot], 1);
@@ -5099,6 +5766,11 @@ static bool SubmitHciCommandByPolicy(u16 opcode, const u8* params, u8 paramLen, 
 }
 
 static void PumpAclTx() {
+    // Creditos de paquetes que USBD termino con error: no llegaron al adaptador.
+    for (int i = 0; i < 2; ++i) {
+        const LONG lost = InterlockedExchange(&g_drv.bulkOutLostHandle[i], 0);
+        if (lost != 0) g_drv.btStack.OnAclTxDropped(static_cast<u16>(lost - 1));
+    }
     if (InterlockedCompareExchange(&g_drv.bulkOutPending, 0, 0) != 0) return;
     if (!g_drv.device || g_drv.bulkOutHandle == 0 || !g_drv.p_QueueAsyncTransfer) return;
 
@@ -5125,7 +5797,9 @@ static void PumpAclTx() {
     } else {
         return;
     }
-    SubmitAclPacketBulkOutInner(staged.data, staged.len, true);
+    if (!SubmitAclPacketBulkOutInner(staged.data, staged.len, true)) {
+        g_drv.btStack.OnAclTxDropped(BT_READ_LE16(staged.data));
+    }
 }
 
 static bool SubmitAclPacketBulkOut(const u8* data, u16 len, bool asyncMode) {
@@ -5284,48 +5958,152 @@ static bool ChipsetBridgeSendBulkOut(void* /*user*/, u16 opcode, const u8* param
     return SubmitHciCommandBulkOut(opcode, params, paramLen, 1200u);
 }
 
-static bool ChipsetBridgeSendWaitVendor(void* /*user*/, u16 opcode, const u8* params, u8 paramLen,
-                                        u8 expectedEvt, u8 expectedSubOp,
-                                        u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs) {
-    if (!SubmitHciCommandByPolicy(opcode, params, paramLen, 800u)) return false;
-    DWORD elapsed = 0u;
-    while (elapsed < timeoutMs) {
+// Peticion de control que no es una orden HCI (registros y firmware de MediaTek),
+// con el mismo TRB y el mismo turno. Son miles seguidas: se espera por evento.
+static bool VendorControlInner(u8 type, u8 req, u16 value, u16 index, u8* buf, u16 len, u32 timeoutMs) {
+    if (!g_drv.device || g_drv.ctrlTrb.trb.endpoint == 0 || len > sizeof(g_drv.cmdBuf) ||
+        InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
+        InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) return false;
+    for (DWORD w = 0u; InterlockedCompareExchange(&g_drv.ctrlPending, 0, 0) != 0; w += 10u) {
+        if (w >= 500u) return false;
+        Sleep(10);
+    }
+    const bool in = (type & 0x80u) != 0u;
+    if (!in && len != 0u) memcpy(g_drv.cmdBuf, buf, len);
+    ResetControlTrbUsbdFields(g_drv.ctrlTrb);
+    g_drv.ctrlTrb.packet.bmRequestType = type;
+    g_drv.ctrlTrb.packet.bRequest      = req;
+    g_drv.ctrlTrb.packet.wValue        = BT_LE16(value);
+    g_drv.ctrlTrb.packet.wIndex        = BT_LE16(index);
+    g_drv.ctrlTrb.packet.wLength       = BT_LE16(len);
+    g_drv.ctrlTrb.trb.buffer        = len != 0u ? g_drv.cmdBuf : NULL;
+    g_drv.ctrlTrb.trb.length        = len;
+    g_drv.ctrlTrb.trb.flags         = 1;
+    g_drv.ctrlTrb.trb.callback      = reinterpret_cast<u32>(OnControlCompleteCb);
+    g_drv.ctrlTrb.trb.savedEndpoint = g_drv.ctrlTrb.trb.endpoint;
+    if (in) memset(g_drv.cmdBuf, 0, len);
+    InterlockedExchange(&g_drv.ctrlStatus, 0);
+    InterlockedExchange(&g_drv.ctrlPending, 1);
+    BtTagTrbGen(&g_drv.ctrlTrbGen);
+    if (!PostBtUsbdCall(BT_USBD_OP_QUEUE_BT, g_drv.device, &g_drv.ctrlTrb, BT_USBD_TAG_CTRL)) {
+        InterlockedExchange(&g_drv.ctrlPending, 0);
+        return false;
+    }
+    const u32 t0 = AnyLink_NowMs();
+    bool cancelled = false;
+    while (InterlockedCompareExchange(&g_drv.ctrlPending, 0, 0) != 0) {
         if (InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
-            InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) {
-            return false;
+            InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) return false;
+        const u32 spent = AnyLink_NowMs() - t0;
+        if (spent >= timeoutMs + 500u) return false;
+        if (spent >= timeoutMs && !cancelled) {
+            cancelled = true;
+            PostBtUsbdCall(BT_USBD_OP_CANCEL_BT, g_drv.device, &g_drv.ctrlTrb.trb, BT_USBD_TAG_NONE);
         }
-        u8 evt[kHciEvtMaxBytes];
-        u16 len = 0;
-        int budget = 64;
-        while (budget-- > 0 && PopHciEvent(evt, len, sizeof(evt))) {
-            const bool matchEvt = (len >= 2u && evt[0] == expectedEvt);
-            const bool matchSub = (expectedSubOp == 0u) ||
-                                  (len >= 4u && evt[3] == expectedSubOp);
-            if (matchEvt && matchSub) {
-                if (outEvt && outCap > 0u) {
-                    const u16 copy = (len < outCap) ? len : outCap;
-                    memcpy(outEvt, evt, copy);
-                    if (outLen) *outLen = copy;
-                } else if (outLen) {
-                    *outLen = len;
-                }
-                return true;
-            }
-            // Eventos no relacionados (p. ej. Command Complete/Status del propio
-            // 0xFC6F o eventos de la pila): no perderlos.
-            if (!(len >= 5u && evt[0] == HCI_EVT_COMMAND_COMPLETE &&
-                  BT_READ_LE16(&evt[3]) == opcode)) {
-                g_drv.btStack.OnHciEvent(evt, len);
-            }
+        LONGLONG t = -100000LL;     // 10 ms
+        KeWaitForSingleObject(&g_btCtrlEvent, 0u, 0u, FALSE, &t);
+    }
+    if (cancelled) return false;
+    if (InterlockedCompareExchange(&g_drv.ctrlStatus, 0, 0) != 0) {
+        ResetEndpointSerialized(g_drv.device, g_drv.ctrlTrb.trb.endpoint);
+        return false;
+    }
+    if (in && len != 0u) memcpy(buf, g_drv.cmdBuf, len);
+    return true;
+}
+
+static bool ChipsetBridgeVendorControl(void* /*user*/, u8 type, u8 req, u16 value, u16 index,
+                                       u8* buf, u16 len, u32 timeoutMs) {
+    static bool s_eventReady = false;       // solo el worker
+    Health_Beat(HT_BT, "firmware del adaptador");
+    EnsureHciCmdCs();
+    EnterCriticalSection(&g_hciCmdCs);
+    if (!s_eventReady) KeInitializeEvent(&g_btCtrlEvent, 1u, FALSE);
+    s_eventReady = true;
+    InterlockedExchange(&g_btCtrlEventWanted, 1);
+    const bool ok = VendorControlInner(type, req, value, index, buf, len, timeoutMs);
+    InterlockedExchange(&g_btCtrlEventWanted, 0);
+    LeaveCriticalSection(&g_hciCmdCs);
+    return ok;
+}
+
+static bool ChipsetBridgePopVendorEvent(void* /*user*/, u8 wanted, u8* out, u16 cap) {
+    u8 evt[kHciEvtMaxBytes];
+    u16 len = 0;
+    for (int i = 0; i < 64 && PopHciEvent(evt, len, sizeof(evt)); ++i) {
+        if (len >= 2u && evt[0] == wanted) {
+            memset(out, 0, cap);
+            memcpy(out, evt, len < cap ? len : cap);
+            return true;
         }
-        Sleep(5);
-        elapsed += 5u;
+        g_drv.btStack.OnHciEvent(evt, len);     // no era para el cargador: no se pierde
     }
     return false;
 }
 
 static void ChipsetBridgeDelay(void* /*user*/, u32 ms) {
+    Health_Beat(HT_BT, "firmware del adaptador");
     if (ms > 0u) Sleep(ms);
+}
+
+static void ChipsetBridgeDelayUs(void* /*user*/, u32 us) { WifiPort_DelayUs(us); }
+
+// Datos comunes a todos los modulos: identidad, carpeta, dongle.ini y puentes. ctx
+// guarda punteros a dp.
+static bool FillChipsetContext(BtChipsetContext& ctx, DongleIniProfile& dp) {
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.vendorId       = g_drv.adapterInfo.vendorId;
+    ctx.productId      = g_drv.adapterInfo.productId;
+    ctx.quirks         = g_drv.adapterInfo.profile.quirks;
+    ctx.appsDir        = g_drv.appsDir;
+    ctx.sendHciCmdWait = ChipsetBridgeSendWait;
+    ctx.sendHciBulkOut = ChipsetBridgeSendBulkOut;
+    ctx.vendorControl  = ChipsetBridgeVendorControl;
+    ctx.popVendorEvent = ChipsetBridgePopVendorEvent;
+    ctx.delayMs        = ChipsetBridgeDelay;
+    ctx.delayUs        = ChipsetBridgeDelayUs;
+    if (!DongleIni_FindCached(ctx.vendorId, ctx.productId, &dp)) return false;
+    ctx.quirks |= dp.quirks;
+    ctx.fwOverride = dp.firmware[0] ? dp.firmware : NULL;
+    ctx.cfgOverride = dp.config[0] ? dp.config : NULL;
+    ctx.initDelayMs = dp.initDelayMs;
+    ctx.aclMtuOverride = dp.aclMtuOverride;
+    return true;
+}
+
+static void PublishFirmwareState(const BtChipsetContext& ctx) {
+    EnterCriticalSection(&g_drv.lock);
+    g_drv.adapterInfo.firmwareState = ctx.firmwareState;
+    _snprintf(g_drv.adapterInfo.firmwareFile, sizeof(g_drv.adapterInfo.firmwareFile) - 1u,
+              "%s", ctx.firmwareFile);
+    g_drv.adapterInfo.firmwareFile[sizeof(g_drv.adapterInfo.firmwareFile) - 1u] = '\0';
+    _snprintf(g_drv.adapterInfo.firmwareConfigFile, sizeof(g_drv.adapterInfo.firmwareConfigFile) - 1u,
+              "%s", ctx.firmwareConfigFile);
+    g_drv.adapterInfo.firmwareConfigFile[sizeof(g_drv.adapterInfo.firmwareConfigFile) - 1u] = '\0';
+    _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1u,
+              "%s", ctx.reason);
+    g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1u] = '\0';
+    LeaveCriticalSection(&g_drv.lock);
+}
+
+static void ReportFirmwareFailure(const BtChipsetContext& ctx) {
+    char stText[96];
+    const bool missing = (ctx.firmwareState == BTC_FW_MISSING);
+    _snprintf(stText, sizeof(stText) - 1u, "%s: %s",
+              missing ? "FIRMWARE MISSING" : "FIRMWARE FAILED",
+              ctx.firmwareFile[0] ? ctx.firmwareFile : "(desconocido)");
+    stText[sizeof(stText) - 1u] = '\0';
+    SetAdapterDiagStatus(stText, ctx.reason[0] ? ctx.reason : "Firmware load failed");
+    EnterCriticalSection(&g_drv.lock);
+    g_drv.adapterInfo.hciReady = false;
+    LeaveCriticalSection(&g_drv.lock);
+    InterlockedExchange(&g_drv.adapterChangedForUi, 1);
+    if (missing) ShowConsoleNotification(LT(LT_BT_FIRMWARE_MISSING));
+    LogError("[BT-FW] %s (%s)", stText, ctx.reason);
+    if (missing) {
+        LogError("[BT-FW] Para arreglarlo: instala el firmware desde el Manager, o copia %s del paquete de AnyLink a "
+                 "la carpeta firmware, y vuelve a enchufar el adaptador.", ctx.firmwareFile);
+    }
 }
 
 static bool RunHciInitializationSequenceInner() {
@@ -5349,6 +6127,28 @@ static bool RunHciInitializationSequenceInner() {
                 static_cast<unsigned>(extraSettleMs), static_cast<unsigned>(curRecoverCycles));
     }
     FlushHciEvents();
+
+    BtChipsetContext ctx;
+    DongleIniProfile dp;
+    const bool hasDp = FillChipsetContext(ctx, dp);
+    const char* famOverride = (hasDp && dp.family[0]) ? dp.family : NULL;
+
+    // MediaTek: su ROM puede no contestar a HCI hasta tener el firmware.
+    bool loadedBeforeReset = false;
+    if (g_drv.adapterInfo.firmwareState != BT_FW_LOADED &&
+        BtChipset_LoadsBeforeReset(ctx.vendorId, ctx.productId, famOverride)) {
+        SetAdapterDiagStatus("INIT: MediaTek firmware", "");
+        kBtChipsetMediatek.apply_quirks(&ctx);
+        if (!kBtChipsetMediatek.load_firmware(&ctx)) {
+            if (InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
+                InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) return false;
+            PublishFirmwareState(ctx);
+            ReportFirmwareFailure(ctx);
+            return false;
+        }
+        loadedBeforeReset = ctx.firmwareState == BTC_FW_LOADED;
+        FlushHciEvents();
+    }
 
     u8 evt[kHciEvtMaxBytes];
     u16 evtLen = 0;
@@ -5395,8 +6195,8 @@ static bool RunHciInitializationSequenceInner() {
                     lastEp0Ok ? 1 : 0,
                     static_cast<unsigned>(ctrlSt),
                     InterlockedCompareExchange(&g_drv.intrArmed, 0, 0),
-                    InterlockedCompareExchange(&g_drv.evtCons, 0, 0),
-                    InterlockedCompareExchange(&g_drv.evtProd, 0, 0),
+                    LfLoad(&g_btRx->evtCons),
+                    LfLoad(&g_btRx->evtProd),
                     static_cast<unsigned>(g_drv.adapterInfo.intrInAddr));
             SubmitClearEndpointHalt(g_drv.adapterInfo.intrInAddr);
             ResetEndpointSerialized(g_drv.device, g_drv.intrTrb.endpoint);
@@ -5520,6 +6320,7 @@ static bool RunHciInitializationSequenceInner() {
                     static_cast<unsigned>(g_drv.adapterInfo.productId),
                     resetNode,
                     static_cast<unsigned>(ctrlSt));
+            HoldComboWifi(g_drv.adapterInfo.vendorId, g_drv.adapterInfo.productId);
             const uint32_t genBeforeReset = static_cast<uint32_t>(BtCurrentAttachGen());
             const bool resetExecuted = ResetDeviceSerialized(resetNode);
             if (resetExecuted) coldHold.MarkReset();
@@ -5703,36 +6504,20 @@ static bool RunHciInitializationSequenceInner() {
 
     // Fase 3: seleccion de modulo BtChipsetOps (btrtl/btbcm/btintel/btmtk/
     // generic_quirks) y carga de firmware por streaming dentro del modulo.
-    BtChipsetContext ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.vendorId       = g_drv.adapterInfo.vendorId;
-    ctx.productId      = g_drv.adapterInfo.productId;
     ctx.hciVersion     = hciVer;
     ctx.lmpVersion     = g_drv.adapterInfo.lmpVersion;
     ctx.hciRevision    = hciRev;
     ctx.manufacturerId = mfgId;
     ctx.lmpSubversion  = lmpSub;
-    ctx.quirks         = g_drv.adapterInfo.profile.quirks;
-    ctx.appsDir        = g_drv.appsDir;
-    ctx.sendHciCmdWait = ChipsetBridgeSendWait;
-    ctx.sendHciBulkOut = ChipsetBridgeSendBulkOut;
-    ctx.sendHciCmdWaitVendor = ChipsetBridgeSendWaitVendor;
-    ctx.delayMs        = ChipsetBridgeDelay;
-    ctx.user           = NULL;
-
-    DongleIniProfile dp;
-    const bool hasDp = DongleIni_FindCached(ctx.vendorId, ctx.productId, &dp);
-    if (hasDp) {
-        ctx.quirks |= dp.quirks;
-        ctx.fwOverride = dp.firmware[0] ? dp.firmware : NULL;
-        ctx.cfgOverride = dp.config[0] ? dp.config : NULL;
-        ctx.initDelayMs = dp.initDelayMs;
-        ctx.aclMtuOverride = dp.aclMtuOverride;
-    }
-    const char* famOverride = (hasDp && dp.family[0]) ? dp.family : NULL;
-    const BtChipsetOps* chipOps = BtChipset_Select(&ctx, famOverride);
+    const BtChipsetOps* chipOps = loadedBeforeReset ? &kBtChipsetMediatek : BtChipset_Select(&ctx, famOverride);
     if (!chipOps) chipOps = &kBtChipsetGenericQuirks;
     chipOps->apply_quirks(&ctx);
+    if (gotVer && ctx.familyId == BTCHIP_CSR && ctx.vendorId == 0x0A12u && ctx.productId == 0x0001u &&
+        BtChipset_IsCsrFake(mfgId, hciVer, hciRev, lmpSub, g_drv.adapterInfo.bcdDevice)) {
+        ctx.quirks |= BT_QUIRK_NO_FILTER_CLEAR;
+        LogInfo("[BT] 0A12:0001 no es un CSR original (bcdDevice=%04X): se omite Set_Event_Filter.",
+                static_cast<unsigned>(g_drv.adapterInfo.bcdDevice));
+    }
 
     EnterCriticalSection(&g_drv.lock);
     g_drv.adapterInfo.profile.quirks = ctx.quirks;
@@ -5791,36 +6576,12 @@ static bool RunHciInitializationSequenceInner() {
         LogInfo("[BT-RECOVER] Estado post-FW reutilizado [%s]: hci=0x%02X rev=0x%04X lmpSub=0x%04X (sin recargar firmware).",
                 chipOps->name, static_cast<unsigned>(hciVer),
                 static_cast<unsigned>(hciRev), static_cast<unsigned>(lmpSub));
-    } else {
+    } else if (!loadedBeforeReset) {
         fwOk = chipOps->load_firmware(&ctx);
     }
-    EnterCriticalSection(&g_drv.lock);
-    g_drv.adapterInfo.firmwareState = ctx.firmwareState;
-    _snprintf(g_drv.adapterInfo.firmwareFile, sizeof(g_drv.adapterInfo.firmwareFile) - 1u,
-              "%s", ctx.firmwareFile);
-    g_drv.adapterInfo.firmwareFile[sizeof(g_drv.adapterInfo.firmwareFile) - 1u] = '\0';
-    _snprintf(g_drv.adapterInfo.firmwareConfigFile, sizeof(g_drv.adapterInfo.firmwareConfigFile) - 1u,
-              "%s", ctx.firmwareConfigFile);
-    g_drv.adapterInfo.firmwareConfigFile[sizeof(g_drv.adapterInfo.firmwareConfigFile) - 1u] = '\0';
-    _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1u,
-              "%s", ctx.reason);
-    g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1u] = '\0';
-    LeaveCriticalSection(&g_drv.lock);
-
+    PublishFirmwareState(ctx);
     if (!fwOk) {
-        char stText[96];
-        const bool missing = (ctx.firmwareState == BTC_FW_MISSING);
-        _snprintf(stText, sizeof(stText) - 1u, "%s: %s",
-                  missing ? "FIRMWARE MISSING" : "FIRMWARE FAILED",
-                  ctx.firmwareFile[0] ? ctx.firmwareFile : "(desconocido)");
-        stText[sizeof(stText) - 1u] = '\0';
-        SetAdapterDiagStatus(stText, ctx.reason[0] ? ctx.reason : "Firmware load failed");
-        EnterCriticalSection(&g_drv.lock);
-        g_drv.adapterInfo.hciReady = false;
-        LeaveCriticalSection(&g_drv.lock);
-        InterlockedExchange(&g_drv.adapterChangedForUi, 1);
-        if (missing) ShowConsoleNotification(LT(LT_BT_FIRMWARE_MISSING));
-        LogError("[BT-FW] %s (%s)", stText, ctx.reason);
+        ReportFirmwareFailure(ctx);
         return false;
     }
 
@@ -5920,9 +6681,12 @@ static bool RunHciInitializationSequenceInner() {
     LogInfo("[BT] HCI_Set_Event_Mask (0x0C01): %s.", maskOk ? "OK" : "fallback por defecto");
 
     // d2) HCI_Set_Event_Filter (0x0C05) = { 0x00 } (limpiar todos los filtros)
+    // Tras HCI_Reset no hay ningun filtro: en los clones CSR que se cuelgan con
+    // esta orden no hace falta enviarla.
     u8 filterClear = 0x00u;
     bool filterOk = false;
-    if (SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_FILTER, &filterClear, 1, evt, evtLen, 1200) &&
+    if ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_NO_FILTER_CLEAR) == 0u &&
+        SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_FILTER, &filterClear, 1, evt, evtLen, 1200) &&
         evtLen >= 6 && evt[5] == 0x00u) {
         filterOk = true;
     }
@@ -6006,9 +6770,10 @@ static bool RunHciInitializationSequenceInner() {
     transport.sendHciCmd  = StackSendHciCmdBridge;
     transport.sendAclData = StackSendAclDataBridge;
     transport.sendHciCmdWait = BleStackSendHciCmdWait;
+    g_drv.btStack.OnControllerReset(); // el HCI_Reset de arriba vacio sus buffers
     g_drv.btStack.Reset();
     g_drv.btStack.ResetHidState();
-    BtHid_Reset();
+    ResetBtPads();
     g_drv.btStack.SetControllerBufferLimits(ctrlAclLen, ctrlAclNum);
     // BLE se activa solo cuando el HCI ya paso Reset y la carga de firmware.
     // Antes se activaba en Initialize(); cualquier comando/scan BLE que
@@ -6040,6 +6805,16 @@ static bool RunHciInitializationSequenceInner() {
             }
         } else {
             LogInfo("[BLE] Sin respuesta a LE_Read_Buffer_Size; BLE no disponible.");
+        }
+    }
+    if (leSupported) {
+        // Mascara LE por defecto (bits 0-4) mas el bit 5 (subevento 0x06, Remote
+        // Connection Parameter Request). El bit 9 no: quitaria el 0x01 normal.
+        static const u8 kLeEventMask[8] = { 0x3Fu, 0, 0, 0, 0, 0, 0, 0 };
+        if (!SendHciCommandAndWaitComplete(0x2001u, kLeEventMask, sizeof(kLeEventMask),
+                                           evt, evtLen, 1000) ||
+            evtLen < 6u || evt[5] != 0x00u) {
+            LogInfo("[BLE] LE_Set_Event_Mask no aceptado; se sigue con la mascara por defecto.");
         }
     }
     if (!leSupported && g_drv.btStack.IsBleEnabled()) {
@@ -6086,6 +6861,7 @@ static bool RunHciInitializationSequenceInner() {
                 static_cast<long>(InterlockedCompareExchange(&g_btRecoverCycles, 0, 0)));
     }
 
+    UsbComboHold_End(g_usbComboHold);
     LogInfo("[BT] Adaptador listo para escaneo y enlace Bluetooth.");
     BtNotifyRearmReady();
     ShowConsoleNotification(LT(LT_BT_ADAPTER_READY));
@@ -6094,8 +6870,296 @@ static bool RunHciInitializationSequenceInner() {
 
 static bool RunHciInitializationSequence() {
     BtColdRecoverScope coldRecoverScope;
-    return RunHciInitializationSequenceInner();
+    Health_Beat(HT_BT, "inicio del adaptador");
+    const bool ok = RunHciInitializationSequenceInner();
+    if (InterlockedCompareExchange(&g_drv.removing, 0, 0) != 0 ||
+        InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) != 0) return ok;
+    NewDevBt bt;
+    char chip[24], fw[64];
+    EnterCriticalSection(&g_drv.lock);
+    _snprintf(chip, sizeof(chip) - 1u, "%s", g_drv.adapterInfo.chipsetFamily);
+    _snprintf(fw, sizeof(fw) - 1u, "%s", g_drv.adapterInfo.firmwareFile);
+    const u16 vid = g_drv.adapterInfo.vendorId, pid = g_drv.adapterInfo.productId;
+    bt.firmwareState = static_cast<u8>(g_drv.adapterInfo.firmwareState);
+    bt.hciVersion = g_drv.adapterInfo.hciVersion;
+    bt.manufacturer = g_drv.adapterInfo.manufacturerId;
+    bt.lmpSubversion = g_drv.adapterInfo.lmpSubversion;
+    LeaveCriticalSection(&g_drv.lock);
+    chip[sizeof(chip) - 1u] = '\0';
+    fw[sizeof(fw) - 1u] = '\0';
+    bt.chip = chip;
+    bt.firmware = fw;
+    bt.ready = ok;
+    NewDev_NoteBtResult(vid, pid, bt);
+    return ok;
 }
+
+#pragma optimize("s", on)   // frio: importa el tamano
+static void AddLinkShown(BtLinkShown* list, u32& n, const u8 addr[6]) {
+    for (u32 i = 0u; i < n; ++i) {
+        if (memcmp(list[i].addr, addr, 6) == 0) return;
+    }
+    if (n >= 24u) return;
+    const BtLinkCtl& ctl = g_drv.btStack.LinkCtl();
+    const int level = g_drv.btStack.LinkLevel(addr);
+    u8 v = (level == 2) ? BT_LINK_CONNECTED : ((level == 1) ? BT_LINK_CONNECTING : 0u);
+    if (ctl.IsClosing(addr)) v = BT_LINK_CLOSING;
+    else if (v == 0u && ctl.ResultOf(addr) == BtLinkCtl::kFailed) v = BT_LINK_FAILED;
+    if (ctl.IsHeld(addr)) v |= BT_LINK_HELD;
+    memcpy(list[n].addr, addr, 6);
+    list[n++].view = v;
+}
+
+static void PublishLinks() {
+    static DWORD s_nextMs = 0u;
+    const DWORD now = AnyLink_NowMs();
+    if (static_cast<LONG>(now - s_nextMs) < 0) return;
+    s_nextMs = now + 100u;
+    BtLinkShown list[24];
+    u32 n = 0u;
+    u8 addr[6];
+    const BtLinkCtl& ctl = g_drv.btStack.LinkCtl();
+    for (int i = 0; i < BtLinkCtl::kMaxCloses; ++i) {
+        if (ctl.close[i].used) AddLinkShown(list, n, ctl.close[i].addr);
+    }
+    for (u32 i = 0u; i < static_cast<u32>(BT_HID_MAX_SLOTS); ++i) {
+        if (BtHid_GetSlotAddr(i, addr)) AddLinkShown(list, n, addr);
+    }
+    if (g_drv.btStack.GetAudioPeer(addr)) AddLinkShown(list, n, addr);
+    if (BleHogp_GetPeerAddr(addr)) AddLinkShown(list, n, addr);
+    for (int i = 0; i < BtLinkCtl::kMaxDevs; ++i) {
+        if (ctl.dev[i].used) AddLinkShown(list, n, ctl.dev[i].addr);
+    }
+    EnterCriticalSection(&g_drv.lock);
+    memcpy(g_drv.linkShown, list, n * sizeof(list[0]));
+    g_drv.linkShownCount = n;
+    LeaveCriticalSection(&g_drv.lock);
+}
+
+// Lo que el usuario pide desconectar. Tambien dentro de la busqueda de dispositivos: antes
+// la peticion esperaba a que terminara (hasta 30 s) y parecia que no hacia nada.
+static void ServiceUserDisconnects() {
+    if (!g_drv.lockInit) return;
+    if (InterlockedCompareExchange(&g_drv.disconnectQueued, 0, 0) != 0) {
+        u8 q[8][6];
+        EnterCriticalSection(&g_drv.lock);
+        const LONG n = g_drv.disconnectQueued;
+        memcpy(q, g_drv.disconnectQueue, sizeof(q));
+        InterlockedExchange(&g_drv.disconnectQueued, 0);
+        LeaveCriticalSection(&g_drv.lock);
+        for (LONG i = 0; i < n; ++i) g_drv.btStack.UserDisconnect(q[i]);
+    }
+    if (InterlockedExchange(&g_drv.disconnectRequested, 0) != 0) {
+        g_drv.btStack.UserDisconnectAudio();
+    }
+    if (InterlockedExchange(&g_drv.disconnectPadsRequested, 0) != 0) {
+        const u32 n = g_drv.btStack.UserDisconnectPads();
+        LogInfo("[BT-CTL] Desconectar todos los mandos: %u.", static_cast<unsigned>(n));
+    }
+    PublishLinks();
+}
+
+// ---------------------------------------------------------------------------
+// Reiniciar dispositivos y cierre antes de reiniciar la consola (dev_restart.h).
+// ---------------------------------------------------------------------------
+static volatile LONG g_devAsk = 0;          // tipos pedidos; 0 = nada
+static volatile LONG g_devAskMs = 0;
+static volatile LONG g_devState = 0;        // DevRestart::Pack, y bit 30 mientras dura
+static volatile LONG g_devClose = 0;        // 1 pedido, 2 cerrado
+static volatile LONG g_devCloseUntil = 0;
+// Fuera de linea: en linea son 40 bytes cada vez.
+static __declspec(noinline) LONG DevGet(volatile LONG* p) { return InterlockedCompareExchange(p, 0, 0); }
+static __declspec(noinline) void DevSet(volatile LONG* p, LONG v) { InterlockedExchange(p, v); }
+
+static const LONG kDevRunning = 0x40000000L;
+static const LONG kDevCancel = 0x100;
+
+static u8 DevKindsOf(void* node) {
+    u32 k = 0u;
+    if (node == BtGetActiveDevice()) k |= 1u << DK_BT;
+    if (HidUsb_IsDevice(node)) k |= 1u << DK_HID;
+    if (UsbAudio_IsDevice(node)) k |= 1u << DK_AUDIO;
+    if (UsbEnet_IsDevice(node)) k |= 1u << DK_ETH;
+    if (WifiPort_IsDevice(node)) k |= 1u << DK_WIFI;
+#if ANYLINK_WIFI_AIC
+    if (AicWifiUsb_IsDevice(node)) k |= 1u << DK_WIFI;
+#endif
+    return static_cast<u8>(k);
+}
+
+// Nodo de un puerto, o la raiz de un controlador (hub NULL).
+static void* DevNodeAt(void* hub, u32 port) {
+    void* node = NULL;
+    __try { node = hub ? g_drv.p_GetPortDeviceNode(hub, port) : g_drv.p_GetRootHubDeviceNode(port); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { node = NULL; }
+    return node && IsMemoryAddressValid(node) ? node : NULL;
+}
+
+static bool DevNodeIsHub(void* node, u8* outClass) {
+    const UsbDeviceDescriptor* dd = NULL;
+    __try {
+        dd = g_drv.p_GetDeviceDescriptor(node);
+        *outClass = (dd && IsMemoryAddressValid(dd) && dd->bDescriptorType == 1u) ? dd->bDeviceClass : 0u;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { *outClass = 0u; }
+    return *outClass == 0x09u || BtColdNodeIsListedHub(node);
+}
+
+// Quien tiene cada parte de lo que hay en un puerto. Solo lee el arbol del kernel.
+static void DevLookPort(DevPort& p) {
+    p.kinds = 0u;
+    p.shared = false;
+    p.node = DevNodeAt(p.hub, p.port);
+    if (!p.node) return;
+    const BtUsbdDeviceNode17559* part[16];
+    bool parentNull = false, composite = false, foreign = false;
+    u32 parts = 0u, claimed = 0u;
+    const bool ok = BtColdInspectNodeOwnership(p.hub, p.node, parentNull, composite, parts, claimed, part);
+    u32 kinds = DevKindsOf(p.node);
+    for (u32 i = 0u; ok && composite && i < parts; ++i) {
+        kinds |= DevKindsOf(const_cast<BtUsbdDeviceNode17559*>(part[i]));
+        const void* drv = part[i]->driverObject;
+        if (drv != NULL && drv != &g_drv.driverObj) foreign = true;     // una memoria montada, por ejemplo
+    }
+    if (claimed > parts) foreign = true;    // el arbol no cuadra: no se arriesga
+    u8 cls = 0u;
+    const bool hub = DevNodeIsHub(p.node, &cls);
+    p.kinds = static_cast<u8>(kinds);
+    p.shared = kinds != 0u && !DevPort_MayReset(cls, hub, ok, foreign, p.kinds);
+}
+
+static int DevScanHub(void* hub, int depth, DevPort* out, int cap, int n) {
+    for (u32 port = 0u; port < 8u && n < cap; ++port) {
+        DevPort p;
+        p.hub = hub;
+        p.port = port;
+        DevLookPort(p);
+        if (!p.node) continue;
+        u8 cls = 0u;
+        if (p.kinds != 0u) out[n++] = p;
+        else if (depth < 3 && DevNodeIsHub(p.node, &cls)) n = DevScanHub(p.node, depth + 1, out, cap, n);
+    }
+    return n;
+}
+
+// Suelta los enlaces y deja el controlador con HCI_Reset, como hace Linux con los Realtek al
+// cerrar. Sin esto, tras un reinicio el adaptador conserva la corriente y sigue a medias.
+static void BtCloseLinks(const char* why) {
+    if (BtRemoval_Stage() != USB_STAGE_READY || BtGetActiveDevice() == NULL) return;
+    static const u8 kZero[2] = { 0u, 0u };
+    const u32 t0 = AnyLink_NowMs();
+    DevSet(&g_drv.connectRequested, 0);
+    SubmitHciCommandEp0(0x0C1Au, kZero, 1u, 200u);      // Write_Scan_Enable 0: nadie vuelve a llamar
+    const u32 n = g_drv.btStack.CloseAll();
+    u8 evt[kHciEvtMaxBytes];
+    u16 len = 0u;
+    while (g_drv.btStack.IsClosingAny() && AnyLink_NowMs() - t0 < DEV_CLOSE_LINKS_MS) {
+        for (int i = 0; i < 64 && PopHciEvent(evt, len, sizeof(evt)); ++i) g_drv.btStack.OnHciEvent(evt, len);
+        Sleep(5);
+    }
+    const bool left = g_drv.btStack.IsClosingAny();
+    SubmitHciCommandEp0(0x200Cu, kZero, 2u, 200u);      // LE_Set_Scan_Enable 0
+    const bool ok = SubmitHciCommandEp0(HCI_OP_RESET_CTRL, NULL, 0u, 250u);
+    LogInfo("[DEV-RESET] Bluetooth cerrado (%s): enlaces=%u%s hci_reset=%d, %u ms.", why,
+            static_cast<unsigned>(n), left ? " (alguno sin contestar)" : "", ok ? 1 : 0,
+            static_cast<unsigned>(AnyLink_NowMs() - t0));
+}
+
+class UsbDevHost : public DevHost {
+public:
+    virtual int Scan(DevPort* out, int cap) {
+        void* seen[4] = { NULL, NULL, NULL, NULL };
+        int n = 0;
+        for (u32 c = 0u; c < 4u; ++c) {
+            void* root = DevNodeAt(NULL, c);
+            if (!root || root == seen[0] || root == seen[1] || root == seen[2]) continue;
+            seen[c] = root;
+            n = DevScanHub(root, 0, out, cap, n);
+        }
+        return n;
+    }
+    virtual void Look(DevPort& p) { DevLookPort(p); }
+    virtual bool ResetPort(const DevPort& p) { return !ColdVoiceHooksDeferPending() && Kick(p, true); }
+    virtual bool Reoffer(const DevPort& p) { return BtColdPortIsUnrecognized(p.hub, p.port) && Kick(p, false); }
+    // false: el turno del USB es de otro, o el reset no salio.
+    static bool Kick(const DevPort& p, bool reset) {
+        UsbColdOwnerHold hold(USB_COLD_OWNER_BT);
+        if (!hold.AcquireWait(0u)) return false;
+        const bool ok = reset ? ResetForeignNodeSerialized(p.node) : ReportDeviceConnectSerialized(p.hub, p.port);
+        if (ok && reset) hold.MarkReset();
+        hold.Release();
+        LogInfo("[DEV-RESET] Puerto %u (0x%02X) %s: ok=%d.", static_cast<unsigned>(p.port),
+                static_cast<unsigned>(p.kinds), reset ? "reset" : "ofrecido", ok ? 1 : 0);
+        return ok || !reset;
+    }
+    virtual int BtStart() {
+        void* node = BtGetActiveDevice();
+        if (DevGet(&g_drv.removing) != 0 ||
+            DevGet(&g_drv.resetReenumPending) != 0 || ColdVoiceHooksDeferPending()) return 0;
+        // Empezar de cero: los tres ciclos y las esperas de antes ya no cuentan.
+        DevSet(&g_btRecoverCycles, 0);
+        DevSet(&g_btRecoverExhaustedNotified, 0);
+        DevSet(&g_btRecoverStoppedLogged, 0);
+        if (node == NULL) {
+            const bool there = FindCurrentVerifiedBtResetNode() != NULL;
+            ColdState_ResetOnHotplug();     // el sondeo en frio, desde el principio
+            return there ? 1 : -1;
+        }
+        UsbColdOwnerHold hold(USB_COLD_OWNER_BT);
+        if (!hold.AcquireWait(0u)) return 0;
+        BtCloseLinks("reiniciar dispositivos");
+        ColdState_ResetOnHotplug();
+        DevSet(&g_drv.hciResetRecoveryDone, 0);
+        ResetBtNodeAndWait(node, hold);
+        hold.Release();
+        LogInfo("[DEV-RESET] Bluetooth reset: ok=%d.", hold.didReset ? 1 : 0);
+        return 1;
+    }
+    virtual bool BtReady() { return BtRemoval_Stage() == USB_STAGE_READY && BtGetActiveDevice() != NULL; }
+};
+
+static DevRestart g_dev;    // solo el hilo del adaptador
+
+// true: el adaptador ya se cerro porque la consola se va a reiniciar; no tocarlo.
+static bool ServiceDevRestart() {
+    if (DevGet(&g_devClose) == 1) {
+        g_dev.Clear();
+        BtCloseLinks("se reinicia la consola");
+        DevSet(&g_devCloseUntil, static_cast<LONG>(AnyLink_NowMs() + DEV_CLOSE_HOLD_MS));
+        DevSet(&g_devClose, 2);
+    }
+    if (DevGet(&g_devClose) == 2) {
+        if (static_cast<LONG>(AnyLink_NowMs() - static_cast<u32>(g_devCloseUntil)) < 0) return true;
+        DevSet(&g_devClose, 0);
+        DevSet(&g_drv.hciRecoverAttempts, 0);
+        DevSet(&g_drv.hciRecoverCooldownUntilMs, 0);
+        g_drv.lastRecoverTick = 0u;
+        DevSet(&g_drv.recoverRequested, 1);
+        LogInfo("[DEV-RESET] Sin reinicio: vuelve el Bluetooth.");
+    }
+    const LONG ask = InterlockedExchange(&g_devAsk, 0);
+    if (ask == kDevCancel) {
+        g_dev.Clear();
+        DevSet(&g_devState, 0);
+    } else if (ask != 0 && !g_dev.Running()) {
+        g_dev.Begin(static_cast<u32>(ask));
+        LogInfo("[DEV-RESET] Pedido: 0x%02X (1 ETH, 2 WIFI, 4 AUDIO, 8 HID, 16 BT).",
+                static_cast<unsigned>(ask));
+    }
+    if (!g_dev.Running()) return false;
+    UsbDevHost host;
+    g_dev.Tick(host, AnyLink_NowMs());
+    const bool on = g_dev.Running();
+    DevSet(&g_devState, static_cast<LONG>(g_dev.Pack()) | (on ? kDevRunning : 0));
+    if (!on) {
+        LogInfo("[DEV-RESET] Fin: ETH=%u WIFI=%u AUDIO=%u HID=%u BT=%u (3 = listo).",
+                static_cast<unsigned>(g_dev.out[DK_ETH]), static_cast<unsigned>(g_dev.out[DK_WIFI]),
+                static_cast<unsigned>(g_dev.out[DK_AUDIO]), static_cast<unsigned>(g_dev.out[DK_HID]),
+                static_cast<unsigned>(g_dev.out[DK_BT]));
+    }
+    return false;
+}
+
+#pragma optimize("", on)
 
 static void ParseInquiryEvent(const u8* evt, u16 len, BtDiscoveredDevice* list, int& count) {
     if (!evt || len < 3) return;
@@ -6222,7 +7286,8 @@ static bool ResolveRemoteDeviceName(BtDiscoveredDevice& dev) {
                 g_drv.btStack.OnAclPacket(acl, aclLen);
             }
         }
-        g_drv.btStack.Tick(20u);
+        ServiceUserDisconnects();
+        g_drv.btStack.Tick(BtWorkerTickMs(20u));
         Sleep(20);
         elapsed += 20;
     }
@@ -6371,7 +7436,8 @@ static void RunBluetoothDiscoveryScan() {
                 g_drv.btStack.OnAclPacket(acl, aclLen);
             }
         }
-        g_drv.btStack.Tick(25u);
+        ServiceUserDisconnects();
+        g_drv.btStack.Tick(BtWorkerTickMs(25u));
         if (!inquiryComplete) {
             Sleep(25);
             elapsed += 25;
@@ -6459,7 +7525,8 @@ static void RunBluetoothDiscoveryScan() {
                         g_drv.btStack.OnAclPacket(acl, aclLen);
                     }
                 }
-                g_drv.btStack.Tick(25u);
+                ServiceUserDisconnects();
+                g_drv.btStack.Tick(BtWorkerTickMs(25u));
                 if (!retryComplete) {
                     Sleep(25);
                     retryElapsed += 25;
@@ -6612,18 +7679,64 @@ static DWORD WINAPI HciWorkerThreadProc(LPVOID lpParam) {
     if (self) {
         self->WorkerThreadLoop();
     }
+    Health_Stop(HT_BT);
     return 0;
 }
 
 } // namespace
+
+#pragma optimize("s", on)
+u32 UsbBt_DevRestartState() {
+    const LONG s = DevGet(&g_devState);
+    if ((s & kDevRunning) == 0) return static_cast<u32>(s);
+    // El hilo no llega a mirarlo (el adaptador lo tiene parado): no dejar la pantalla esperando.
+    if (DevGet(&g_devAsk) != 0 &&
+        AnyLink_NowMs() - static_cast<u32>(g_devAskMs) > 40000u) {
+        DevSet(&g_devAsk, 0);
+        DevSet(&g_devState, 0);
+        return 0u;
+    }
+    return static_cast<u32>(s);
+}
+
+bool UsbBt_DevRestartAsk(u32 kinds) {
+    kinds &= DK_ALL;
+    if (kinds == 0u) {      // cancelar
+        if (DevGet(&g_devState) & kDevRunning) DevSet(&g_devAsk, kDevCancel);
+        return true;
+    }
+    if (DevGet(&g_drv.workerRunning) == 0 ||
+        DevGet(&g_devClose) != 0 || !g_drv.p_GetRootHubDeviceNode ||
+        !g_drv.p_GetPortDeviceNode || !g_drv.p_GetDeviceDescriptor) return false;
+    const LONG was = DevGet(&g_devState);
+    if ((was & kDevRunning) != 0) return false;
+    DevRestart first;
+    first.Begin(kinds);
+    if (InterlockedCompareExchange(&g_devState, static_cast<LONG>(first.Pack()) | kDevRunning, was) != was) return false;
+    DevSet(&g_devAskMs, static_cast<LONG>(AnyLink_NowMs()));
+    DevSet(&g_devAsk, static_cast<LONG>(kinds));
+    if (DevGet(&g_drv.scanning) != 0) DevSet(&g_drv.scanCancelRequested, 1);
+    return true;
+}
+
+bool UsbBt_CloseForReboot(bool ask) {
+    if (DevGet(&g_drv.workerRunning) == 0) return true;
+    if (ask) {
+        if (DevGet(&g_drv.scanning) != 0) DevSet(&g_drv.scanCancelRequested, 1);
+        InterlockedCompareExchange(&g_devClose, 1, 0);
+    }
+    return DevGet(&g_devClose) == 2;
+}
+#pragma optimize("", on)
 
 // Ejecuta fn(arg) en el DPC del serializador USBD (mismo procesador/IRQL que
 // USBD). Wrapper global para el puente USB Ethernet (declarado en bt_boot_guard.h).
 
 // Diagnostico para bt_stack.cpp (registro exacto de cortes AVDTP/ACL).
 u32 BtDriver_GetAclBadCount() {
-    return static_cast<u32>(InterlockedCompareExchange(&g_drv.aclDropped, 0, 0)) +
-           g_drv.aclReasm.droppedOversize + g_drv.aclReasm.droppedBad;
+    if (!g_btRx) return 0u;
+    return static_cast<u32>(InterlockedCompareExchange(&g_btRx->aclDropped, 0, 0)) +
+           g_btRx->aclReasm.droppedOversize + g_btRx->aclReasm.droppedBad;
 }
 
 int BtDriver_IsScanActive() {
@@ -6636,6 +7749,8 @@ int BtDriver_IsScanActive() {
 
 // Pausa global leida por el hilo trabajador (que es estatico y no tiene `this`).
 static volatile LONG g_btTitlePauseUntil = 0;
+// cloud_exit_fix_bt_quiesce: pausa incondicional (aunque el enlace este activo).
+static volatile LONG g_btCloudPauseUntil = 0;
 static const LONG    kMaxLateFwRetries  = 2;
 
 void UsbBtDriver::SetAppsDir(const char* appsDir) {
@@ -6686,7 +7801,7 @@ void UsbBtDriver::SetAppsDir(const char* appsDir) {
                 InterlockedExchange(&g_drv.hciResetRecoveryDone, 0);
                 InterlockedExchange(&g_drv.coldCooldownUntilMs, 0);
                 InterlockedExchange(&g_drv.hciRecoverCooldownUntilMs, 0);
-                InterlockedExchange(&g_drv.stage, USB_STAGE_HCI_INIT);
+                InterlockedCompareExchange(&g_drv.stage, USB_STAGE_HCI_INIT, curStage);
                 InterlockedExchange(&g_drv.adapterChangedForUi, 1);
                 LogInfo("[BT-FW] Ruta de datos actualizada (%s); reintento acotado %ld/%ld de firmware (stage=%ld fw=%u).",
                         updated, static_cast<long>(retryNo), static_cast<long>(kMaxLateFwRetries),
@@ -6734,6 +7849,22 @@ bool UsbBtDriver::ReloadFirmware(const char* hintAppsDir, char* outFoundPath, si
     InterlockedExchange(&g_drv.lateFwRetryCount, 0);
 
     const bool adapterAttached = (BtGetActiveDevice() != NULL);
+#if ANYLINK_WIFI_AIC
+    AicBootStatus aicSt;
+    AicBoot_GetStatus(&aicSt);
+    if (!adapterAttached && aicSt.state != AIC_BOOT_IDLE) {
+        AicFolder folder;
+        const bool complete = AicFw_PickFolder(kAicFwDirs, kAicFwDirCount, AicBoot_ChipWord(), &folder) == AIC_FOLDER_COMPLETE;
+        AicBoot_RequestRetry();
+        LogInfo("[BT-AIC] Verificacion Manager: archivos del AIC8800D80 %s%s.",
+                complete ? "completos en " : "incompletos", complete ? folder.dir : "");
+        if (outFoundPath && outCap > 0u) {
+            _snprintf(outFoundPath, outCap - 1u, "%s", complete ? folder.dir : "sin adaptador");
+            outFoundPath[outCap - 1u] = '\0';
+        }
+        return complete;
+    }
+#endif
     char foundPath[320];
     foundPath[0] = '\0';
 
@@ -6799,7 +7930,7 @@ bool UsbBtDriver::ReloadFirmware(const char* hintAppsDir, char* outFoundPath, si
             InterlockedExchange(&g_drv.hciResetRecoveryDone, 0);
             InterlockedExchange(&g_drv.coldCooldownUntilMs, 0);
             InterlockedExchange(&g_drv.hciRecoverCooldownUntilMs, 0);
-            InterlockedExchange(&g_drv.stage, USB_STAGE_HCI_INIT);
+            InterlockedCompareExchange(&g_drv.stage, USB_STAGE_HCI_INIT, curStage);
             InterlockedExchange(&g_drv.adapterChangedForUi, 1);
             LogInfo("[BT-FW] Relanzando carga de firmware tras verificacion positiva desde Manager.");
         }
@@ -6821,6 +7952,11 @@ void UsbBtDriver::PauseForTitleChange(unsigned int ms) {
     const LONG until = static_cast<LONG>(AnyLink_NowMs() + ms);
     InterlockedExchange(&m_titlePauseUntil, until);
     InterlockedExchange(&g_btTitlePauseUntil, until);
+}
+
+void UsbBtDriver::PauseForCloudExit(unsigned int ms) {
+    InterlockedExchange(&g_btCloudPauseUntil,
+                        static_cast<LONG>(AnyLink_NowMs() + (ms != 0u ? ms : 1u)));
 }
 
 void UsbBtDriver::BindAudioCapture(AudioCapture* capture) {
@@ -7078,6 +8214,12 @@ unsigned int UsbBt_GetColdActivityEndMs() {
 #endif
 }
 
+void UsbBt_SkipColdPorts() {
+#ifdef _XBOX
+    InterlockedExchange(&g_coldParkedDone, 1);
+#endif
+}
+
 // xw: bloquear re-oferta USBD si BT esta en frio/recovery o si hay un
 // dispositivo BT gestionado o en transicion de acople/desmontaje.
 bool UsbBt_BlocksUsbdRescan() {
@@ -7194,6 +8336,8 @@ void UsbBtDriver::WorkerThreadLoop() {
         g_drv.workerStartTicks = AnyLink_NowMs();
         while (InterlockedCompareExchange(&g_drv.workerRunning, 0, 0) != 0 &&
                InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) == 0) {
+            BtWorkerNoteLoop();
+            Health_Beat(HT_BT, "bucle");
             if (InterlockedExchange(&g_drv.dongleIniReloadRequested, 0) != 0) {
                 DongleIni_Reload(g_drv.appsDir);
                 InterlockedExchange(&g_drv.dongleIniLoadDone, 1);
@@ -7208,6 +8352,19 @@ void UsbBtDriver::WorkerThreadLoop() {
                         reinterpret_cast<void*>(static_cast<size_t>(
                             InterlockedCompareExchange(&g_drv.staleRemoveLogActive, 0, 0))),
                         static_cast<long>(InterlockedCompareExchange(&g_drv.staleRemoveLogGen, 0, 0)));
+            }
+            if (InterlockedExchange(&g_drv.transitionLogPending, 0) != 0) {
+                LogInfo("[BT] Nodo anterior cerrado limpiamente; transicion al AddDevice pendiente sin FAST_PROBE.");
+            }
+            {
+                static LONG s_callsDroppedLogged = 0;
+                const LONG lost = LfLoad(&g_btUsbdCalls.dropped);
+                if (lost != s_callsDroppedLogged) {
+                    s_callsDroppedLogged = lost;
+                    LogError("[BT] Cola de llamadas USBD llena: %ld perdidas en total (maximo en cola=%ld de %u).",
+                             static_cast<long>(lost), static_cast<long>(LfLoad(&g_btUsbdCalls.highWater)),
+                             static_cast<unsigned>(kBtUsbdCallRingCap));
+                }
             }
             if (InterlockedExchange(&g_drv.staleCompletionIgnored, 0) != 0) {
                 LogInfo("[BT] Completado(s) de generacion obsoleta ignorados por attachGen.");
@@ -7334,18 +8491,25 @@ void UsbBtDriver::WorkerThreadLoop() {
             // Desconexion solicitada desde el Manager: se procesa SIEMPRE,
             // aunque el worker este en pausa de titulo o el adaptador no este
             // READY (antes solo se miraba en READY y el boton era "adorno").
-            if (InterlockedExchange(&g_drv.disconnectPadsRequested, 0) != 0) {
-                const u32 n = BtHid_DisconnectAll();
-                BleHogp_RequestDisconnect();
-                LogInfo("[BT-HID] Desconexion solicitada desde el Manager: %u mando(s).",
-                        static_cast<unsigned>(n));
+            ServiceUserDisconnects();
+
+            // Pausa de salida de Cloud (solo si se armo el arreglo).
+            {
+                const DWORD cloudUntil = static_cast<DWORD>(
+                    InterlockedCompareExchange(&g_btCloudPauseUntil, 0, 0));
+                if (cloudUntil != 0u) {
+                    if (static_cast<LONG>(AnyLink_NowMs() - cloudUntil) < 0) {
+                        Sleep(50);
+                        continue;
+                    }
+                    InterlockedExchange(&g_btCloudPauseUntil, 0);
+                    LogInfo("[CLOUD-BC] BT: pausa de salida de Cloud terminada.");
+                }
             }
-            if (InterlockedExchange(&g_drv.disconnectMacRequested, 0) != 0) {
-                char mac[18];
-                memcpy(mac, g_drv.pendingDisconnectMac, sizeof(mac));
-                mac[17] = '\0';
-                const u32 n = BtHid_DisconnectMac(mac);
-                LogInfo("[BT-HID] Desconexion solicitada para [%s]: %u mando(s).", mac, static_cast<unsigned>(n));
+
+            if (ServiceDevRestart()) {
+                Sleep(20);
+                continue;
             }
 
             // Pausa por cambio de titulo: no tocar el dongle mientras Aurora
@@ -7354,7 +8518,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                 static bool pauseLogged = false;
                 const DWORD pauseUntil = static_cast<DWORD>(
                     InterlockedCompareExchange(&g_btTitlePauseUntil, 0, 0));
-                const LONG stageNow = InterlockedCompareExchange(&g_drv.stage, 0, 0);
+                const LONG stageNow = BtRemoval_Stage();
                 // La pausa SOLO aplica si el adaptador se esta (re)iniciando.
                 // Si ya esta READY (audio/HID activos), NO se pausa: pausar el
                 // worker mataba el streaming A2DP al cambiar de titulo.
@@ -7390,8 +8554,17 @@ void UsbBtDriver::WorkerThreadLoop() {
             }
 
             const bool bootReady = BootGuardReadyNow();
+            if (bootReady) ServiceDeviceReportScan();
             if (bootReady && InterlockedCompareExchange(&g_cold24GhzProbeDone, 0, 0) == 0) {
                 ProbeAndResetColdBoot24GHzDonglesOnce();
+            }
+            if (bootReady) {
+                ServiceModeSwitchGiveBack();
+#if ANYLINK_WIFI_AIC
+                ServiceAicBootStatus();
+#endif
+                ProbeColdModeSwitchOnce();
+                ReofferColdPortsOnce();
             }
             if (bootReady && InterlockedExchange(&g_drv.bootStallDetected, 0) != 0) {
                 LogInfo("[BT-RECOVER] 0xC0051005 detectado durante boot guard: recuperacion quirurgica "
@@ -7443,10 +8616,11 @@ void UsbBtDriver::WorkerThreadLoop() {
             }
 
             if (InterlockedExchange(&g_drv.aicSemiObsPending, 0) != 0) {
-                LogInfo("[BT-DIAG] AICSemi detectado en modo almacenamiento USB (VID=0x%04X PID=0x%04X cls=0x%02X); sin mode-switch en Xbox 360.",
+                LogInfo("[BT-DIAG] AICSemi detectado en modo almacenamiento USB (VID=0x%04X PID=0x%04X cls=0x%02X) y sin cambio de modo (usb_modeswitch=%d, maximo %d intentos por arranque).",
                         static_cast<unsigned>(g_drv.aicSemiObsVid),
                         static_cast<unsigned>(g_drv.aicSemiObsPid),
-                        static_cast<unsigned>(g_drv.aicSemiObsDevClass));
+                        static_cast<unsigned>(g_drv.aicSemiObsDevClass),
+                        UsbModeSwitch_GetMode(), MSW_MAX_ATTEMPTS);
                 if (BtGetActiveDevice() == NULL) {
                     if (g_drv.lockInit) {
                         EnterCriticalSection(&g_drv.lock);
@@ -7458,7 +8632,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                         LeaveCriticalSection(&g_drv.lock);
                     }
                     SetAdapterDiagStatus("AICSemi modo almacenamiento (no soportado)",
-                                         "Dongle AICSemi 368B:8D81/A69C en modo CD/storage; sin mode-switch en Xbox 360");
+                                         "AICSemi 368B:8D81/A69C en modo CD/storage; cambio de modo apagado o agotado");
                     InterlockedExchange(&g_drv.adapterChangedForUi, 1);
                 }
             }
@@ -7473,7 +8647,7 @@ void UsbBtDriver::WorkerThreadLoop() {
 
             if (InterlockedExchange(&g_drv.detachLogPending, 0) != 0) {
                 LogInfo("[BT] Adaptador USB Bluetooth desconectado de forma segura.");
-                if (AutoRecoveryActive()) {
+                if (AutoRecoveryActive() || g_dev.Running()) {
                     LogInfo("[BT-RECOVER] Aviso de desconexion al usuario omitido: recuperacion automatica en curso.");
                 } else {
                     BtNotifyReconnect("adapter-disconnected");
@@ -7533,21 +8707,31 @@ void UsbBtDriver::WorkerThreadLoop() {
             }
             {
                 static DWORD s_lastDropLogMs = 0u;
-                const u32 evDrop = static_cast<u32>(InterlockedCompareExchange(&g_drv.evtDropped, 0, 0));
-                const u32 aclDrop = static_cast<u32>(InterlockedCompareExchange(&g_drv.aclDropped, 0, 0)) +
-                                    g_drv.aclReasm.droppedOversize + g_drv.aclReasm.droppedBad;
+                static u32 s_loggedEv = 0u;
+                static u32 s_loggedAcl = 0u;
+                static u32 s_seenEv = 0u;
+                const u32 evDrop = static_cast<u32>(InterlockedCompareExchange(&g_btRx->evtDropped, 0, 0));
+                const u32 aclDrop = static_cast<u32>(InterlockedCompareExchange(&g_btRx->aclDropped, 0, 0)) +
+                                    g_btRx->aclReasm.droppedOversize + g_btRx->aclReasm.droppedBad;
                 const u32 nowMs = AnyLink_NowMs();
-                if ((evDrop != 0u || aclDrop != 0u) && (nowMs - s_lastDropLogMs) >= 3000u) {
+                if (evDrop != s_seenEv) {
+                    s_seenEv = evDrop;
+                    if (evDrop != 0u) g_drv.btStack.OnHciEventsLost();
+                }
+                // Solo cuando cambian: antes se repetia cada 3 s el resto de la sesion.
+                if ((evDrop != s_loggedEv || aclDrop != s_loggedAcl) && (nowMs - s_lastDropLogMs) >= 3000u) {
                     s_lastDropLogMs = nowMs;
+                    s_loggedEv = evDrop;
+                    s_loggedAcl = aclDrop;
                     LogInfo("[BT-RX] Descartes acumulados: eventos=%u acl=%u (oversize=%u bad=%u evBad=%u).",
                             static_cast<unsigned>(evDrop), static_cast<unsigned>(aclDrop),
-                            static_cast<unsigned>(g_drv.aclReasm.droppedOversize),
-                            static_cast<unsigned>(g_drv.aclReasm.droppedBad),
-                            static_cast<unsigned>(g_drv.evtReasm.droppedBad));
+                            static_cast<unsigned>(g_btRx->aclReasm.droppedOversize),
+                            static_cast<unsigned>(g_btRx->aclReasm.droppedBad),
+                            static_cast<unsigned>(g_btRx->evtReasm.droppedBad));
                 }
             }
 
-            LONG curStage = InterlockedCompareExchange(&g_drv.stage, 0, 0);
+            LONG curStage = BtRemoval_Stage();
             const bool reconfigBusy = (InterlockedCompareExchange(&g_drv.reconfiguringEp0, 0, 0) != 0);
             if (!reconfigBusy &&
                 (curStage == USB_STAGE_HCI_INIT || curStage == USB_STAGE_READY) &&
@@ -7561,7 +8745,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                 (curStage == USB_STAGE_READY) &&
                 g_drv.bulkInHandle != 0 &&
                 InterlockedCompareExchange(&g_drv.bulkInArmed, 0, 0) == 0 &&
-                InterlockedCompareExchange(&g_drv.aclBackpressure, 0, 0) == 0 &&
+                InterlockedCompareExchange(&g_btRx->aclBackpressure, 0, 0) == 0 &&
                 InterlockedCompareExchange(&g_drv.removing, 0, 0) == 0 &&
                 g_drv.device != NULL) {
                 InterlockedExchange(&g_drv.consecutiveBulkInErrors, 0);
@@ -7635,18 +8819,8 @@ void UsbBtDriver::WorkerThreadLoop() {
                                         "sobre nodo=%p (gen=%u)...",
                                         static_cast<unsigned>(cycleNum), devToReset,
                                         static_cast<unsigned>(BtCurrentAttachGen()));
-                                g_drv.forceDetachDevice = devToReset;
-                                InterlockedExchange(&g_drv.stage, USB_STAGE_ERROR);
-                                InterlockedExchange(&g_drv.coldState, static_cast<LONG>(COLD_SURGICAL_RESET));
-                                InterlockedExchange(&g_drv.hciReadyStableSinceMs, 0);
-                                const bool resetExecuted = IsVerifiedBtResetNode(devToReset) &&
-                                    ResetDeviceSerialized(devToReset);
-                                if (resetExecuted) coldHold.MarkReset();
-                                const DWORD detachDelay = resetExecuted ? 2500u : BT_RECOVER_NO_RESET_RECHECK_MS;
-                                g_drv.forceDetachAtMs = AnyLink_NowMs() + detachDelay;
-                                if (!resetExecuted) {
-                                    InterlockedExchange(&g_drv.coldDirectAttachPending, 1);
-                                }
+                                const DWORD detachDelay = ResetBtNodeAndWait(devToReset, coldHold);
+                                const bool resetExecuted = coldHold.didReset;
                                 LogInfo("[BT-RECOVER] Ciclo %u/3: UsbdResetDevice ejecutado=%d "
                                         "(forceDetach=%u ms%s).",
                                         static_cast<unsigned>(cycleNum),
@@ -7727,21 +8901,6 @@ void UsbBtDriver::WorkerThreadLoop() {
                         continue;
                     }
                 }
-                if (InterlockedExchange(&g_drv.disconnectRequested, 0) != 0) {
-                    g_drv.btStack.CancelOrDisconnect();
-                }
-
-                if (InterlockedExchange(&g_drv.disconnectPadsRequested, 0) != 0) {
-                    BtHid_DisconnectAll();
-                    BleHogp_RequestDisconnect();
-                }
-                if (InterlockedExchange(&g_drv.disconnectMacRequested, 0) != 0) {
-                    char mac[18];
-                    memcpy(mac, g_drv.pendingDisconnectMac, sizeof(mac));
-                    mac[17] = '\0';
-                    BtHid_DisconnectMac(mac);
-                }
-
                 if (InterlockedExchange(&g_drv.profileModeRequested, 0) != 0) {
                     LONG modeVal = InterlockedCompareExchange(&g_drv.pendingProfileMode, 0, 0);
                     g_drv.btStack.SetAudioProfileMode(static_cast<int>(modeVal));
@@ -7790,7 +8949,10 @@ void UsbBtDriver::WorkerThreadLoop() {
                     }
                 }
 
-                if (InterlockedExchange(&g_drv.connectRequested, 0) != 0) {
+                // Conectar justo despues de desconectar: espera a que el cierre termine.
+                if (InterlockedCompareExchange(&g_drv.connectRequested, 0, 0) != 0 &&
+                    g_drv.btStack.CanConnect(g_drv.pendingConnectTarget.bdAddr) &&
+                    InterlockedExchange(&g_drv.connectRequested, 0) != 0) {
                     BtDiscoveredDevice target;
                     bool manualConnect = false;
                     EnterCriticalSection(&g_drv.lock);
@@ -7809,20 +8971,20 @@ void UsbBtDriver::WorkerThreadLoop() {
                 u8 evt[kHciEvtMaxBytes];
                 u16 evtLen = 0;
                 for (int budget = 0; budget < 64 && PopHciEvent(evt, evtLen, sizeof(evt)); ++budget) {
+                    BtWorkerNotePacket();
                     g_drv.btStack.OnHciEvent(evt, evtLen);
                 }
 
                 u8 acl[kAclMaxBytes];
                 u16 aclLen = 0;
                 for (int budget = 0; budget < 64 && PopAclPacket(acl, aclLen, sizeof(acl)); ++budget) {
+                    BtWorkerNotePacket();
                     g_drv.btStack.OnAclPacket(acl, aclLen);
                 }
                 // Liberar backpressure Bulk IN cuando el anillo baja del 50 %.
-                if (InterlockedCompareExchange(&g_drv.aclBackpressure, 0, 0) != 0) {
-                    const LONG occ = InterlockedCompareExchange(&g_drv.aclProd, 0, 0) -
-                                     InterlockedCompareExchange(&g_drv.aclCons, 0, 0);
-                    if (occ <= (kAclRxRingCap / 2)) {
-                        InterlockedExchange(&g_drv.aclBackpressure, 0);
+                if (InterlockedCompareExchange(&g_btRx->aclBackpressure, 0, 0) != 0) {
+                    if (BtRx_AclCount(*g_btRx) <= (kAclRxRingCap / 2)) {
+                        InterlockedExchange(&g_btRx->aclBackpressure, 0);
                         if (curStage == USB_STAGE_READY && g_drv.bulkInHandle != 0) {
                             RequestArmBulkInFromWorker();
                         }
@@ -7895,6 +9057,9 @@ void UsbBtDriver::WorkerThreadLoop() {
                         g_drv.a2dpLatencyTrims   = 0;
                         g_drv.a2dpDriftDrops     = 0;
                         g_drv.a2dpYieldStreak    = 0;
+                        g_drv.a2dpBitpool.Start(nowMs, cfgBp, g_drv.btStack.GetMinimumBitpool());
+                        memset(&g_drv.a2dpDiagLast, 0, sizeof(g_drv.a2dpDiagLast));
+                        g_drv.a2dpDiagMs         = nowMs;
                         g_drv.a2dpStreamStartMs  = AnyLink_NowMs();
                         g_drv.a2dpPeakPcm        = 0;
                         g_drv.a2dpLastTelemetryMs = 0;
@@ -7915,6 +9080,19 @@ void UsbBtDriver::WorkerThreadLoop() {
                         g_drv.sbcConfiguredForStream = true;
                         g_drv.a2dpTxFailStreak       = 0;
                         g_drv.a2dpTxErrorNotified    = false;
+                    }
+
+                    // El minimo y el negociado los acordo el receptor: cada trama lleva el suyo.
+                    if (Config_GetA2dpAdaptiveBitpool() && g_drv.a2dpBitpool.Step(nowMs, g_drv.a2dpCredStalls)) {
+                        const int rate = g_drv.btStack.GetNegotiatedSampleRate();
+                        const bool joint = g_drv.btStack.IsJointStereo();
+                        g_drv.sbcEncoder.Configure(rate, g_drv.a2dpBitpool.current, joint);
+                        g_drv.a2dpSilenceFrameBytes = g_drv.sbcEncoder.GetFrameBytes();
+                        g_drv.a2dpSilenceReady = BuildA2dpSilenceSbc(
+                            rate, g_drv.a2dpBitpool.current, joint, g_drv.a2dpSilence,
+                            static_cast<u16>(sizeof(g_drv.a2dpSilence)), g_drv.a2dpSilenceFrameBytes);
+                        LogInfo("[BT-A2DP] El adaptador no da abasto: bitpool %u (a2dp_adaptive_bitpool=1).",
+                                static_cast<unsigned>(g_drv.a2dpBitpool.current));
                     }
 
                     if (inTitlePause) {
@@ -7949,6 +9127,8 @@ void UsbBtDriver::WorkerThreadLoop() {
                     u32 dtMs = static_cast<u32>(nowMs - g_drv.lastA2dpTickMs);
                     if (dtMs > 100u) dtMs = 100u;
                     g_drv.lastA2dpTickMs = nowMs;
+                    // dtMs ya es tiempo real limitado a 100 ms en ambos modos.
+                    BtWorkerTickMs(dtMs);
                     g_drv.btStack.Tick(dtMs);
 
                     const bool toneMode =
@@ -7982,6 +9162,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                     if (fpp < 1) fpp = 1;
                     if (fpp > 8) fpp = 8;
                     const int shortsNeeded = fpp * 256;
+                    g_drv.btStack.SetMediaPacketUs(static_cast<u32>(fpp) * 128000000u / static_cast<u32>(negRate));
 
                     const LONGLONG perfFreq = (g_drv.a2dpPerfFreq > 0) ? g_drv.a2dpPerfFreq : GetPerfFreq();
                     const LONGLONG pktIntervalQpc =
@@ -8018,6 +9199,32 @@ void UsbBtDriver::WorkerThreadLoop() {
                                 static_cast<unsigned>(g_drv.btStack.GetRtpTimestamp()),
                                 static_cast<unsigned>(g_drv.a2dpPeakPcm),
                                 static_cast<unsigned>(g_drv.a2dpDriftDrops));
+                    }
+
+                    if (Config_GetDiagVerbose() && nowMs - g_drv.a2dpDiagMs >= A2DP_DIAG_INTERVAL_MS) {
+                        g_drv.a2dpDiagMs = nowMs;
+                        A2dpDiag d;
+                        d.bitpool = g_drv.a2dpBitpool.current;
+                        d.negotiated = g_drv.btStack.GetNegotiatedBitpool();
+                        d.minimum = g_drv.btStack.GetMinimumBitpool();
+                        d.mtu = mediaMtu;
+                        d.maxAcl = maxAcl;
+                        d.framesPerPacket = static_cast<u32>(fpp);
+                        d.creditsFree = g_drv.btStack.GetAclCreditsAvailable();
+                        d.creditsMax = g_drv.btStack.GetAclCreditsMax();
+                        d.credStalls = g_drv.a2dpCredStalls;
+                        d.pcmStalls = g_drv.a2dpPcmStalls;
+                        d.latencyTrims = g_drv.a2dpLatencyTrims;
+                        d.driftDrops = g_drv.a2dpDriftDrops;
+                        d.failed = g_drv.a2dpPktsFailed;
+                        d.captureFrames = g_drv.audioCapture
+                            ? g_drv.audioCapture->GetBufferedFrames(AUDIO_READER_A2DP) : 0u;
+                        d.stageShorts = static_cast<u32>(g_drv.pcmStageShorts);
+                        d.rate = static_cast<u32>(negRate);
+                        char line[320];
+                        A2dpDiag_Format(d, g_drv.a2dpDiagLast, line, sizeof(line));
+                        g_drv.a2dpDiagLast = d;
+                        LogInfo("%s", line);
                     }
 
                     // Watchdog: if MEC capture stalls across a title switch (e.g. Manager -> Aurora -> Game),
@@ -8060,9 +9267,11 @@ void UsbBtDriver::WorkerThreadLoop() {
                     bool sentAnyInBurst = false;
                     for (int burst = 0; burst < 3; ++burst) {
                         for (int budget = 0; budget < 64 && PopHciEvent(evt, evtLen, sizeof(evt)); ++budget) {
+                            BtWorkerNotePacket();
                             g_drv.btStack.OnHciEvent(evt, evtLen);
                         }
                         for (int budget = 0; budget < 64 && PopAclPacket(acl, aclLen, sizeof(acl)); ++budget) {
+                            BtWorkerNotePacket();
                             g_drv.btStack.OnAclPacket(acl, aclLen);
                         }
                         PumpAclTx();
@@ -8248,34 +9457,19 @@ void UsbBtDriver::WorkerThreadLoop() {
                     const LONGLONG remQpc = g_drv.a2dpNextSendQpc - GetPerfNow();
                     if (!sentAnyInBurst && (remQpc > (perfFreq * 4LL) / 1000LL || ++g_drv.a2dpYieldStreak >= 12u)) {
                         g_drv.a2dpYieldStreak = 0u;
-                        Sleep(2);
+                        BtWorkerWait(2);
                     } else {
-                        Sleep(1);
+                        BtWorkerWait(1);
                     }
                     continue;
                 } else {
-                    g_drv.btStack.Tick(25u);
+                    g_drv.btStack.Tick(BtWorkerTickMs(25u));
                     g_drv.sbcConfiguredForStream = false;
                     g_drv.a2dpInTitlePause = false;
                     InterlockedExchange(&g_drv.audioExitPauseUntilMs, 0);
                 }
             } else if (curStage == USB_STAGE_REMOVING) {
-                if (InterlockedCompareExchange(&g_drv.removeCloseStarted, 1, 0) == 0) {
-                    g_drv.btStack.Reset();
-                    g_drv.btStack.ResetHidState();
-                    BtHid_Reset();
-                    ResetAclTxQueues();
-                    // Cancelar TRBs activos via serializador DPC USBD (nunca en
-                    // el callback RemoveDevice a DISPATCH_LEVEL).
-                    CancelActiveBtTransfersFromWorker();
-                    for (DWORD dw = 0; dw < 250u &&
-                         (InterlockedCompareExchange(&g_drv.ctrlPending, 0, 0) != 0 ||
-                          InterlockedCompareExchange(&g_drv.bulkOutPending, 0, 0) != 0); dw += 10u) {
-                        Sleep(10);
-                    }
-                    InterlockedExchange(&g_drv.closeTrbGen, BtCurrentAttachGen());
-                    PostBtUsbdCall(BT_USBD_OP_CLOSE_BEGIN, g_drv.device, NULL, BT_USBD_TAG_NONE);
-                }
+                BtRemoval_Service();
                 g_drv.sbcConfiguredForStream = false;
                 Sleep(10);
                 continue;
@@ -8351,7 +9545,6 @@ void UsbBtDriver::WorkerThreadLoop() {
                 }
                 InterlockedExchange(&g_drv.connectRequested, 0);
                 InterlockedExchange(&g_drv.disconnectRequested, 0);
-    InterlockedExchange(&g_drv.disconnectMacRequested, 0);
             }
 
             const bool aclBusy =
@@ -8359,7 +9552,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                 (g_hidTxHead != g_hidTxTail) || (g_audioTxHead != g_audioTxTail);
             const bool hidActive = (BtHid_GetDeviceCount() > 0u) || BleHogp_IsPadReady();
             PumpAclTx();
-            Sleep(g_drv.btStack.IsStreamActive() ? 2 : (aclBusy ? 2 : (hidActive ? 4 : 25)));
+            BtWorkerWait(BtWorker_WaitMs(g_drv.btStack.IsStreamActive(), aclBusy, hidActive));
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogError("[BT] Excepcion controlada en HciWorkerThreadProc: 0x%08X",
@@ -8464,6 +9657,15 @@ bool UsbBtDriver::Initialize() {
         // ABI estable en los kernels retail conocidos; en builds desconocidos
         // se falla cerrado (no se registra nada) para evitar E71.
         const WORD build = (IsMemoryAddressValid(XboxKrnlVersion) ? XboxKrnlVersion->Build : 0);
+        if (!g_btRx) {
+            g_btRx = static_cast<BtRxPath*>(SysMem_Alloc(sizeof(BtRxPath)));
+            if (!g_btRx) {
+                LogError("[BT] Sin memoria para la recepcion Bluetooth (%u bytes); registro USBD omitido.",
+                         static_cast<unsigned>(sizeof(BtRxPath)));
+                return false;
+            }
+            memset(g_btRx, 0, sizeof(BtRxPath));
+        }
         if (!IsSupportedKernelBuild(build)) {
             LogError("[BT] Kernel build %u no verificado; registro USBD omitido por seguridad.",
                      static_cast<unsigned>(build));
@@ -8532,6 +9734,9 @@ bool UsbBtDriver::Initialize() {
         // Inicializar serializador DPC USBD ANTES de arrancar hilos y sub-modulos
         // (BT worker, HidUsb y UsbAudio comparten este serializador en kernel 17559).
         InitBtUsbdDpcSerializer();
+        BtWorkerInitEventOnce();
+        g_btHaveLastTick = false;
+        g_btWorkerStats.active = false;
 
         InterlockedExchange(&g_drv.workerRunning, 1);
         DWORD tid = 0;
@@ -8560,6 +9765,13 @@ bool UsbBtDriver::Initialize() {
 
         // Resolver punteros del modulo de audio USB (integrado en este driver,
         // sin registrar un segundo USB_DRIVER_OBJECT).
+        UsbModeSwitch_Initialize();
+        WifiPort_Initialize();
+        UsbTether_Initialize();
+#if ANYLINK_WIFI_AIC
+        AicBoot_Initialize();
+        AicWifiUsb_Initialize();
+#endif
         UsbAudio_Initialize();
         // HID USB en el mismo driver (mando/teclado/raton). Si falla, se ignora:
         // nunca debe impedir que arranque el audio/BT.
@@ -8646,7 +9858,7 @@ void UsbBtDriver::Shutdown() {
         g_drv.btStack.SetBleEnabled(false);
         g_drv.btStack.Reset();
         g_drv.btStack.ResetHidState();
-        BtHid_Reset();
+        ResetBtPads();
         ResetAclTxQueues();
 
         if (g_drv.device != NULL && g_drv.p_CancelAsyncTransfer != NULL) {
@@ -8674,6 +9886,13 @@ void UsbBtDriver::Shutdown() {
             }
         }
 
+        UsbModeSwitch_Shutdown();
+        WifiPort_Shutdown();
+        UsbTether_Shutdown();
+#if ANYLINK_WIFI_AIC
+        AicWifiUsb_Shutdown();
+        AicBoot_Shutdown();
+#endif
         UsbAudio_Shutdown();
         HidUsb_Shutdown();
 
@@ -8728,6 +9947,10 @@ bool UsbBtDriver::StartConnectDevice(const BtDiscoveredDevice& dev, bool manual)
     g_drv.pendingConnectTarget = dev;
     LeaveCriticalSection(&g_drv.lock);
     InterlockedExchange(&g_drv.pendingConnectManual, manual ? 1 : 0);
+    // La busqueda puede durar 30 s y tapaba la peticion: se corta y se conecta ya.
+    if (manual && InterlockedCompareExchange(&g_drv.scanning, 0, 0) != 0) {
+        InterlockedExchange(&g_drv.scanCancelRequested, 1);
+    }
     InterlockedExchange(&g_drv.connectRequested, 1);
     return true;
 #else
@@ -8749,16 +9972,76 @@ void UsbBtDriver::DisconnectAllControllers() {
 #endif
 }
 
-void UsbBtDriver::DisconnectControllerByMac(const char* macStr) {
+#pragma optimize("s", on)   // frio: importa el tamano
+bool UsbBtDriver::DisconnectByMac(const char* macStr) {
 #ifdef _XBOX
-    if (!macStr || macStr[0] == '\0') return;
-    _snprintf(g_drv.pendingDisconnectMac, sizeof(g_drv.pendingDisconnectMac) - 1, "%s", macStr);
-    g_drv.pendingDisconnectMac[sizeof(g_drv.pendingDisconnectMac) - 1] = '\0';
-    InterlockedExchange(&g_drv.disconnectMacRequested, 1);
+    u8 addr[6];
+    if (!g_drv.lockInit || !ParseBtMacString(macStr, addr)) return false;
+    EnterCriticalSection(&g_drv.lock);
+    // Un Conectar que aun no habia empezado queda anulado.
+    if (memcmp(g_drv.pendingConnectTarget.bdAddr, addr, 6) == 0) {
+        InterlockedExchange(&g_drv.connectRequested, 0);
+    }
+    const LONG n = g_drv.disconnectQueued;
+    LONG at = 0;
+    while (at < n && memcmp(g_drv.disconnectQueue[at], addr, 6) != 0) ++at;
+    const bool ok = at < 8;
+    if (ok && at == n) {
+        memcpy(g_drv.disconnectQueue[at], addr, 6);
+        InterlockedExchange(&g_drv.disconnectQueued, n + 1);
+    }
+    LeaveCriticalSection(&g_drv.lock);
+    return ok;
+#else
+    (void)macStr;
+    return false;
+#endif
+}
+
+u8 UsbBtDriver::GetLinkView(const char* macStr) const {
+    u8 view = 0u;
+#ifdef _XBOX
+    u8 addr[6];
+    if (!g_drv.lockInit || !ParseBtMacString(macStr, addr)) return 0u;
+    EnterCriticalSection(&g_drv.lock);
+    for (u32 i = 0u; i < g_drv.linkShownCount; ++i) {
+        if (memcmp(g_drv.linkShown[i].addr, addr, 6) == 0) view = g_drv.linkShown[i].view;
+    }
+    // Lo pedido que el hilo del adaptador aun no ha recogido.
+    for (LONG i = 0; i < g_drv.disconnectQueued; ++i) {
+        if (memcmp(g_drv.disconnectQueue[i], addr, 6) == 0) view = BT_LINK_CLOSING | BT_LINK_HELD;
+    }
+    if (InterlockedCompareExchange(const_cast<volatile LONG*>(&g_drv.connectRequested), 0, 0) != 0 &&
+        memcmp(g_drv.pendingConnectTarget.bdAddr, addr, 6) == 0 && (view & BT_LINK_CLOSING) == 0u) {
+        view = BT_LINK_CONNECTING;
+    }
+    LeaveCriticalSection(&g_drv.lock);
 #else
     (void)macStr;
 #endif
+    return view;
 }
+
+u32 UsbBtDriver::GetConnectedAddrs(u8 (*out)[6], u32 cap) const {
+    u32 n = 0u;
+#ifdef _XBOX
+    if (!g_drv.lockInit) return 0u;
+    EnterCriticalSection(&g_drv.lock);
+    for (u32 i = 0u; i < g_drv.linkShownCount && n < cap; ++i) {
+        if ((g_drv.linkShown[i].view & BT_LINK_CONNECTED) != 0u) memcpy(out[n++], g_drv.linkShown[i].addr, 6);
+    }
+    LeaveCriticalSection(&g_drv.lock);
+#else
+    (void)out; (void)cap;
+#endif
+    return n;
+}
+
+bool UsbBtDriver::IsUserHeld(const char* macStr) const {
+    return (GetLinkView(macStr) & BT_LINK_HELD) != 0u;
+}
+
+#pragma optimize("", on)
 
 void UsbBtDriver::StartTestTone(u32 durationMs) {
 #ifdef _XBOX
@@ -9077,9 +10360,8 @@ void UsbBtDriver::GetAdapterInfo(BtAdapterInfo& outInfo) const {
     } else {
         outInfo = g_drv.adapterInfo;
     }
-    outInfo.dropEvents = static_cast<u32>(InterlockedCompareExchange(&g_drv.evtDropped, 0, 0));
-    outInfo.dropAcl    = static_cast<u32>(InterlockedCompareExchange(&g_drv.aclDropped, 0, 0)) +
-                         g_drv.aclReasm.droppedOversize + g_drv.aclReasm.droppedBad;
+    outInfo.dropEvents = g_btRx ? static_cast<u32>(LfLoad(&g_btRx->evtDropped)) : 0u;
+    outInfo.dropAcl    = BtDriver_GetAclBadCount();
     outInfo.usbErrors  = static_cast<u32>(InterlockedCompareExchange(&g_drv.lastUsbError, 0, 0));
 #endif
 }
@@ -9103,6 +10385,20 @@ bool BtDriver_GetLocalBdAddr(u8 outAddr[6]) {
     }
     if (nonzero) memcpy(outAddr, tmp, 6);
     return nonzero;
+}
+
+void UsbBt_GetBandwidthLoad(UsbBwLoad* out) {
+    memset(out, 0, sizeof(*out));
+    out->highSpeed = true;
+#ifdef _XBOX
+    // Un solo ACL en curso es lo normal con audio; con los dos ocupados hay cola.
+    out->hciTxPending = InterlockedCompareExchange(&g_drv.ctrlPending, 0, 0) != 0 ||
+                        (InterlockedCompareExchange(&g_drv.bulkOutSlotBusy[0], 0, 0) != 0 &&
+                         InterlockedCompareExchange(&g_drv.bulkOutSlotBusy[1], 0, 0) != 0);
+    out->btAudioActive = g_drv.btStack.IsStreamActive();
+    const u32 inputs = BtHid_GetDeviceCount() + HidUsb_GetDeviceCount();
+    out->inputDevices = static_cast<u8>(inputs < 16u ? inputs : 16u);
+#endif
 }
 
 int UsbBtDriver::GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount) const {
@@ -9189,12 +10485,26 @@ bool UsbBtDriver::ConsumeAdapterStateChanged(DetectedBtDevice& outDev) {
 #endif
 }
 
-void UsbdDpc_QueueAsync(void* dev, void* trb) {
+bool UsbdDpc_QueueAsync(void* dev, void* trb) {
 #ifdef _XBOX
-    if (!dev || !trb) return;
-    PostBtUsbdCall(BT_USBD_OP_QUEUE_RAW, dev, trb, BT_USBD_TAG_NONE);
+    if (!dev || !trb) return false;
+    return PostBtUsbdCall(BT_USBD_OP_QUEUE_RAW, dev, trb, BT_USBD_TAG_NONE);
 #else
     (void)dev; (void)trb;
+    return false;
+#endif
+}
+
+void UsbBt_Ep0Lock() {
+#ifdef _XBOX
+    EnsureHciCmdCs();
+    EnterCriticalSection(&g_hciCmdCs);
+#endif
+}
+
+void UsbBt_Ep0Unlock() {
+#ifdef _XBOX
+    LeaveCriticalSection(&g_hciCmdCs);
 #endif
 }
 
@@ -9226,7 +10536,7 @@ void UsbdDpc_RemoveComplete(void* dev) {
 #endif
 }
 
-long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
+long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs) {
     if (outEp) *outEp = 0u;
 #ifdef _XBOX
     if (!dev || !outEp) return static_cast<long>(STATUS_UNSUCCESSFUL);
@@ -9253,7 +10563,7 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
                                                BT_USBD_REQUEST_QUEUED);
             if (state != BT_USBD_REQUEST_RUNNING) break;
         }
-        Sleep(5);
+        Sleep(pollMs);
     }
     NTSTATUS res = STATUS_UNSUCCESSFUL;
     if (state == BT_USBD_REQUEST_DONE) {
@@ -9264,12 +10574,13 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
     InterlockedDecrement(&request->refs);
     return static_cast<long>(res);
 #else
-    (void)dev;
+    (void)dev; (void)pollMs;
     return -1;
 #endif
 }
 
-long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp) {
+long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp,
+                          u32 pollMs) {
     if (outEp) *outEp = 0u;
 #ifdef _XBOX
     if (!dev || !outEp) return static_cast<long>(STATUS_UNSUCCESSFUL);
@@ -9300,7 +10611,7 @@ long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interv
                                                BT_USBD_REQUEST_QUEUED);
             if (state != BT_USBD_REQUEST_RUNNING) break;
         }
-        Sleep(5);
+        Sleep(pollMs);
     }
     NTSTATUS res = STATUS_UNSUCCESSFUL;
     if (state == BT_USBD_REQUEST_DONE) {
@@ -9311,8 +10622,41 @@ long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interv
     InterlockedDecrement(&request->refs);
     return static_cast<long>(res);
 #else
-    (void)dev; (void)epType; (void)epAddr; (void)maxPkt; (void)interval;
+    (void)dev; (void)pollMs; (void)epType; (void)epAddr; (void)maxPkt; (void)interval;
     return -1;
+#endif
+}
+
+u16 UsbBt_KernelBuild() {
+#ifdef _XBOX
+    return (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion)) ? XboxKrnlVersion->Build : 0u;
+#else
+    return 0u;
+#endif
+}
+
+bool UsbdDpc_IsSerialized() {
+#ifdef _XBOX
+    return InterlockedCompareExchange(&g_btUsbdDpcReady, 0, 0) != 0 &&
+           InterlockedCompareExchange(&g_btUsbdSignature, 0, 0) != 0;
+#else
+    return false;
+#endif
+}
+
+bool UsbdDpc_IsQueued() {
+#ifdef _XBOX
+    return InterlockedCompareExchange(&g_btUsbdDpcReady, 0, 0) != 0;
+#else
+    return false;
+#endif
+}
+
+unsigned char UsbdDpc_TargetProcessor() {
+#ifdef _XBOX
+    return UsbdDpc_IsQueued() ? g_btUsbdDpc.target_processor : 0u;
+#else
+    return 0u;
 #endif
 }
 

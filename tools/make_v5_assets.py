@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Genera los assets HD v5.0 de AnyLink 360 en el estilo visual actual
 # (verde oscuro, esfera Bluetooth, lineas lima, tipografia limpia).
 # Requiere Pillow (PIL). Uso:

@@ -3,8 +3,11 @@
 #include "UsbEnetTransport.h"
 
 enum {
-    RECV_PACKET_COUNT = 48,
-    XMIT_TRACKER_COUNT = 64,
+    // Memoria del sistema, la misma que usan la Guia y la carga de cada titulo: con 48 y 64
+    // eran 2,2 MB y quedaban ~400 KB libres dentro de un juego. Linux usa 10 y 4 (r8152).
+    // Los de envio, siempre por encima de MaximumPendingXmitCount.
+    RECV_PACKET_COUNT = 24,
+    XMIT_TRACKER_COUNT = 32,
     XMIT_BUFFER_COUNT = XMIT_TRACKER_COUNT,
     XMIT_PACKET_COUNT = 80,
     // 24 KiB matches the Linux ax88179_178a USB 2.0 gigabit bulk-in profile
@@ -117,6 +120,11 @@ enum USBENET_FLAGS {
 };
 
 enum XMIT_FLAG {
+    // Clase del usuario del tracker, fijada en NicXmit: despues de un detach ya
+    // no se puede leer Tracker->FirstPacket->User.
+    XMIT_FLAG_LOW_LATENCY_USER = 0x04000000,
+    XMIT_FLAG_DEBUG_USER  = 0x08000000,
+    XMIT_FLAG_USER_CLASS  = XMIT_FLAG_LOW_LATENCY_USER | XMIT_FLAG_DEBUG_USER,
     XMIT_FLAG_WAITING     = 0x10000000,
     XMIT_FLAG_CRC_PADDING = 0x20000000,
     XMIT_FLAG_BUSY        = 0x40000000,
@@ -172,6 +180,7 @@ class CUsbEnet : public CNicBase
 public:
     // Stock CUsbEnet device extension. The field names expose the portions that
     // are used by the reconstructed driver while preserving the recovered ABI.
+    // Desde NextXmitPacket las posiciones anotadas son las del original (64/48).
     volatile LONG DeviceAttached;                          // +0x160
     DWORD InitStage;                                       // +0x164
     PVOID PhysicalMemory;                                  // +0x168
@@ -215,7 +224,7 @@ public:
     VOID        __fastcall NicDoTimerWaitForDeviceAdd();
     VOID        __fastcall NicDoTimerAdvanceInitStage();
     NTSTATUS    __fastcall PrepareForUserControlTransfer();
-    VOID        __fastcall WaitForUserControlTransferResult();
+    NTSTATUS    __fastcall WaitForUserControlTransferResult();
     NTSTATUS    __fastcall QueueControlTransfer(PUSBD_ASYNC_COMPLETION_ROUTINE CompletionRoutine, BYTE RequestType, BYTE Request, WORD Value, WORD Index, WORD Length, const PVOID Buffer);
     VOID        __fastcall CompleteControlTransfer();
     VOID        __fastcall ControlSwitchProcs();
@@ -237,6 +246,7 @@ public:
     VOID        __fastcall StartInterruptLinkStatus();
     VOID        __fastcall PauseInterruptLinkStatus();
     BOOL        __fastcall IsInterruptLinkStatusInFlight();
+    BOOL        __fastcall IsInterruptLinkStatusParked();
     VOID        __fastcall ResetTransportEndpoint(USBENET_TRANSPORT_PIPE Pipe);
     VOID        __fastcall SchedulePipeResetOnUsbCpu(DWORD PipeMask, BOOL RefillReceive);
     static VOID __fastcall DpcPipeResetSwitchProcsRoutine(PKDPC Dpc, PVOID DeferredContext, PVOID SystemArgument1, PVOID SystemArgument2);
@@ -259,7 +269,8 @@ public:
     static VOID __fastcall BeginRemoveDeviceExtension(PVOID DeviceExtension);
     VOID        __fastcall UpdateRecvFilter();
     static VOID __fastcall AsyncCompletionRoutineStopReceiving(PUSBD_ASYNC_REQUEST Request, NTSTATUS Status);
-    VOID        __fastcall NicAttachUser(CNicUser* User);
+    // ScanGeneration: solo para el escaneo del worker (ver EnetDetachGate).
+    VOID        __fastcall NicAttachUser(CNicUser* User, const DWORD* ScanGeneration = NULL);
     BOOL        __fastcall NicDetachUser(CNicUser* User);
     VOID        __fastcall NotifyLinkStateChangedToUsers();
     VOID        __fastcall StopAndRestartReceiving();
@@ -274,6 +285,11 @@ public:
     VOID        __fastcall NicSetUnicastAddress(CEnetAddr* Address, DWORD AddressSlot);
     static VOID __fastcall InitDeviceExtension(CUsbEnet* DeviceExtension, PUSBD_DEVICE_NODE DeviceNode, const PUSB_ENDPOINT_DESCRIPTOR DefaultEndpoint, const PUSB_ENDPOINT_DESCRIPTOR ReceiveEndpoint, const PUSB_ENDPOINT_DESCRIPTOR TransmitEndpoint);
     BOOL        __fastcall IsUserAttached(CNicUser* User);
+    DWORD       SnapshotUsers(CNicUser** Users, DWORD Capacity);
+    BOOL        ForgetUser(CNicUser* User);
+    VOID        BeginUserDetach();
+    VOID        EndUserDetach();
+    BOOL        BeginUserScan(DWORD* Generation);
 
     static __forceinline CNicUser* GetUsbEnetUserFromEntry(PLIST_ENTRY Entry) {
         PUSB_ENET_USER_ENTRY TrackedUser = CONTAINING_RECORD(Entry, USB_ENET_USER_ENTRY, Link);
@@ -283,10 +299,14 @@ public:
 private:
 
 };
+// El original llevaba 64 envios y 48 recepciones; lo recortado se descuenta.
+enum {
+    UsbEnetTrimmedBytes = (64 - XMIT_TRACKER_COUNT) * 0x44 + (48 - RECV_PACKET_COUNT) * 0x24
+};
 #if DEVKIT_ONLY
-C_ASSERT(sizeof(CUsbEnet) == 0x1EFC);
+C_ASSERT(sizeof(CUsbEnet) == 0x1EFC - UsbEnetTrimmedBytes);
 #else
-C_ASSERT(sizeof(CUsbEnet) == 0x1EC4);
+C_ASSERT(sizeof(CUsbEnet) == 0x1EC4 - UsbEnetTrimmedBytes);
 #endif
 
 VOID CUsbEnetServiceDeferredLinkNotifications();

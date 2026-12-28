@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "hid_parse.h"
@@ -69,6 +70,12 @@ struct KbmConfig {
     u16 keyMap[KBM_ACTION_COUNT];     // HID usage page 0x07 (0 = sin asignar)
     u16 keyAltMap[KBM_ACTION_COUNT];  // segunda tecla opcional por accion
     u8  mouseMap[KBM_MOUSE_ACTION_COUNT]; // 0 = sin asignar, 1..5 = boton
+    u8  invertX;
+    u8  mouseToStick;
+    u8  mousehook;       // direct aim por camara (opt-in; default OFF)
+    u16 mhSensitivity;   // direct aim: 1..400 % sobre la sensibilidad X del KBM (100)
+    u8  mhInvertX;       // direct aim: invertir horizontal (0)
+    u8  mhInvertY;       // direct aim: invertir vertical (0; archivo sin la clave: invert_y)
 };
 
 struct KbmProfileSummary {
@@ -88,8 +95,15 @@ bool Kbm_Save(const char* appsDir, const KbmConfig& cfg);
 
 void Kbm_SetConfig(const KbmConfig& cfg);
 void Kbm_GetConfig(KbmConfig& cfg);
+// Lo que se aplica de verdad: la configuracion con lo del perfil del juego encima. Kbm_GetConfig
+// y lo que se guarda no lo incluyen.
+void Kbm_GetEffectiveConfig(KbmConfig& cfg);
+struct TitleProfile;
+void Kbm_SetTitleOverlay(const TitleProfile* p);    // NULL = nada
 void Kbm_SetEnabled(bool enabled);
 bool Kbm_IsEnabled();
+void Kbm_SetCloudMode(bool active);
+void Kbm_SetCloudSession(bool active);
 void Kbm_SetKey(u8 action, u16 keyUsage);
 void Kbm_SetMouse(u8 action, u8 button);
 void Kbm_SetSensitivityY(u8 value);
@@ -114,11 +128,15 @@ void Kbm_UpdateMouse(const HidMouseState& ms);
 void Kbm_NotifyDeviceAttached();
 void Kbm_Tick(float dtMs);
 bool Kbm_GetPadState(HidPadState& out);
+bool Kbm_GetMouseHookDelta(int& dx, int& dy);
+void Kbm_SetMouseMovementCaptured(bool captured);
 bool Kbm_IsActive(); // teclado/raton vistos recientemente
 bool Kbm_IsReady();  // mapeador activo y al menos un dispositivo visto
 u8   Kbm_GetLastKey();
 u8   Kbm_GetLastMouseButton();
 u32  Kbm_GetLastKeySeq();
+// Modificadores pulsados ahora (bit1 Mayus izq, bit5 der, bit6 AltGr).
+u8   Kbm_GetModifiers();
 u32  Kbm_GetLastMouseSeq();
 u32  Kbm_GetGeneration();
 

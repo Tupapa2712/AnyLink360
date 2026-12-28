@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include <xtl.h>
 #include <d3d9.h>
+#include "manager_layout.h"
 
 // Log ligero del Manager (arranque, D3D, IPC). Se escribe junto al .xex.
 void ManagerLog(const char* fmt, ...);
@@ -32,6 +34,13 @@ public:
 
     bool Initialize();
     void Shutdown();
+
+    // Forma de la imagen y tamano del texto (ManagerAspectPref). No cambian el modo de video.
+    void SetScreenPrefs(int aspectPref, bool largeText);
+    // Mira si el usuario ha cambiado el modo de video y, si es asi, se adapta. true: cambio.
+    bool PollVideoMode();
+    // Sin pantalla hasta que PollVideoMode consiga recuperarla.
+    bool Lost() const { return m_lost; }
 
     void BeginFrame();
     void EndFrame();
@@ -73,7 +82,14 @@ public:
     // convierte al orden ARGB que usa D3DFMT_LIN_A8R8G8B8.
     IDirect3DTexture9* CreateTextureFromRGBA(int w, int h, const unsigned char* pixels);
     void DrawTexture2D(IDirect3DTexture9* tex, float x, float y, float w, float h, D3DCOLOR tint);
+    // Trozo de una textura (u0,v0)-(u1,v1) en un cuadrilatero cualquiera. xy: arriba
+    // izquierda, arriba derecha, abajo izquierda y abajo derecha.
+    void DrawTextureQuad(IDirect3DTexture9* tex, const float xy[8], float u0, float v0, float u1, float v1, D3DCOLOR tint);
+    // Sin filtrado: para el QR, que tiene que quedar con bordes duros.
+    void DrawTextureSharp(IDirect3DTexture9* tex, float x, float y, float w, float h);
     void ReleaseTexture(IDirect3DTexture9*& tex);
+    // Llamadas de dibujo del ultimo fotograma (contador de rendimiento).
+    unsigned long GetDrawCalls() const { return m_drawCalls; }
     void DrawButtonPrompt(float x, float y, char btnChar, D3DCOLOR btnCol, const char* label, float uiScale = 1.0f);
 
     void DrawText(
@@ -129,7 +145,10 @@ public:
         bool dropShadow = true
     );
     float MeasureTextWidth(const char* text, float scale) const;
+    // Alto de la letra: 8 por esta escala. El ancho lo dan TextAdvance y MeasureTextWidth.
     float EffectiveTextScale(float scale) const;
+    float TextAdvance(float scale) const;
+    ManagerTextFitResult FitText(int chars, float maxWidthPx, float maxScale, float minScale) const;
 
     // Primitivas y objetos 3D wireframe estilo Xbox Clásica
     void DrawLine3D(float x0, float y0, float z0, float x1, float y1, float z1, D3DCOLOR c0, D3DCOLOR c1);
@@ -151,6 +170,7 @@ public:
     void DrawDiagCubeIcon3D(float cx, float cy, float cz, float size, float rotX, float rotY);
     void DrawSettingsGearIcon3D(float cx, float cy, float cz, float size, float rotZ, float rotY);
 
+    // Lienzo de pixeles cuadrados: a 640x480 panoramico mide 853x480.
     int   GetWidth() const { return m_width; }
     int   GetHeight() const { return m_height; }
     float GetAspect() const { return m_aspect; }
@@ -160,10 +180,18 @@ public:
     float GetUiScale() const { return m_uiScale; }
     float GetSafeMarginX() const { return m_safeMarginX; }
     float GetSafeMarginY() const { return m_safeMarginY; }
+    // SD, 4:3 o texto grande: una sola columna.
+    bool  Compact() const { return m_textGrid.compact; }
+    float GetBodyScale() const { return m_bodyScale; }
+    float GetPixelX() const { return m_textGrid.pixelX; }
 
 private:
     bool CreateShaders();
     bool CreateProceduralTextures();
+    void CreateSmoothFont();
+    void ApplyLayout();
+    bool ResetDevice(int w, int h);
+    void SetDefaultStates();
     void SetColorMode();
     void SetTexMode(IDirect3DTexture9* tex);
 
@@ -176,6 +204,7 @@ private:
     IDirect3DPixelShader9*  m_psTex;
     IDirect3DTexture9*      m_glowTex;
     IDirect3DTexture9*      m_fontTex;
+    IDirect3DTexture9*      m_smoothFontTex;    // solo con la rejilla suave
 
     int   m_width;
     int   m_height;
@@ -184,10 +213,27 @@ private:
     float m_scaleX;
     float m_scaleY;
     float m_uiScale;
-    float m_textScaleFloor; // escala minima de texto segun resolucion (480i..1080p)
+    ManagerTextGrid m_textGrid;
+    float m_bodyScale;
+    int   m_realWidth;      // backbuffer
+    int   m_realHeight;
+    ManagerVideoModeIn m_videoMode;
+    int   m_aspectPref;
+    bool  m_largeText;
+    bool  m_lost;
     float m_safeMarginX;
     float m_safeMarginY;
     bool  m_texModeActive;
     IDirect3DTexture9* m_boundTex;
+    IDirect3DTexture9* m_pointTex;
+    unsigned long m_drawCalls;
     float m_mvp[16];
 };
+
+#ifdef SCREEN_PROBE
+// Para las pruebas: cada texto dibujado, en unidades del lienzo. advReal: ancho de una letra en
+// pixeles de la pantalla. cut: no cabia y acaba en puntos suspensivos.
+struct ScreenTextProbe { float x0, y0, x1, y1, advReal; bool cut; char text[128]; };
+extern ScreenTextProbe g_screenText[1024];
+extern int g_screenTextCount;
+#endif

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "bt_chipset_db.h"
@@ -28,6 +29,8 @@ struct BtHidTransport {
     bool (*sendL2capConfigRsp)(u16 aclHandle, u8 sigId, u16 remoteCid);
     bool (*disconnectAcl)(u16 aclHandle);
     bool (*requestAuth)(u16 aclHandle);
+    // Hay sitio para un paquete aplazable sin quitarselo al audio (NULL = si).
+    bool (*hasSpareCredit)();
 };
 
 void BtHid_Reset();
@@ -66,6 +69,13 @@ bool BtHid_ConsumeSlotGuidePressed(u32 index);
 void BtHid_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
 // Audio por jack DS4 por Bluetooth (experimental): SBC 32 kHz en el informe 0x11.
 void BtHid_SetAudioCapture(AudioCapture* capture);
+// Carpeta de wii_calib.bin (#63).
+void BtHid_SetCalibDir(const char* appsDir);
+// Direccion del slot (para el informe de dispositivo; se publica enmascarada).
+bool BtHid_GetSlotMac(u32 index, char outMac[18]);
+// Diagnostico: conexiones acumuladas y lecturas de estado fallidas del slot.
+void BtHid_GetDiagCounters(u32 index, u32& outConnects, u32& outSnapshotFails);
 void BtHid_SetDs4AudioEnabled(bool enabled);
-u32  BtHid_DisconnectAll();
-u32  BtHid_DisconnectMac(const char* macStr);
+int  BtHid_LinkLevel(const u8 bdAddr[6]);        // 0 = sin enlace, 1 = abriendose, 2 = listo
+bool BtHid_GetHandleByAddr(const u8 bdAddr[6], u16& outHandle);
+bool BtHid_GetSlotAddr(u32 index, u8 outAddr[6]);

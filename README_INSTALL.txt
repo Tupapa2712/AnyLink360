@@ -1,6 +1,9 @@
 ======================================================================
-AnyLink 360 v5.0 - Manual Install (English)
+AnyLink 360 v6.0 - Manual Install (English)
 ======================================================================
+
+Version 6.0 has not yet been confirmed on a console. Keep a copy of your
+files before installing or updating (see "Update from 5.3" in README.md).
 
 For most people, AnyLink360_Installer.exe is the easiest way to install.
 Run it on Windows, choose your console type, and under "Install files
@@ -11,8 +14,8 @@ from GitHub" to download the newest version.
 This file is for manual installation, including consoles with no internal
 hard drive.
 
-If you update manually, use the plugin and AnyLink360_Manager_v5.0.zip
-from the same release.
+If you update manually, use the plugin and AnyLink360_Manager_v6.0.zip
+from the same build.
 
 1. CHOOSE THE RIGHT PLUGIN FILE
    - RGH / JTAG / RGH3: AnyLink360_RGH.xex
@@ -39,7 +42,7 @@ from the same release.
    You can still use this manual method if you prefer.
 
 3. COPY THE MANAGER AND ARTWORK
-   Extract AnyLink360_Manager_v5.0.zip to the same drive:
+   Extract AnyLink360_Manager_v6.0.zip to the same drive:
    - Hdd1:\ for an internal hard drive
    - Usb0:\ for a USB-only setup
 
@@ -47,6 +50,7 @@ from the same release.
    Hdd1:\Apps\AnyLink 360 Manager\default.xex
    Hdd1:\Apps\AnyLink 360 Manager\aurora_assets\...
    Hdd1:\Apps\AnyLink 360\xw.presets
+   Hdd1:\Apps\AnyLink 360\pads.db
    (Use Usb0:\ instead of Hdd1:\ when you have no internal hard drive.)
 
 4. ADD THE PLUGIN TO DASHLAUNCH OR PPLOADER
@@ -73,24 +77,21 @@ from the same release.
    starting. You need Peer Pressure and pploader installed first.
    Use this version at your own risk. Keep a USB stick with a working
    pploader.ini file for recovery. Peer Pressure also needs a compatible
-   internal hard drive. See README.md for the full warning.
+   internal hard drive. See README.md.
 
 5. RESTART AND OPEN THE MANAGER
    Restart the Xbox, open Aurora, and start "AnyLink 360 Manager".
    A green banner at the top means the plugin is active.
 
    UPDATE FROM THE MANAGER
-   In the v5.0 Manager, open Settings > ACTUALIZAR (GITHUB) and press A.
-   It downloads the correct plugin and newest Manager from GitHub, checks
-   the files, keeps a backup, and restarts the Manager. Restart the Xbox
-   after updating.
-   Coming from v4.1: the old Manager first updates plugin + Manager to
-   v5.0.0 and asks for a reboot/relaunch. Then the v5.0 Manager can
-   download the new firmware pack.
+   Open Settings > UPDATE (GITHUB) > UPDATE EVERYTHING. It downloads what
+   is missing or old (plugin, Manager, firmware and licenses), checks it and
+   keeps a backup. Restart the Xbox afterwards. It needs a published 6.0
+   release and an internet connection.
 
    FIRMWARE FROM THE MANAGER
    Open Settings > FIRMWARE (GITHUB) and press A. It downloads the
-   60-file firmware pack (about 9.16 MB) and writes it with streaming to
+   firmware pack and writes it with streaming to
    Apps\AnyLink 360\firmware. Restart the Xbox afterwards. The Xbox
    Wireless Adapter firmware (02FE/02E6) is not included; the PC
    installer can download the official Microsoft firmware for that
@@ -105,9 +106,19 @@ OPTIONAL: BLUETOOTH
    TP-Link UB500 / UB500 Plus are supported. If the adapter is not found
    at startup, unplug it and plug it back in after the Xbox starts.
 
-   The built-in official 60-file firmware pack helps supported adapters,
+   The included firmware files help supported adapters,
    but it does not make every controller or wireless receiver compatible.
    See COMPATIBILITY.md in the release for details.
+
+OPTIONAL: WI-FI (EXPERIMENTAL, NOT VERIFIED ON A CONSOLE)
+   Wi-Fi is off by default. Turn it on in Manager > WI-FI. It needs a
+   listed adapter and, for Realtek and MediaTek, the files in the
+   firmware\wifi folder. With a local build, copy the whole firmware
+   folder to Hdd1:\Apps\AnyLink 360\firmware\ (or Usb0:). AIC8800D80
+   firmware (by AICSemi, redistribution license unclear) is included in
+   the local package and is in that same firmware folder. The Wi-Fi
+   password is saved unencrypted.
+   Adapter list and details: COMPATIBILITY.md.
 
 PS3 CONTROLLER OVER BLUETOOTH
    With the Bluetooth adapter connected, plug the PS3 controller into the
@@ -115,7 +126,8 @@ PS3 CONTROLLER OVER BLUETOOTH
    the PS button. Use the same Bluetooth adapter you will play with.
 
 KNOWN LIMITATIONS
-   - Original Xbox games are supported, including vibration.
+   - Original Xbox (backwards compatible) games: a disconnect report with
+     one pad is still open (issue #70).
    - 240p Dream (t240.xex): controllers may still not be detected while
      240p is active. Disable the 240p add-on for those games if needed.
    - Long-press RB to exit Aurora and long-press PS/Guide to turn off the
@@ -124,8 +136,8 @@ KNOWN LIMITATIONS
    - Some low-cost Bluetooth adapters need to be unplugged and plugged
      back in after the Xbox starts.
 
-MANAGER SHORTCUTS
-   Quick overlay (in a game or Aurora): hold LB + RB + BACK for about 1 second.
-   Controller test: hold X to vibrate, hold START + BACK for 1 second to
-   switch player, hold B to exit.
+SAFE START AND GUIDE PANEL
+   Hold LB + RB while the console starts to load AnyLink without drivers.
+   In a game or dashboard, press the Guide button and choose AnyLink 360
+   (where Windows Media Center was) to open the quick panel.
 ======================================================================

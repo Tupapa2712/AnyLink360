@@ -156,9 +156,15 @@ struct gip_client {
 	u8 sequence;
 	u16 vendor, product, version;
 	bool identified, gamepad;
+	/* a Rock Band 4 style guitar (class *.Xbox.Guitar.*: PDP Riffmaster / Jaguar, Mad Catz
+	 * Stratocaster): started like a gamepad, its input report has its own layout */
+	bool guitar;
 	/* Algunos GIP de terceros (Razer Wolverine V2 1532:0A29) no aceptan
 	 * el intercambio ECDH de Microsoft y necesitan el auth-complete corto. */
 	bool simple_auth;
+	/* USB VID:PID of a wired pad; vendor/product below come from its announce and stay 0
+	 * when it sends none */
+	u16 usb_vid, usb_pid;
 
 	struct gip_chunk_buf in;  /* chunked packet being received (client 0, the pad) */
 	struct gip_chunk_buf out; /* chunked packet being sent */
@@ -190,6 +196,9 @@ void gip_rx(struct gip_client *gc, const u8 *data, int len);
 /* motor strengths 0..100: main left/right, impulse triggers left/right */
 void gip_set_rumble(struct gip_client *gc, u8 left, u8 right, u8 trigger_left,
 		    u8 trigger_right);
+/* impulse trigger motors: only Microsoft pads (SDL's ControllerHasTriggerRumble; on other
+ * brands they are missing or just buzz) */
+bool gip_has_trigger_motors(const struct gip_client *gc);
 /* send the current levels again at the next gip_poll, even unchanged (a stop the
  * controller's firmware may have dropped: it would otherwise run for minutes) */
 void gip_rumble_resend(struct gip_client *gc);

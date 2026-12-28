@@ -31,10 +31,10 @@ int xa_dongle_set_pairing(struct xa_dongle *dongle, bool enable)
 	if (err)
 		return err;
 
-	err = set_led(dongle, enable ? XA_MT_LED_BLINK :
-			      dongle->client_count ? XA_MT_LED_ON : XA_MT_LED_OFF);
-	if (err)
-		return err;
+	/* not fatal, pairing has changed already (xone b41bd89) */
+	if (set_led(dongle, enable ? XA_MT_LED_BLINK :
+			    dongle->client_count ? XA_MT_LED_ON : XA_MT_LED_OFF))
+		xa_log("dongle: could not change the LED\n");
 
 	xa_log("dongle: pairing %s\n", enable ? "on" : "off");
 	dongle->pairing = enable;
@@ -136,7 +136,9 @@ int xa_dongle_start(struct xa_dongle *dongle)
 		return err;
 
 	/* the radio comes up with pairing off, which keeps paired controllers out */
-	return xa_dongle_set_pairing(dongle, true);
+	err = xa_dongle_set_pairing(dongle, true);
+	dongle->ignore_assoc_until = xa_now_ms() + XA_DONGLE_ASSOC_SETTLE_MS;
+	return err;
 }
 
 /* ---- clients ---------------------------------------------------------------------- */
@@ -349,6 +351,14 @@ static void process_frame(struct xa_dongle *dongle, const u8 *frame, int len,
 		/* the channel scan can produce associations from invalid addresses; and
 		 * never take a client while the received data is known to be corrupt */
 		if (!ether_addr_is_valid(frame + 10) || dongle->rx_corrupt)
+			break;
+		/* while pairing the filter also lets through requests for another adapter
+		 * nearby, which would take one of our slots (xone a9a3aea) */
+		if (memcmp(frame + 4, dongle->mt.address, ETH_ALEN))
+			break;
+		/* one answered within a second of the radio starting never begins its
+		 * handshake; without an answer the controller asks again (xone a12acfd) */
+		if (xa_now_ms() < dongle->ignore_assoc_until)
 			break;
 		if (dongle->pairing)
 			dongle->last_wlan_rx = xa_now_ms();

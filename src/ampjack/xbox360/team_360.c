@@ -222,6 +222,7 @@ struct xt_status g_xt = aj_mk_g_xt();
 
 #endif
 u32 XtNetThread(void *context);
+void Aj_StackMark(int which, int running); /* ampjack_bridge.cpp; 1: AJ_STACK_TEAM */
 static volatile u32 g_xt_stopping;
 
 #define NET_STACK 0x8000
@@ -985,6 +986,7 @@ u32 XtNetThread(void *context)
 
 		g_xt.heartbeat++;
 		g_xt.now_ms = now;
+		Aj_StackMark(1, 1);
 		if (want > 4)
 			want = 4;
 		if (g_xt.priority != prio && g_xt.priority >= 1 && g_xt.priority <= 9) {
@@ -1434,6 +1436,8 @@ static int rs_push(struct rs *r, s32 x, s16 *y)
 {
 	int k = 0;
 
+	if (!r->in || !r->out)
+		return 0; /* not set up: the loop below would never end */
 	if (r->n > 1) {
 		r->sum += x - r->box[r->bi];
 		r->box[r->bi] = x;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Acceso compartido al boot guard de arranque (implementado en usb_bt_driver.cpp).

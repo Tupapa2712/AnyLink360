@@ -25,6 +25,7 @@
 #define XA_MT_CH_5G_HIGH 0x02
 
 #define XA_MT_WCID_KEY_LEN 16
+#define XA_MT_NUM_WCID 16 /* clients use 1..16, 0 is unused */
 
 /* commands specific to the adapter's firmware */
 enum xa_mt_ms_command {
@@ -50,11 +51,29 @@ enum xa_mt_wow_traffic {
 
 /* ---- message buffers ----------------------------------------------------- */
 
+/* Commands, beacons and controller reports: one block a message, many a second for hours.
+ * A few freed blocks are kept and used again, so the system pool isn't churned. */
+#define MSG_KEEP 8
+#define MSG_BLOCK 512
+static volatile LONG msg_kept[MSG_KEEP];
+
+static void *msg_take(void)
+{
+	for (int i = 0; i < MSG_KEEP; i++) {
+		LONG p = InterlockedExchange(&msg_kept[i], 0);
+
+		if (p)
+			return (void *)p;
+	}
+	return aj_malloc(MSG_BLOCK);
+}
+
 struct xa_msg *xa_msg_alloc(int len)
 {
 	/* headroom for headers, room for padding (up to 4) and the trailer (4) */
 	int size = XA_MSG_HEADROOM + len + 8;
-	struct xa_msg *msg = (struct xa_msg *)aj_malloc(sizeof(*msg) + size);
+	int need = (int)sizeof(struct xa_msg) + size;
+	struct xa_msg *msg = (struct xa_msg *)(need <= MSG_BLOCK ? msg_take() : aj_malloc(need));
 
 	if (!msg)
 		return NULL;
@@ -69,6 +88,11 @@ struct xa_msg *xa_msg_alloc(int len)
 
 void xa_msg_free(struct xa_msg *msg)
 {
+	if (msg && (int)sizeof(*msg) + msg->size <= MSG_BLOCK) {
+		for (int i = 0; i < MSG_KEEP; i++)
+			if (InterlockedCompareExchange(&msg_kept[i], (LONG)msg, 0) == 0)
+				return;
+	}
 	aj_free(msg);
 }
 
@@ -191,8 +215,14 @@ static int load_ivb(struct xa_mt *mt)
 static bool poll_register(struct xa_mt *mt, u32 offset, u32 mask, u32 val)
 {
 	for (int i = 0; i < XA_MT_POLL_RETRIES; i++) {
-		if ((xa_mt_read(mt, offset) & mask) == val)
+		u32 cur;
+		int err = read_register(mt, offset, &cur);
+
+		/* a failed read gives 0, which isn't the register being 0 (xone 3c2073b) */
+		if (!err && (cur & mask) == val)
 			return true;
+		if (err == -XA_ENODEV)
+			return false;
 		xa_sleep_ms(15);
 	}
 
@@ -806,6 +836,21 @@ static void init_registers(struct xa_mt *mt)
 		xa_mt_write(mt, regs[i][0], regs[i][1]);
 }
 
+/* The key tables are chip RAM that the firmware never clears: after a power-up they hold
+ * random data, so a new client's slot can already have a cipher set, and the chip then
+ * drops the controller's plaintext announce (xone 3e0be1e, Gabriel Aguiar). xone zeroes
+ * every table with ~120 MCU commands; here only the cipher selectors, with register writes,
+ * as the MCU has no flow control and stops answering when too many commands pile up. */
+static void clear_key_modes(struct xa_mt *mt)
+{
+	for (int i = 0; i <= XA_MT_NUM_WCID; i++)
+		xa_mt_write(mt, MT_WCID_ATTR(i), 0);
+	for (int bss = 0; bss < 8; bss += 2) {
+		xa_mt_write(mt, MT_SKEY_MODE_0(bss), 0);
+		xa_mt_write(mt, MT_SKEY_MODE_1(bss), 0);
+	}
+}
+
 int xa_mt_init_radio(struct xa_mt *mt)
 {
 	u8 id[4];
@@ -825,6 +870,7 @@ int xa_mt_init_radio(struct xa_mt *mt)
 		return err;
 
 	init_registers(mt);
+	clear_key_modes(mt);
 
 	err = calibrate_crystal(mt);
 	if (err)

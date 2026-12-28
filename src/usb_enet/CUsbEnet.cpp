@@ -2,6 +2,8 @@
 #include "UsbEnetChipset.h"
 #include "EnetInitDiag.h"
 #include "../enet_nic_policy.h"
+#include "../usb_enet_logic.h"
+#include "../config_store.h"
 
 C_ASSERT(sizeof(CEnetAddr) == EnetNicPolicy::kNodeIdLength);
 
@@ -62,6 +64,12 @@ static BOOL g_UsbEnetBulkRecvLastCompletionStatusValid;
 static KDPC g_UsbEnetPipeResetDpc;
 static volatile LONG g_UsbEnetPipeResetMask;
 static volatile LONG g_UsbEnetRxRefillPending;
+static volatile LONG g_UsbEnetInterruptParked;
+static uint32_t g_UsbEnetRxConsecutiveErrors;        // NicLock
+static uint32_t g_UsbEnetInterruptConsecutiveErrors; // NicLock
+static UsbEnetTransferTrace g_UsbEnetTransferTrace;  // NicLock
+static EnetDetachGate g_UsbEnetDetachGate;           // m_UserListLock
+static PKTHREAD g_UsbEnetLinkCallbackThread;         // NicLock; dueno de USBENET_STATE_00100000
 
 static const DWORD UsbEnetUserAttachLogSlotCount = 4;
 
@@ -148,8 +156,34 @@ VOID UsbEnetGetDiagCounters(USBENET_DIAG_COUNTERS* Out) {
 		return;
 	*Out = g_DiagTotals;
 	Out->RxInFlight = RxInFlightCount;
+	Out->TxPending = g_UsbEnet.PendingXmitCount;
+	Out->TxCompletes = DiagnosticTxCompleteSequence;
 }
 
+
+static VOID TraceTransferLocked(CUsbEnet* Device, UsbEnetTransferTrace::Kind Kind, const USBD_TRANSFER_REQUEST& Transfer, NTSTATUS Status) {
+	g_UsbEnetTransferTrace.ObserveLink((Device->LinkState & NIC_LINK_STATE_ACTIVE) != 0);
+	g_UsbEnetTransferTrace.Record(Config_GetDiagVerbose(), Kind, Transfer.BufferLength,
+		Kind == UsbEnetTransferTrace::TxSubmit ? 0 : Transfer.BytesTransferred,
+		reinterpret_cast<DWORD>(Transfer.Buffer), static_cast<DWORD>(Status), AnyLink_NowMs());
+}
+
+BOOL UsbEnetPopTransferEvent(UsbEnetTransferTrace::Event* Out) {
+	if (Out == NULL || KeGetCurrentIrql() != PASSIVE_LEVEL || g_UsbEnet.DeviceAttached == 0)
+		return FALSE;
+
+	const bool LinkUp = (g_UsbEnet.LinkState & NIC_LINK_STATE_ACTIVE) != 0;
+	if (LinkUp == g_UsbEnetTransferTrace.linkUp && !g_UsbEnetTransferTrace.Pending())
+		return FALSE;
+
+	CUsbEnet* Device = &g_UsbEnet;
+	NicBaseTakeLock(Device);
+	g_UsbEnetTransferTrace.ObserveLink((Device->LinkState & NIC_LINK_STATE_ACTIVE) != 0);
+	const BOOL Found = g_UsbEnetTransferTrace.Pop(*Out) ? TRUE : FALSE;
+	NULL_OWNER_THREAD(Device);
+	KfReleaseSpinLock(&Device->NicLock, Device->PreviousIrql);
+	return Found;
+}
 
 static BOOL ShouldLogDrop(DWORD Count) {
 	return Count == 1 || (Count & (Count - 1)) == 0;
@@ -180,6 +214,35 @@ static DWORD g_XmitCompletionHead;
 static DWORD g_XmitCompletionCount;
 static BOOL g_XmitCompletionDraining;
 static KSPIN_LOCK g_XmitCompletionLock;
+
+/* Users released by the cloud-exit fixes. Their title may unload while TX
+ * transfers are still in flight, so their completions must be discarded.
+ * Guarded by g_XmitCompletionLock; empty unless a fix releases a user. */
+enum { ForgottenUserSlotCount = 16 };
+static CNicUser* g_ForgottenUsers[ForgottenUserSlotCount];
+static DWORD g_ForgottenUserNext;
+
+static BOOL IsForgottenUserLocked(const CNicUser* User) {
+	for (DWORD Index = 0; Index < ForgottenUserSlotCount; Index++) {
+		if (User != NULL && g_ForgottenUsers[Index] == User)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static VOID SetUserForgotten(CNicUser* User, BOOL Forgotten) {
+	KIRQL OldIrql = KfAcquireSpinLock(&g_XmitCompletionLock);
+	if (Forgotten) {
+		if (!IsForgottenUserLocked(User))
+			g_ForgottenUsers[g_ForgottenUserNext++ % ForgottenUserSlotCount] = User;
+	} else {
+		for (DWORD Index = 0; Index < ForgottenUserSlotCount; Index++) {
+			if (g_ForgottenUsers[Index] == User)
+				g_ForgottenUsers[Index] = NULL;
+		}
+	}
+	KfReleaseSpinLock(&g_XmitCompletionLock, OldIrql);
+}
 static KDPC g_XmitCompletionDpc;
 static DWORD g_XmitCompletionOverflowCount;
 
@@ -204,9 +267,11 @@ static BOOL DeliverQueuedXmitCompletions(DWORD Budget) {
 
 		g_XmitCompletionHead = (g_XmitCompletionHead + 1) % XmitCompletionQueueSize;
 		--g_XmitCompletionCount;
+		BOOL Forgotten = IsForgottenUserLocked(Completion.User);
 		KeReleaseSpinLockFromRaisedIrql(&g_XmitCompletionLock);
 
-		Completion.User->NotifyXmitComplete(Completion.CompletionContext);
+		if (!Forgotten)
+			Completion.User->NotifyXmitComplete(Completion.CompletionContext);
 
 		KeAcquireSpinLockAtRaisedIrql(&g_XmitCompletionLock);
 	}
@@ -241,6 +306,11 @@ static VOID InitializeXmitCompletions() {
 
 static VOID CompleteXmitLater(CNicUser* User, PVOID CompletionContext) {
 	KIRQL OldIrql = KfAcquireSpinLock(&g_XmitCompletionLock);
+
+	if (IsForgottenUserLocked(User)) {
+		KfReleaseSpinLock(&g_XmitCompletionLock, OldIrql);
+		return;
+	}
 
 	if (g_XmitCompletionCount == XmitCompletionQueueSize) {
 		++g_XmitCompletionOverflowCount;
@@ -315,11 +385,11 @@ static BOOL IsLowLatencyNicUser(CNicUser* User) {
 #endif
 
 static BOOL IsDebugXmitTracker(PXMIT_TRACKER Tracker) {
-	return Tracker != NULL && Tracker->FirstPacket != NULL && IsDebugNicUser(Tracker->FirstPacket->User);
+	return Tracker != NULL && Tracker->FirstPacket != NULL && (Tracker->Flags & XMIT_FLAG_DEBUG_USER) != 0;
 }
 
 static BOOL IsImmediateLowLatencyXmitTracker(PXMIT_TRACKER Tracker) {
-	return Tracker != NULL && Tracker->FirstPacket != NULL && IsLowLatencyNicUser(Tracker->FirstPacket->User) && g_UsbEnetChipset != NULL && Tracker->FirstPacket->Length <= DebugImmediateFrameSize + g_UsbEnetChipset->GetTransmitHeaderSize();
+	return Tracker != NULL && Tracker->FirstPacket != NULL && (Tracker->Flags & XMIT_FLAG_LOW_LATENCY_USER) != 0 && g_UsbEnetChipset != NULL && Tracker->FirstPacket->Length <= DebugImmediateFrameSize + g_UsbEnetChipset->GetTransmitHeaderSize();
 }
 
 static DWORD CalculateMbpsX100(DWORD Bytes, DWORD ElapsedMilliseconds) {
@@ -565,6 +635,7 @@ static VOID SubmitXmitTrackerLocked(CUsbEnet* Device, PXMIT_TRACKER Tracker) {
 	 * accidentally providing enough ordering/delay to hide this race on the
 	 * direct DISPATCH_LEVEL path. */
 	__sync();
+	TraceTransferLocked(Device, UsbEnetTransferTrace::TxSubmit, Tracker->Transfer, STATUS_SUCCESS);
 
 	/* UsbdQueueAsyncTransfer completes asynchronously. Its recovered export
 	 * prototype previously declared an NTSTATUS return, but the kernel leaves
@@ -742,96 +813,7 @@ VOID __fastcall CUsbEnet::NicDoTimerAdvanceInitStage() {
 	KfReleaseSpinLock(&NicLock, PreviousIrql);
 }
 
-NTSTATUS __fastcall CUsbEnet::PrepareForUserControlTransfer() {
-	USBENET_LOG("PrepareForUserControlTransfer this=%p", this);
-	TRAP_THREAD(LockOwnerThread);
-
-	if ((Flags & (USBENET_STATE_RESETTING | USBENET_STATE_STOPPING)) != 0) {
-		TRAP_THREAD(LockOwnerThread);
-		return STATUS_DEVICE_REMOVED;
-	}
-
-	while ((Flags & USBENET_STATE_CAN_USER_TRANSFER) != 0) {
-
-		if ((Flags & USBENET_STATE_TRANSFER_IN_PROGRESS) != 0) {
-			DbgPrint("[usbenet]: Can't intiate another user control transfer, one already in progress!\n");
-			TRAP_THREAD(LockOwnerThread);
-			return STATUS_DEVICE_BUSY;
-		}
-
-		Flags |= USBENET_STATE_TRANSFER_IN_PROGRESS;
-
-		KeEnterCriticalRegion();
-
-		TRAP_ASSERT(PreviousIrql != 0xEE);
-		TRAP_THREAD(LockOwnerThread);
-
-		NULL_OWNER_THREAD(this);
-		KfReleaseSpinLock(&NicLock, PreviousIrql);
-
-		TRAP_IRQL(PASSIVE_LEVEL);
-
-		KeWaitForSingleObject(&ControlEvent, Executive, KernelMode, FALSE, nullptr);
-
-		NicBaseTakeLock(this);
-		KeLeaveCriticalRegion();
-
-		TRAP_ASSERT((Flags & USBENET_STATE_TRANSFER_IN_PROGRESS) != 0);
-
-		Flags &= ~USBENET_STATE_TRANSFER_IN_PROGRESS;
-
-		if (!DeviceAttached) {
-			DbgPrint("[usbenet]: USB Ethernet device unloaded, aborting user control transfer!\n");
-
-			TRAP_ASSERT((Flags & USBENET_STATE_TRANSFER_IN_PROGRESS) != 0);
-
-			TRAP_THREAD(LockOwnerThread);
-			return STATUS_DEVICE_BUSY;
-		}
-
-		if ((Flags & (USBENET_STATE_RESETTING | USBENET_STATE_STOPPING)) != 0) {
-			TRAP_THREAD(LockOwnerThread);
-			return STATUS_DEVICE_BUSY;
-		}
-
-		if ((Flags & USBENET_STATE_CAN_USER_TRANSFER) == 0)
-			break;
-	}
-
-	TRAP_ASSERT((Flags & USBENET_STATE_ACTIVE) == 0);
-
-	Flags |= USBENET_STATE_ACTIVE;
-
-	TRAP_THREAD(LockOwnerThread);
-
-	return STATUS_SUCCESS;
-}
-
-VOID __fastcall CUsbEnet::WaitForUserControlTransferResult() {
-	USBENET_LOG("WaitForUserControlTransferResult this=%p", this);
-	TRAP_THREAD(LockOwnerThread);
-	TRAP_ASSERT((Flags & USBENET_STATE_ACTIVE) != 0);
-
-	KeEnterCriticalRegion();
-
-	TRAP_ASSERT(PreviousIrql != 0xEE);
-	TRAP_THREAD(LockOwnerThread);
-
-	NULL_OWNER_THREAD(this);
-	KfReleaseSpinLock(&NicLock, PreviousIrql);
-
-	TRAP_IRQL(PASSIVE_LEVEL);
-
-	KeWaitForSingleObject(&ControlEvent, Executive, KernelMode, FALSE, NULL);
-
-	NicBaseTakeLock(this);
-
-	KeLeaveCriticalRegion();
-
-	TRAP_ASSERT((Flags & USBENET_STATE_ACTIVE) != 0);
-
-	Flags &= ~USBENET_STATE_ACTIVE;
-}
+#include "UsbEnetUserControl.inl"
 
 NTSTATUS __fastcall CUsbEnet::QueueControlTransfer(PUSBD_ASYNC_COMPLETION_ROUTINE CompletionRoutine, BYTE RequestType, BYTE Request, WORD Value, WORD Index, WORD Length, const PVOID Buffer) {
 	TRAP_THREAD(LockOwnerThread);
@@ -964,6 +946,8 @@ VOID __fastcall CUsbEnet::CompleteReceive(PRECV_TRANSFER Packet, NTSTATUS Status
 
 	TRAP_ASSERT(g_UsbEnetChipset != NULL);
 	g_UsbEnetChipset->HandleTransportCompletion(this, UsbEnetTransportReceive, Status);
+	TraceTransferLocked(this, UsbEnetTransferTrace::RxComplete, Packet->Transfer, Status);
+	const BOOL ParkAfterError = !UsbEnetErrorResubmitPolicy::AllowImmediate(g_UsbEnetRxConsecutiveErrors, static_cast<uint32_t>(Status)) && g_UsbEnetChipset->RefillsParkedRequests();
 
 	if (!NT_SUCCESS(Status) || ShouldLogDiagnosticEvent(DiagnosticRxCompleteSequence)) {
 		PBYTE Data = static_cast<PBYTE>(Packet->Transfer.Buffer);
@@ -1152,7 +1136,13 @@ Complete:
 	 * must obey ReceiveRunning too or it will keep one request alive forever
 	 * and prevent the ring from reaching the quiescent state. */
 	if (ResubmitPacket && (Flags & ReceiveRunning) != 0 && (Flags & (USBENET_STATE_RESETTING | USBENET_STATE_STOPPING)) == 0) {
-		SubmitReceivePacket(Packet);
+		/* #59: with the endpoint halted or the device wedged, resubmitting on
+		 * every error loops forever inside the USBD DPC. The 1 s chipset timer
+		 * refills the parked requests. */
+		if (ParkAfterError)
+			++g_DiagTotals.RxParked;
+		else
+			SubmitReceivePacket(Packet);
 	}
 
 	TRAP_ASSERT(PreviousIrql == 0xEE);
@@ -1264,6 +1254,7 @@ VOID __fastcall CUsbEnet::CompleteTransmit(PXMIT_TRACKER Tracker, NTSTATUS Statu
 
 	TRAP_ASSERT(g_UsbEnetChipset != NULL);
 	g_UsbEnetChipset->HandleTransportCompletion(this, UsbEnetTransportTransmit, Status);
+	TraceTransferLocked(this, UsbEnetTransferTrace::TxComplete, Tracker->Transfer, Status);
 
 	if (!NT_SUCCESS(Status) || ShouldLogDiagnosticEvent(DiagnosticTxCompleteSequence))
 		DbgPrint("[usbenet]: TX complete #%u tracker=%u status=0x%08X bytesTransferred=%u bufferLength=%u pendingBefore=%u flags=0x%08X\n", DiagnosticTxCompleteSequence, static_cast<DWORD>(Tracker - XmitTrackers), Status, Tracker->Transfer.BytesTransferred, Tracker->Transfer.BufferLength, PendingXmitCount, Tracker->Flags);
@@ -1273,7 +1264,7 @@ VOID __fastcall CUsbEnet::CompleteTransmit(PXMIT_TRACKER Tracker, NTSTATUS Statu
 
 	TRAP_ASSERT((Tracker->Flags & XMIT_FLAG_BUSY) != 0);
 	TRAP_ASSERT((Tracker->Flags & (XMIT_FLAG_WAITING | XMIT_FLAG_QUEUED)) == 0);
-	Tracker->Flags &= ~(XMIT_FLAG_BUSY | XMIT_FLAG_CRC_PADDING);
+	Tracker->Flags &= ~(XMIT_FLAG_BUSY | XMIT_FLAG_CRC_PADDING | XMIT_FLAG_USER_CLASS);
 
 	TRAP_ASSERT(PendingXmitCount != 0);
 	--PendingXmitCount;
@@ -1532,6 +1523,11 @@ VOID __fastcall CUsbEnet::NicXmit(CNicUser* User, DWORD Unknown, PVOID Buffer, D
 	}
 
 	Tracker->FirstPacket = Packet;
+	Tracker->Flags &= ~XMIT_FLAG_USER_CLASS;
+	if (DebugUser)
+		Tracker->Flags |= XMIT_FLAG_DEBUG_USER;
+	if (LowLatencyUser)
+		Tracker->Flags |= XMIT_FLAG_LOW_LATENCY_USER;
 	TrackerFrameCount = 0;
 	TrackerBufferLength = Length + Chipset->GetTransmitHeaderSize();
 	TrackerBuffer = static_cast<PBYTE>(Tracker->Transfer.Buffer);
@@ -1570,6 +1566,7 @@ FillFrame:
 
 		if (TrackerFrameCount == 0) {
 			Tracker->FirstPacket = NULL;
+			Tracker->Flags &= ~XMIT_FLAG_USER_CLASS;
 			TRAP_ASSERT(ActiveXmitCount != 0);
 			--ActiveXmitCount;
 		}
@@ -1786,9 +1783,13 @@ VOID __fastcall CUsbEnet::AsyncCompletionRoutineInterruptStatus(PUSBD_ASYNC_REQU
 	Context->CompleteInterruptLinkStatus(Status);
 }
 
+// Se busca al abrir el adaptador: ResetTransportEndpoint corre en un DPC, donde no se
+// puede preguntar por los modulos cargados.
+typedef VOID(__fastcall* PUSBD_RESET_ENDPOINT)(PUSBD_DEVICE_NODE DeviceNode, PVOID EndpointHandle, BOOL ResetDataToggle);
+static PUSBD_RESET_ENDPOINT g_UsbEnetResetEndpoint = NULL;
+
 VOID __fastcall CUsbEnet::ResetTransportEndpoint(USBENET_TRANSPORT_PIPE Pipe) {
-	typedef VOID(__fastcall* PUSBD_RESET_ENDPOINT)(PUSBD_DEVICE_NODE DeviceNode, PVOID EndpointHandle, BOOL ResetDataToggle);
-	static PUSBD_RESET_ENDPOINT ResetEndpoint = reinterpret_cast<PUSBD_RESET_ENDPOINT>(Utilities::ResolveFunction("xboxkrnl.exe", 892));
+	PUSBD_RESET_ENDPOINT ResetEndpoint = g_UsbEnetResetEndpoint;
 	PVOID Endpoint = NULL;
 
 	if (Pipe == UsbEnetTransportReceive)
@@ -1879,10 +1880,15 @@ VOID __fastcall CUsbEnet::DpcPipeResetSwitchProcsRoutine(PKDPC Dpc, PVOID Deferr
 		Self->SubmitReceive();
 	}
 
+	const BOOL RestartInterrupt = Self->IsInterruptLinkStatusParked();
+
 	TRAP_ASSERT(Self->PreviousIrql == 0xEE);
 	TRAP_THREAD(Self->LockOwnerThread);
 	NULL_OWNER_THREAD(Self);
 	KeReleaseSpinLockFromRaisedIrql(&Self->NicLock);
+
+	if (RestartInterrupt)
+		Self->StartInterruptLinkStatus();
 }
 
 VOID __fastcall CUsbEnet::ResetUsbDevice() {
@@ -1903,6 +1909,7 @@ VOID __fastcall CUsbEnet::StartInterruptLinkStatus() {
 	if ((Flags & (USBENET_STATE_RESETTING | USBENET_STATE_STOPPING)) != 0 || InterlockedCompareExchange(&g_UsbEnetInterruptInFlight, 1, 0) != 0)
 		return;
 
+	InterlockedExchange(&g_UsbEnetInterruptParked, 0);
 	g_UsbEnetInterruptTransfer.BytesTransferred = 0;
 	g_UsbEnetInterruptTransfer.BufferLength = InterruptStatusBufferSize;
 	UsbdQueueAsyncTransfer(DeviceNode, &g_UsbEnetInterruptTransfer);
@@ -1916,6 +1923,10 @@ VOID __fastcall CUsbEnet::PauseInterruptLinkStatus() {
 
 BOOL __fastcall CUsbEnet::IsInterruptLinkStatusInFlight() {
 	return InterlockedCompareExchange(&g_UsbEnetInterruptInFlight, 0, 0) != 0;
+}
+
+BOOL __fastcall CUsbEnet::IsInterruptLinkStatusParked() {
+	return InterlockedCompareExchange(&g_UsbEnetInterruptParked, 0, 0) != 0 && InterlockedCompareExchange(&g_UsbEnetInterruptPaused, 0, 0) == 0;
 }
 
 VOID __fastcall CUsbEnet::CompleteInterruptLinkStatus(NTSTATUS Status) {
@@ -1947,6 +1958,13 @@ VOID __fastcall CUsbEnet::CompleteInterruptLinkStatus(NTSTATUS Status) {
 	g_UsbEnetChipset->HandleTransportCompletion(this, UsbEnetTransportInterrupt, Status);
 
 	Resubmit = g_UsbEnetInterruptEndpoint != NULL && InterlockedCompareExchange(&g_UsbEnetInterruptPaused, 0, 0) == 0 && (Flags & (USBENET_STATE_RESETTING | USBENET_STATE_STOPPING)) == 0;
+
+	/* Same storm as in CompleteReceive: park it and let the 1 s timer retry. */
+	if (!UsbEnetErrorResubmitPolicy::AllowImmediate(g_UsbEnetInterruptConsecutiveErrors, static_cast<uint32_t>(Status)) && Resubmit && g_UsbEnetChipset->RefillsParkedRequests()) {
+		Resubmit = FALSE;
+		++g_DiagTotals.InterruptParked;
+		InterlockedExchange(&g_UsbEnetInterruptParked, 1);
+	}
 
 	TRAP_ASSERT(PreviousIrql == 0xEE);
 	TRAP_THREAD(LockOwnerThread);
@@ -2262,7 +2280,58 @@ VOID CUsbEnetServiceDeferredLinkNotifications() {
 	if (InterlockedExchange(&g_LinkStateNotifyDeferred, 0) == 0) return;
 	g_UsbEnet.NotifyLinkStateChangedToUsers();
 }
-VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User) {
+
+VOID CUsbEnet::BeginUserDetach() {
+	KIRQL OldIrql = KfAcquireSpinLock(&m_UserListLock);
+	g_UsbEnetDetachGate.Begin();
+	KfReleaseSpinLock(&m_UserListLock, OldIrql);
+}
+
+VOID CUsbEnet::EndUserDetach() {
+	KIRQL OldIrql = KfAcquireSpinLock(&m_UserListLock);
+	g_UsbEnetDetachGate.End();
+	KfReleaseSpinLock(&m_UserListLock, OldIrql);
+}
+
+BOOL CUsbEnet::BeginUserScan(DWORD* Generation) {
+	KIRQL OldIrql = KfAcquireSpinLock(&m_UserListLock);
+	*Generation = g_UsbEnetDetachGate.generation;
+	const BOOL Allowed = g_UsbEnetDetachGate.AllowsScanAttach(*Generation) ? TRUE : FALSE;
+	KfReleaseSpinLock(&m_UserListLock, OldIrql);
+	return Allowed;
+}
+
+/* NicLock held. NicDetachUser waits while this state is set, so the user being
+ * notified cannot be freed under the callback. */
+static VOID BeginLinkCallbackLocked(CUsbEnet* Device) {
+	Device->Flags |= USBENET_STATE_00100000;
+	g_UsbEnetLinkCallbackThread = KeGetCurrentThread();
+}
+
+static VOID EndLinkCallbackLocked(CUsbEnet* Device) {
+	Device->Flags &= ~USBENET_STATE_00100000;
+	g_UsbEnetLinkCallbackThread = NULL;
+}
+
+/* Called without NicLock after BeginLinkCallbackLocked. */
+static VOID NotifyAttachedUserLinkState(CUsbEnet* Device, CNicUser* User) {
+	BOOL Repeat = FALSE;
+
+	__try {
+		User->NotifyLinkStateChanged();
+	} __finally {
+		NicBaseTakeLock(Device);
+		EndLinkCallbackLocked(Device);
+		Repeat = (Device->Flags & USBENET_STATE_NOTIFY_LINK_STATE) != 0;
+		NULL_OWNER_THREAD(Device);
+		KfReleaseSpinLock(&Device->NicLock, Device->PreviousIrql);
+	}
+
+	if (Repeat)
+		Device->NotifyLinkStateChangedToUsers();
+}
+
+VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User, const DWORD* ScanGeneration) {
 	USBENET_LOG("NicAttachUser this=%p user=%p", this, User);
 
 	if (User == NULL || !MmIsAddressValid(User) || !MmIsAddressValid(reinterpret_cast<PBYTE>(User) + sizeof(CNicUser) - 1)) {
@@ -2302,6 +2371,7 @@ VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User) {
 	NewEntry->User = User;
 	NewEntry->Link.Flink = NULL;
 	NewEntry->Link.Blink = NULL;
+	SetUserForgotten(User, FALSE);
 
 	NicBaseTakeLock(this);
 
@@ -2320,6 +2390,7 @@ VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User) {
 	}
 
 	BOOL AlreadyAttached = FALSE;
+	BOOL NotifyUser = (LinkState & NIC_LINK_STATE_ACTIVE) != 0;
 	KIRQL UserListIrql = KfAcquireSpinLock(&m_UserListLock);
 
 	for (PLIST_ENTRY Link = m_UserList.Flink; Link != &m_UserList; Link = Link->Flink) {
@@ -2331,10 +2402,26 @@ VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User) {
 		}
 	}
 
-	if (!AlreadyAttached)
+	/* A NicDetach started after the worker read the kernel list: the user may
+	 * be about to be freed. The next scan sees the final list. */
+	const BOOL StaleScan = ScanGeneration != NULL && !g_UsbEnetDetachGate.AllowsScanAttach(*ScanGeneration);
+
+	if (!AlreadyAttached && !StaleScan)
 		InsertTailList(&m_UserList, &NewEntry->Link);
 
 	KfReleaseSpinLock(&m_UserListLock, UserListIrql);
+
+	if (StaleScan) {
+		TRAP_ASSERT(PreviousIrql != 0xEE);
+		TRAP_THREAD(LockOwnerThread);
+		NULL_OWNER_THREAD(this);
+		KfReleaseSpinLock(&NicLock, PreviousIrql);
+		ExFreePool(NewEntry);
+		return;
+	}
+
+	if (NotifyUser)
+		BeginLinkCallbackLocked(this);
 
 	if (AlreadyAttached) {
 		TRAP_ASSERT(PreviousIrql != 0xEE);
@@ -2346,9 +2433,9 @@ VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User) {
 
 		USBENET_LOG("NicAttachUser already attached user=%p linkState=0x%08X", User, LinkState);
 
-		if ((LinkState & NIC_LINK_STATE_ACTIVE) != 0) {
+		if (NotifyUser) {
 			USBENET_LOG("Notifying already attached active user=%p linkState=0x%08X", User, LinkState);
-			User->NotifyLinkStateChanged();
+			NotifyAttachedUserLinkState(this, User);
 		}
 
 		return;
@@ -2371,9 +2458,9 @@ VOID __fastcall CUsbEnet::NicAttachUser(CNicUser* User) {
 
 	USBENET_LOG("NicAttachUser attached user=%p deviceFlags=0x%08X receiveMask=0x%08X linkState=0x%08X", User, User->AttachInfo.DeviceFlags, User->AttachInfo.ReceiveFilterMask, LinkState);
 
-	if ((LinkState & NIC_LINK_STATE_ACTIVE) != 0) {
+	if (NotifyUser) {
 		USBENET_LOG("Notifying newly attached active user=%p linkState=0x%08X", User, LinkState);
-		User->NotifyLinkStateChanged();
+		NotifyAttachedUserLinkState(this, User);
 	}
 }
 
@@ -2430,7 +2517,7 @@ VOID __fastcall CUsbEnet::NotifyLinkStateChangedToUsers() {
 			return;
 		}
 
-		Flags |= USBENET_STATE_00100000;
+		BeginLinkCallbackLocked(this);
 
 		TRAP_ASSERT(PreviousIrql != 0xEE);
 		TRAP_THREAD(LockOwnerThread);
@@ -2438,12 +2525,15 @@ VOID __fastcall CUsbEnet::NotifyLinkStateChangedToUsers() {
 		KIRQL CallbackIrql = PreviousIrql;
 		KfReleaseSpinLock(&NicLock, CallbackIrql);
 
-		for (DWORD Index = 0; Index < UserCount; Index++)
-			Users[Index]->NotifyLinkStateChanged();
+		/* A callback may detach a later user of this snapshot. */
+		for (DWORD Index = 0; Index < UserCount; Index++) {
+			if (IsUserAttached(Users[Index]))
+				Users[Index]->NotifyLinkStateChanged();
+		}
 
 		NicBaseTakeLock(this);
 		TRAP_ASSERT((Flags & USBENET_STATE_00100000) != 0);
-		Flags &= ~USBENET_STATE_00100000;
+		EndLinkCallbackLocked(this);
 		BOOL RepeatNotification = (Flags & USBENET_STATE_NOTIFY_LINK_STATE) != 0;
 
 		TRAP_ASSERT(PreviousIrql != 0xEE);
@@ -2463,10 +2553,23 @@ BOOL __fastcall CUsbEnet::NicDetachUser(CNicUser* User) {
 		return TRUE;
 
 	PUSB_ENET_USER_ENTRY RemovedEntry = NULL;
+	const DWORD WaitStart = AnyLink_NowMs();
 
 	NicBaseTakeLock(this);
 
 	while ((Flags & (USBENET_STATE_CALLBACK_IN_PROGRESS | USBENET_STATE_00100000)) != 0) {
+		/* Detach requested from inside our own link callback: waiting for it
+		 * here would never end. */
+		if ((Flags & USBENET_STATE_CALLBACK_IN_PROGRESS) == 0 && PreviousIrql == PASSIVE_LEVEL && g_UsbEnetLinkCallbackThread == KeGetCurrentThread())
+			break;
+
+		/* Ningun callback dura tanto: esperar sin limite aqui dejaba al titulo
+		 * sin poder cerrarse. */
+		if (AnyLink_NowMs() - WaitStart >= 3000) {
+			++g_DiagTotals.DetachTimeouts;
+			break;
+		}
+
 		TRAP_ASSERT(PreviousIrql != 0xEE);
 		TRAP_THREAD(LockOwnerThread);
 		NULL_OWNER_THREAD(this);
@@ -2481,7 +2584,9 @@ BOOL __fastcall CUsbEnet::NicDetachUser(CNicUser* User) {
 
 		LARGE_INTEGER DelayInterval;
 		DelayInterval.QuadPart = -10000;
-		KeDelayExecutionThread(UserMode, FALSE, &DelayInterval);
+		/* KernelMode: en un hilo que se esta terminando, UserMode vuelve al
+		 * instante y el bucle no dejaba correr a quien tiene el callback. */
+		KeDelayExecutionThread(KernelMode, FALSE, &DelayInterval);
 		NicBaseTakeLock(this);
 	}
 
@@ -2526,6 +2631,68 @@ BOOL __fastcall CUsbEnet::NicDetachUser(CNicUser* User) {
 		ExFreePool(RemovedEntry);
 	}
 
+	return TRUE;
+}
+
+DWORD CUsbEnet::SnapshotUsers(CNicUser** Users, DWORD Capacity) {
+	DWORD Count = 0;
+	if (m_UserList.Flink == NULL)
+		return 0;
+
+	KIRQL OldIrql = KfAcquireSpinLock(&m_UserListLock);
+	for (PLIST_ENTRY Link = m_UserList.Flink; Link != &m_UserList && Count < Capacity; Link = Link->Flink)
+		Users[Count++] = GetUsbEnetUserFromEntry(Link);
+	KfReleaseSpinLock(&m_UserListLock, OldIrql);
+	return Count;
+}
+
+/* Unlike NicDetachUser this never dereferences the user (its memory may be
+ * gone) and never touches the adapter; the receive filter stays a superset. */
+BOOL CUsbEnet::ForgetUser(CNicUser* User) {
+	if (User == NULL || KeGetCurrentIrql() != PASSIVE_LEVEL || m_UserList.Flink == NULL)
+		return FALSE;
+
+	const DWORD MaximumWaitPasses = 250;
+	NicBaseTakeLock(this);
+
+	for (DWORD Pass = 0; (Flags & (USBENET_STATE_CALLBACK_IN_PROGRESS | USBENET_STATE_00100000)) != 0; Pass++) {
+		NULL_OWNER_THREAD(this);
+		KfReleaseSpinLock(&NicLock, PreviousIrql);
+
+		if (Pass >= MaximumWaitPasses)
+			return FALSE;
+
+		LARGE_INTEGER DelayInterval;
+		DelayInterval.QuadPart = -10000;
+		KeDelayExecutionThread(KernelMode, FALSE, &DelayInterval);
+		NicBaseTakeLock(this);
+	}
+
+	PUSB_ENET_USER_ENTRY RemovedEntry = NULL;
+	KIRQL UserListIrql = KfAcquireSpinLock(&m_UserListLock);
+
+	for (PLIST_ENTRY Link = m_UserList.Flink; Link != &m_UserList; Link = Link->Flink) {
+		PUSB_ENET_USER_ENTRY Entry = CONTAINING_RECORD(Link, USB_ENET_USER_ENTRY, Link);
+
+		if (Entry->User == User) {
+			RemoveEntryList(&Entry->Link);
+			RemovedEntry = Entry;
+			break;
+		}
+	}
+
+	KfReleaseSpinLock(&m_UserListLock, UserListIrql);
+
+	if (RemovedEntry != NULL)
+		SetUserForgotten(User, TRUE);
+
+	NULL_OWNER_THREAD(this);
+	KfReleaseSpinLock(&NicLock, PreviousIrql);
+
+	if (RemovedEntry == NULL)
+		return FALSE;
+
+	ExFreePool(RemovedEntry);
 	return TRUE;
 }
 
@@ -2582,7 +2749,7 @@ NTSTATUS __fastcall CUsbEnet::NicDoSetOpt(CNicUser* User, DWORD Option, const PB
 		goto Exit;
 	}
 
-	WaitForUserControlTransferResult();
+	Status = WaitForUserControlTransferResult();
 	*Result = 0;
 
 Exit:
@@ -2635,9 +2802,16 @@ NTSTATUS __fastcall CUsbEnet::NicDoGetOpt(CNicUser* User, DWORD Option, PBYTE Op
 			goto ReleaseLock;
 		}
 
-		WaitForUserControlTransferResult();
+		Status = WaitForUserControlTransferResult();
 
-		TRAP_ASSERT(CurrentPhyRegister == Register);
+		// El temporizador pudo leer otro registro antes de que despertara este hilo.
+		if (NT_SUCCESS(Status) && CurrentPhyRegister != Register)
+			Status = STATUS_DEVICE_BUSY;
+
+		if (!NT_SUCCESS(Status)) {
+			*Result = 0;
+			goto ReleaseLock;
+		}
 
 		*reinterpret_cast<DWORD*>(OptionValue) = CurrentPhyValue;
 		*Result = 0;
@@ -2755,10 +2929,15 @@ VOID __fastcall CUsbEnet::Init(PUSBD_DEVICE_NODE DeviceNode, const PUSB_ENDPOINT
 	CloseRequest.Context = this;
 	CloseRequest.CompletionRoutine = (PUSBD_ASYNC_COMPLETION_ROUTINE)AsyncCompletionRoutineClose;
 
+	g_UsbEnetResetEndpoint = reinterpret_cast<PUSBD_RESET_ENDPOINT>(Utilities::ResolveFunction("xboxkrnl.exe", 892));
 	KeInitializeDpc(&ControlDpc, (PKDEFERRED_ROUTINE)DpcControlSwitchProcsRoutine, this);
 	ControlDpc.TargetNumber = 3;
 	InterlockedExchange(&g_UsbEnetPipeResetMask, 0);
 	InterlockedExchange(&g_UsbEnetRxRefillPending, 0);
+	InterlockedExchange(&g_UsbEnetInterruptParked, 0);
+	g_UsbEnetRxConsecutiveErrors = 0;
+	g_UsbEnetInterruptConsecutiveErrors = 0;
+	ZeroMemory(&g_UsbEnetTransferTrace, sizeof(g_UsbEnetTransferTrace));
 	KeInitializeDpc(&g_UsbEnetPipeResetDpc, (PKDEFERRED_ROUTINE)DpcPipeResetSwitchProcsRoutine, this);
 	g_UsbEnetPipeResetDpc.TargetNumber = 3;
 
@@ -2990,7 +3169,7 @@ VOID __fastcall CUsbEnet::InitDeviceExtension(CUsbEnet* DeviceExtension, PUSBD_D
 }
 
 BOOL CUsbEnet::IsUserAttached(CNicUser* User) {
-	if (User == NULL)
+	if (User == NULL || m_UserList.Flink == NULL)
 		return FALSE;
 
 	BOOL Attached = FALSE;

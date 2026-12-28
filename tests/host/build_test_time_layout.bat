@@ -1,3 +1,4 @@
+@rem SPDX-License-Identifier: GPL-3.0-or-later
 @echo off
 rem Compila y ejecuta las pruebas host de reloj monotono / layout / texto.
 setlocal

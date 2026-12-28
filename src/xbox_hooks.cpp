@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "xbox_hooks.h"
 #include "xbox_hook_policy.h"
+#include "usbd_cfglen_policy.h"
 #include "config_store.h"
 #include "logger.h"
 #include "compat.h"
@@ -75,6 +77,19 @@ static void WriteJump16(u32* address, u32 destination) {
     address[1] = 0x396B0000 + (destination & 0xFFFF);                 // addi r11, r11, lo
     address[2] = 0x7D6903A6;                                          // mtctr r11
     address[3] = 0x4E800420;                                          // bctr
+}
+
+// Devuelve lo original solo si lo que hay es nuestro. true: no queda nada nuestro ahi.
+static bool RestoreWords(u32* at, const u32* ours, const u32* original, int words) {
+    if (!KernelPatchPolicy::SameWords(at, ours, words)) {
+        if (KernelPatchPolicy::SameWords(at, original, words)) return true;
+        LogInfo("Gancho en 0x%08X: otro plugin escribio encima; se deja como esta.",
+                reinterpret_cast<u32>(at));
+        return false;
+    }
+    for (int i = 0; i < words; ++i) at[i] = original[i];
+    FlushPowerPCCache(at, static_cast<u32>(words) * 4u);
+    return true;
 }
 
 static void WriteJump16Linked(u32* address, u32 destination) {
@@ -218,6 +233,32 @@ bool IsMemoryAddressValid(const void* address) {
 #endif
 }
 
+bool GetModuleImageRange(const char* moduleName, u32* outBase, u32* outSize) {
+    if (outBase) *outBase = 0u;
+    if (outSize) *outSize = 0u;
+#ifdef _XBOX
+    if (!moduleName || !outBase || !outSize) return false;
+    HANDLE hModule = NULL;
+    if (XexGetModuleHandle(moduleName, &hModule) != STATUS_SUCCESS || hModule == NULL ||
+        !IsMemoryAddressValid(hModule)) {
+        return false;
+    }
+    // En Xbox 360 el HANDLE de modulo apunta a su LDR_DATA_TABLE_ENTRY.
+    const LDR_DATA_TABLE_ENTRY_MIN* e = reinterpret_cast<const LDR_DATA_TABLE_ENTRY_MIN*>(hModule);
+    const u32 base = reinterpret_cast<u32>(e->ImageBase);
+    const u32 size = static_cast<u32>(e->SizeOfFullImage);
+    if (base == 0u || size == 0u || size > 0x04000000u || !IsMemoryAddressValid(e->ImageBase)) {
+        return false;
+    }
+    *outBase = base;
+    *outSize = size;
+    return true;
+#else
+    (void)moduleName;
+    return false;
+#endif
+}
+
 void* ResolveModuleExport(const char* moduleName, u32 ordinal) {
 #ifdef _XBOX
     if (!moduleName) {
@@ -292,6 +333,8 @@ static bool g_xicapsBailPatchedByUs = false;
 static u32* g_xicapsFlagsAddr = NULL;
 static u32  g_xicapsFlagsOrig = 0u;
 static bool g_xicapsFlagsPatchedByUs = false;
+static u32  g_wgcLenOrig = 0u;            // 0: no lo hemos escrito
+static volatile LONG g_wgcLenActive = 0;
 #endif
 
 bool UsbdSec_EnsurePatch() {
@@ -303,12 +346,19 @@ bool UsbdSec_EnsurePatch() {
         if (auth && IsMemoryAddressValid(auth)) {
             u32* p = reinterpret_cast<u32*>(auth);
             if (IsMemoryAddressValid(p) && IsMemoryAddressValid(p + 1)) {
-                if (p[0] == 0x38600001u && p[1] == 0x4E800020u) {
+                const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
+                    ? XboxKrnlVersion->Build : 0u;
+                const KernelPatchDecision what = KernelPatchPolicy::UsbdSec(
+                    build, p[0], p[1], HasForeignHookAt(auth), ANYLINK_INCLUDE_USBDSEC != 0);
+                if (what == KPATCH_ALREADY) {
                     authActive = true;
                     LogInfo("[USBD] UsbdIsDeviceAuthenticated ya parcheado (canonico); se usa tal cual.");
-                } else if (HasForeignHookAt(auth)) {
+                } else if (what == KPATCH_FOREIGN) {
                     authActive = true;
                     LogInfo("[USBD] UsbdIsDeviceAuthenticated con hook ajeno (no canonico); no se toca (fail-closed).");
+                } else if (what == KPATCH_UNEXPECTED) {
+                    LogError("[USBD] Kernel %u o bytes no esperados en 0x%08X (%08X %08X); UsbdSecPatch no se escribe.",
+                             static_cast<unsigned>(build), reinterpret_cast<unsigned>(p), p[0], p[1]);
                 } else {
 #if ANYLINK_INCLUDE_USBDSEC
                     if (!g_usbdAuthPatchedByUs) {
@@ -317,13 +367,19 @@ bool UsbdSec_EnsurePatch() {
                         g_usbdAuthOrig[1] = p[1];
                         g_usbdAuthPatchedByUs = true;
                     }
+                    // No hay volcado del que citar los bytes originales de cada kernel: se anotan.
+                    LogInfo("[USBD] UsbdIsDeviceAuthenticated en 0x%08X (kernel %u): %08X %08X.%s",
+                            reinterpret_cast<unsigned>(p), static_cast<unsigned>(build), p[0], p[1],
+                            (build == 17559u && p != reinterpret_cast<u32*>(0x800D8748u))
+                                ? " Direccion distinta de la de 17559 retail." : "");
                     p[0] = 0x38600001u; // li r3, 1
                     p[1] = 0x4E800020u; // blr
                     FlushPowerPCCache(p, 8u);
                     authActive = true;
                     LogInfo("[USBD] UsbdSecPatch applied by AnyLink (RGH/JTAG, reversible).");
 #else
-                    LogInfo("[USBD] No system or embedded UsbdSecPatch; skipped.");
+                    LogError("[USBD] XeUnshackle no dejo activo su UsbdSecPatch y AnyLink no lo escribe: "
+                             "un mando XInput sin licencia puede no responder.");
 #endif
                 }
             }
@@ -350,11 +406,10 @@ bool UsbdSec_EnsurePatch() {
 void UsbdSec_RestorePatch() {
 #ifdef _XBOX
     __try {
+        static const u32 kOurs[2] = { 0x38600001u, 0x4E800020u };
         if (g_usbdAuthPatchedByUs && g_usbdAuthAddr &&
-            IsMemoryAddressValid(g_usbdAuthAddr) && IsMemoryAddressValid(g_usbdAuthAddr + 1)) {
-            g_usbdAuthAddr[0] = g_usbdAuthOrig[0];
-            g_usbdAuthAddr[1] = g_usbdAuthOrig[1];
-            FlushPowerPCCache(g_usbdAuthAddr, 8u);
+            IsMemoryAddressValid(g_usbdAuthAddr) && IsMemoryAddressValid(g_usbdAuthAddr + 1) &&
+            RestoreWords(g_usbdAuthAddr, kOurs, g_usbdAuthOrig, 2)) {
             g_usbdAuthPatchedByUs = false;
             LogInfo("[USBD] UsbdSecPatch restored on shutdown.");
         }
@@ -382,7 +437,9 @@ bool XInputCaps_EnsurePatch() {
         u32* pBail = reinterpret_cast<u32*>(kBailAddr);
         if (IsMemoryAddressValid(pBail)) {
             const u32 op = *pBail;
-            if (op == 0x418200DCu) {
+            const KernelPatchDecision what =
+                KernelPatchPolicy::Word(build, 17559u, op, 0x418200DCu, 0x60000000u);
+            if (what == KPATCH_WRITE) {
                 if (!g_xicapsBailPatchedByUs) {
                     g_xicapsBailAddr = pBail;
                     g_xicapsBailOrig = op;
@@ -391,7 +448,7 @@ bool XInputCaps_EnsurePatch() {
                 *pBail = 0x60000000u; // nop
                 FlushPowerPCCache(pBail, 4u);
                 LogInfo("[XICAPS] Caps filler: beq -> nop (clase 2 reportara GAMEPAD).");
-            } else if (op == 0x60000000u) {
+            } else if (what == KPATCH_ALREADY) {
                 LogInfo("[XICAPS] Caps filler ya en nop; sin cambios.");
             } else {
                 LogInfo("[XICAPS] Opcode inesperado en 0x800F9F98 (0x%08X); omitido (fail-closed).",
@@ -402,7 +459,9 @@ bool XInputCaps_EnsurePatch() {
         u32* pFlags = reinterpret_cast<u32*>(kFlagsAddr);
         if (IsMemoryAddressValid(pFlags)) {
             const u32 op = *pFlags;
-            if (op == 0x896A00A2u) {
+            const KernelPatchDecision what =
+                KernelPatchPolicy::Word(build, 17559u, op, 0x896A00A2u, 0x3960000Eu);
+            if (what == KPATCH_WRITE) {
                 if (!g_xicapsFlagsPatchedByUs) {
                     g_xicapsFlagsAddr = pFlags;
                     g_xicapsFlagsOrig = op;
@@ -411,7 +470,7 @@ bool XInputCaps_EnsurePatch() {
                 *pFlags = 0x3960000Eu; // li r11, 0x0E (Flags WIRELESS|VOICE|PMD)
                 FlushPowerPCCache(pFlags, 4u);
                 LogInfo("[XICAPS] Caps Flags -> 0x000E aplicado.");
-            } else if (op == 0x3960000Eu) {
+            } else if (what == KPATCH_ALREADY) {
                 LogInfo("[XICAPS] Caps Flags ya en 0x000E; sin cambios.");
             } else {
                 LogInfo("[XICAPS] Opcode inesperado en 0x800F9FC8 (0x%08X); omitido (fail-closed).",
@@ -431,17 +490,115 @@ bool XInputCaps_EnsurePatch() {
 void XInputCaps_RestorePatch() {
 #ifdef _XBOX
     __try {
-        if (g_xicapsBailPatchedByUs && g_xicapsBailAddr && IsMemoryAddressValid(g_xicapsBailAddr)) {
+        if (g_xicapsBailPatchedByUs && g_xicapsBailAddr && IsMemoryAddressValid(g_xicapsBailAddr) &&
+            *g_xicapsBailAddr == 0x60000000u) {
             *g_xicapsBailAddr = g_xicapsBailOrig;
             FlushPowerPCCache(g_xicapsBailAddr, 4u);
             g_xicapsBailPatchedByUs = false;
             LogInfo("[XICAPS] Caps filler restaurado.");
         }
-        if (g_xicapsFlagsPatchedByUs && g_xicapsFlagsAddr && IsMemoryAddressValid(g_xicapsFlagsAddr)) {
+        if (g_xicapsFlagsPatchedByUs && g_xicapsFlagsAddr && IsMemoryAddressValid(g_xicapsFlagsAddr) &&
+            *g_xicapsFlagsAddr == 0x3960000Eu) {
             *g_xicapsFlagsAddr = g_xicapsFlagsOrig;
             FlushPowerPCCache(g_xicapsFlagsAddr, 4u);
             g_xicapsFlagsPatchedByUs = false;
             LogInfo("[XICAPS] Caps Flags restaurado.");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+#endif
+}
+
+bool XInputWgcLen_EnsurePatch() {
+#ifdef _XBOX
+    __try {
+        const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
+            ? XboxKrnlVersion->Build : 0u;
+        u32* w = reinterpret_cast<u32*>(KernelPatchPolicy::kWgcLenSite);
+        if (build != 17559u || !IsMemoryAddressValid(w) || !IsMemoryAddressValid(w + 9)) return false;
+        const KernelPatchDecision what = KernelPatchPolicy::WgcLength(build, w);
+        if (what == KPATCH_WRITE) {
+            g_wgcLenOrig = w[4];
+            w[4] = KernelPatchPolicy::WgcPatched(w[4]);
+            FlushPowerPCCache(&w[4], 4u);
+            LogInfo("[XINPUT] Mandos por cable con informes de mas de 20 bytes: aceptados (%08X -> %08X).",
+                    g_wgcLenOrig, w[4]);
+        } else if (what != KPATCH_ALREADY) {
+            LogInfo("[XINPUT] Codigo inesperado en 0x%08X; no se toca.", KernelPatchPolicy::kWgcLenSite);
+            return false;
+        }
+        InterlockedExchange(&g_wgcLenActive, 1);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+#else
+    return false;
+#endif
+}
+
+void XInputWgcLen_RestorePatch() {
+#ifdef _XBOX
+    __try {
+        InterlockedExchange(&g_wgcLenActive, 0);
+        u32* at = reinterpret_cast<u32*>(KernelPatchPolicy::kWgcLenSite) + 4;
+        const u32 ours = KernelPatchPolicy::WgcPatched(g_wgcLenOrig);
+        if (g_wgcLenOrig != 0u && IsMemoryAddressValid(at) && RestoreWords(at, &ours, &g_wgcLenOrig, 1)) {
+            g_wgcLenOrig = 0u;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+#endif
+}
+
+bool XInputWgcLen_IsActive() {
+#ifdef _XBOX
+    return InterlockedCompareExchange(&g_wgcLenActive, 0, 0) != 0;
+#else
+    return false;
+#endif
+}
+
+static bool g_cfgLenOurs = false;
+
+bool UsbdCfgLen_EnsurePatch() {
+#ifdef _XBOX
+    typedef UsbdCfgLenPolicy P;
+    __try {
+        u32* site = reinterpret_cast<u32*>(P::kSetupLenAddress);
+        const u32* len = reinterpret_cast<const u32*>(P::kTransferLenAddress);
+        u32* cave = reinterpret_cast<u32*>(P::kCaveAddress);
+        const u32 build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion)) ? XboxKrnlVersion->Build : 0u;
+        if (g_cfgLenOurs) return true;
+        if (build != P::kKernelVersion || !IsMemoryAddressValid(site) || !IsMemoryAddressValid(len) ||
+            !IsMemoryAddressValid(cave) || !IsMemoryAddressValid(cave + P::kCaveWords - 1) ||
+            !P::CanInstall(build, *site, *len, reinterpret_cast<const uint32_t*>(cave))) {
+            LogInfo("[USBD] usbd_cfglen_patch: kernel o bytes no esperados; no se toca nada.");
+            return false;
+        }
+        for (int i = 0; i < P::kCaveWords; ++i) cave[i] = P::Cave()[i];
+        FlushPowerPCCache(cave, P::kCaveWords * 4u);
+        g_cfgLenOurs = true;
+        *site = P::Branch(P::kSetupLenAddress, P::kCaveAddress);
+        FlushPowerPCCache(site, 4u);
+        LogInfo("[USBD] usbd_cfglen_patch: los reintentos piden descriptores mas cortos.");
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+#else
+    return false;
+#endif
+}
+
+void UsbdCfgLen_RestorePatch() {
+#ifdef _XBOX
+    typedef UsbdCfgLenPolicy P;
+    __try {
+        // El hueco no se borra: otro nucleo podria estar dentro. Sin el salto nadie llega a el.
+        const u32 ours = P::Branch(P::kSetupLenAddress, P::kCaveAddress), original = P::kSetupLenOpcode;
+        if (g_cfgLenOurs && RestoreWords(reinterpret_cast<u32*>(P::kSetupLenAddress), &ours, &original, 1)) {
+            g_cfgLenOurs = false;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -693,22 +850,21 @@ bool InstallChainedIatHook(
     return false;
 }
 
-void RestoreChainedIatHook(IatHookRecord& record) {
+bool RestoreChainedIatHook(IatHookRecord& record) {
+    bool clean = true;
 #ifdef _XBOX
     if (!record.active) {
-        return;
+        return true;
     }
     __try {
         if (record.hasIatSlot && IsMemoryAddressValid(record.iatSlot)) {
-            *(record.iatSlot) = record.originalIatValue;
-            FlushPowerPCCache(record.iatSlot, sizeof(u32));
+            clean = RestoreWords(record.iatSlot, &record.detourTarget, &record.originalIatValue, 1);
         }
         if (record.hasThunkPatch && IsMemoryAddressValid(record.thunkAddress) &&
             IsMemoryAddressValid(record.thunkAddress + 3)) {
-            for (int i = 0; i < 4; ++i) {
-                record.thunkAddress[i] = record.originalThunkBytes[i];
-            }
-            FlushPowerPCCache(record.thunkAddress, 16);
+            u32 ours[4];
+            WriteJump16(ours, record.detourTarget);
+            if (!RestoreWords(record.thunkAddress, ours, record.originalThunkBytes, 4)) clean = false;
         }
         record.active = false;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -717,6 +873,7 @@ void RestoreChainedIatHook(IatHookRecord& record) {
 #else
     record.active = false;
 #endif
+    return clean;
 }
 
 bool InstallChainedTrampoline(
@@ -765,6 +922,7 @@ bool InstallChainedTrampoline(
                 outRecord.originalBytes[i] = target[i];
             }
 
+            WriteJump16(outRecord.patchedBytes, reinterpret_cast<u32>(detourFunction));
             WriteJump16(target, reinterpret_cast<u32>(detourFunction));
             FlushPowerPCCache(target, 16);
 
@@ -869,6 +1027,7 @@ bool InstallChainedTrampoline(
             outRecord.originalBytes[i] = target[i];
         }
 
+        WriteJump16(outRecord.patchedBytes, reinterpret_cast<u32>(detourFunction));
         WriteJump16(target, reinterpret_cast<u32>(detourFunction));
         FlushPowerPCCache(target, 16);
 
@@ -894,23 +1053,103 @@ bool InstallChainedTrampoline(
 #endif
 }
 
-void RestoreChainedTrampoline(TrampolineHookRecord& record) {
+bool RestoreChainedTrampoline(TrampolineHookRecord& record) {
 #ifdef _XBOX
     if (!record.active || !IsMemoryAddressValid(record.targetAddress) ||
         !IsMemoryAddressValid(record.targetAddress + 3)) {
         record.active = false;
-        return;
+        return true;
     }
     __try {
-        for (int i = 0; i < 4; ++i) {
-            record.targetAddress[i] = record.originalBytes[i];
-        }
-        FlushPowerPCCache(record.targetAddress, 16);
         record.active = false;
+        return RestoreWords(record.targetAddress, record.patchedBytes, record.originalBytes, 4);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         record.active = false;
     }
 #else
     record.active = false;
+#endif
+    return true;
+}
+
+HookShare HookUse_Describe(const HookUse& use) {
+    HookShare s = { HOOK_FREE, 0u };
+#ifdef _XBOX
+    __try {
+        const u32* const p = reinterpret_cast<const u32*>(use.target);
+        if (!p || !use.record || !IsMemoryAddressValid(p) || !IsMemoryAddressValid(p + 3)) return s;
+        u32 now[4];
+        for (int i = 0; i < 4; ++i) now[i] = p[i];
+        bool indirect = false;
+        s = HookShare_Of(use.record->active, now, use.record->originalBytes, use.record->patchedBytes,
+                         reinterpret_cast<u32>(p), indirect);
+        u32 base = 0u, size = 0u;
+        GetModuleImageRange(use.module, &base, &size);
+        // Un gancho de 4 bytes suele ir a un hueco del propio modulo y de ahi al plugin.
+        for (int hop = 0; s.jump != 0u && hop < 3; ++hop) {
+            const u32* const at = reinterpret_cast<const u32*>(s.jump);
+            if (indirect) {
+                if (!IsMemoryAddressValid(at)) break;
+                s.jump = *at;
+                indirect = false;
+                continue;
+            }
+            if (s.jump - base >= size) break;
+            if (!IsMemoryAddressValid(at) || !IsMemoryAddressValid(at + 3)) break;
+            const u32 next = HookJump_Target(at, s.jump, indirect);
+            if (next == 0u) return HookShare_System(s);
+            s.jump = next;
+        }
+        if (s.jump - base < size) return HookShare_System(s);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        s.state = HOOK_FREE;
+        s.jump = 0u;
+    }
+#else
+    (void)use;
+#endif
+    return s;
+}
+
+bool ForEachLoadedModule(void* self, void (*fn)(const char* file, const char* internalName, u32 base, u32 size)) {
+#ifdef _XBOX
+    // La lista del cargador no se puede bloquear desde aqui: cada paso se valida y hay tope.
+    __try {
+        const LIST_ENTRY* const start = reinterpret_cast<const LIST_ENTRY*>(self);
+        if (!start || !IsMemoryAddressValid(start)) return false;
+        const LIST_ENTRY* at = start->Flink;
+        for (int i = 0; i < 128 && at != start; ++i, at = at->Flink) {
+            if (!IsMemoryAddressValid(at)) return false;
+            // La cabeza de la lista no es un modulo: sus campos no pasan estas comprobaciones.
+            const LDR_DATA_TABLE_ENTRY_MIN* e = reinterpret_cast<const LDR_DATA_TABLE_ENTRY_MIN*>(at);
+            if (!IsMemoryAddressValid(&e->XexHeaderBase)) continue;
+            const u32 chars = e->BaseDllName.Length / 2u;
+            const WCHAR* wide = e->BaseDllName.Buffer;
+            if (chars == 0u || chars >= 64u || e->BaseDllName.Length > e->BaseDllName.MaximumLength ||
+                !IsMemoryAddressValid(e->ImageBase) || !IsMemoryAddressValid(wide) ||
+                !IsMemoryAddressValid(wide + chars - 1u)) continue;
+            char file[64];
+            for (u32 c = 0; c < chars; ++c) file[c] = (wide[c] < 0x80) ? static_cast<char>(wide[c]) : '?';
+            file[chars] = '\0';
+            char inner[64];
+            inner[0] = '\0';
+            // XEX_HEADER_PE_MODULE_NAME: tamano y nombre original, aunque renombren el archivo.
+            if (IsMemoryAddressValid(e->XexHeaderBase)) {
+                const DWORD* name = reinterpret_cast<const DWORD*>(
+                    RtlImageXexHeaderField(e->XexHeaderBase, 0x000183FFu));
+                if (IsMemoryAddressValid(name) && IsMemoryAddressValid(name + 17)) {
+                    memcpy(inner, name + 1, sizeof(inner) - 1u);
+                    inner[sizeof(inner) - 1u] = '\0';
+                }
+            }
+            fn(file, inner, reinterpret_cast<u32>(e->ImageBase), static_cast<u32>(e->SizeOfFullImage));
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+#else
+    (void)self; (void)fn;
+    return false;
 #endif
 }
