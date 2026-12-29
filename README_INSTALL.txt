@@ -66,6 +66,8 @@ Install with LOCAL FILES (OFFLINE). The steps below do it by hand.
    plugin1 = Usb:\AnyLink360.xex
 
    Remove any older controller, Bluetooth, or USB audio plugins.
+   Once the Manager is installed, you can also turn any plugin off and
+   on again in Settings > CONSOLE PLUGINS.
    On ABadAvatar + XeUnshackle, launch.ini must be saved on the
    exploit USB drive (Usb0:\launch.ini).
 

@@ -21,7 +21,7 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 - **Use a keyboard and mouse.**
 - **Go online** with a USB network cable adapter or a USB Wi-Fi adapter, on **5 GHz** and 2.4 GHz networks (experimental).
 
-You set everything up in the **Manager**, an app that is installed on the console. It is available in English, Spanish, Portuguese, French, Russian, Polish and German.
+You set everything up in the **Manager**, an app that is installed on the console. It is available in English, Spanish, Portuguese, French, Russian, Polish, German and Simplified Chinese (简体中文).
 
 ## What you need
 
@@ -63,7 +63,7 @@ Copy your `launch.ini` (or `pploader.ini`) to your PC first. Then choose **one**
 
 Open **AnyLink 360 Manager** on the console. It should say **PLUGIN ACTIVE**. Connect your accessory, or use the Bluetooth or Wi-Fi assistant. Wi-Fi is off until you turn it on.
 
-If you use other controller, Bluetooth, USB audio or USB network plugins, remove them: they can conflict with AnyLink. The installer and the Manager can do it for you.
+If you use other controller, Bluetooth, USB audio or USB network plugins, remove them: they can conflict with AnyLink. The installer and the Manager can do it for you, and in **Settings → CONSOLE PLUGINS** you can turn any plugin off and on again.
 
 <details>
 <summary><b>Install by hand (no internet needed)</b></summary>
@@ -132,6 +132,19 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 - **Wheels and pedals:** they are recognized as a wheel, and you can calibrate them in the Manager.
 - Guitar Hero Live guitars are not supported.
 
+### 🔌 Turn plugins on and off from the Manager
+
+Added on December 29. Open **Settings → CONSOLE PLUGINS** to see the plugins in each slot of your `launch.ini` (or `pploader.ini`) and turn any of them off, not only AnyLink. No PC and no DashLaunch needed.
+
+- It asks before it changes anything and keeps a copy of the file. You can turn the plugin on again on the same screen.
+- The change applies when you restart the console.
+- If you turn AnyLink off, keep an Xbox 360 controller at hand: the others will not work until you turn it on again.
+- A `launch.ini` in the console's internal flash memory is shown, but it cannot be changed from there.
+
+### 🇨🇳 Simplified Chinese
+
+Added on December 29. The Manager and the plugin are now also in Chinese: **Settings → Language → 简体中文**. Console pop-up messages use the console's own font, so they appear in Traditional Chinese unless the console itself is set to Simplified Chinese. The on-screen keyboard types Latin letters only, and the Windows installer is not in Chinese.
+
 ### Compared with earlier versions
 
 | | 5.3 and earlier | 6.0 |
@@ -142,6 +155,8 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 | **HarissaCube emulator** | No special support | Automatic buttons for Wii and GameCube controllers |
 | **Guitars and drums** | Seen as a normal controller | Seen as a guitar or drums, plus Rock Band 4 guitars for Xbox One |
 | **Settings** | The same for every game | A profile for each game, and backup to a USB stick |
+| **Console plugins** | Edit `launch.ini` by hand | See them and turn them on or off in the Manager |
+| **Languages** | 7 | 8, with Simplified Chinese |
 | **Updates** | Plugin and Manager | Everything at once, and you can go back |
 | **If the console does not start** | Remove the plugin from a PC | Safe start after two failed starts |
 

@@ -25,6 +25,8 @@ This page is updated with what people report. Models with open reports are in [K
 
 The Manager and the PC installer list the plugins they know. Nothing is removed from `launch.ini` or `pploader.ini` unless you tick it, and a `.bak` copy is kept.
 
+To turn any plugin off without deleting it, use **Settings → CONSOLE PLUGINS** in the Manager. It works with the `launch.ini` and `pploader.ini` files on the hard drive and USB drives, and applies when you restart. A `launch.ini` in flash memory is shown but cannot be changed.
+
 | Plugin | With AnyLink 360 |
 |---|---|
 | Blue360 / BT360, hiddriver360 and other USB controller drivers, X360Remap, NetUsb360 / CUsbEnet, standalone AmpJack (`xw.xex`, `xw1.xex`, `xa.xex`), USB audio drivers | Remove them: they use the same devices |
@@ -176,6 +178,7 @@ If two starts in a row do not finish, the next one is minimal: no hooks or drive
 - With t240.xex / 240p Dream active, controllers may not be detected.
 - Peer Pressure does not officially support plugins: keep a USB stick with a clean `pploader.ini`.
 - Bluetooth audio has some delay, plus whatever your headset adds.
+- Chinese: console pop-ups appear in Traditional Chinese unless the console is set to Simplified Chinese. The on-screen keyboard types Latin letters only.
 - Update the plugin and the Manager together, from the same version.
 
 ## Reporting a problem

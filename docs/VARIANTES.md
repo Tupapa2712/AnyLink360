@@ -47,7 +47,7 @@ Fuentes:
   `Usb:\pploader.ini` y luego `Hdd:\pploader.ini` (su código fuente).
 - **Desactivar plugins.** Manager > Configuración > Plugins de la consola (`manager\plugin_slots.h`): la línea
   pasa a `;AnyLink-off pluginN = ...` y el slot queda vacío. Copia del ini en `<ini>.anylink.bak`. No escribe
-  en la flash. **Sin verificar en consola.**
+  en la flash. Probado en una consola (29/12/2026); las demás variantes, sin verificar.
 - **Memoria e hilos.** El plugin va a su base fija; AnyLink pide 0x91D00000 y su imagen no puede pasar
   de 0x200000 [AL, `xex.xml` y `.bat`]. Cuánta memoria de sistema queda libre: **no confirmado**.
 - **Qué lo rompe.** Escribir en la NAND, dos plugins que se cargan en la misma base (GodStixTools usa
