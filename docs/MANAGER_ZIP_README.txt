@@ -1,4 +1,4 @@
-AnyLink 360 v6.0 - complete package (no internet needed)
+AnyLink 360 v6.1 - complete package (no internet needed)
 ========================================================
 
 ENGLISH

@@ -16,9 +16,9 @@ static const unsigned int ANYLINK_IPC_MAX_DEVICES = 16u;
 
 // Version real del release (independiente del protocolo IPC). El Manager la
 // usa para comparar contra update.txt. Formato: MAJOR<<16 | MINOR<<8 | PATCH.
-static const unsigned int ANYLINK_RELEASE_VERSION = 0x00060000u; // 6.0.0
-static const char ANYLINK_RELEASE_VERSION_STR[] = "6.0.0";
-#define ANYLINK_RELEASE_VERSION_TEXT "6.0.0"
+static const unsigned int ANYLINK_RELEASE_VERSION = 0x00060100u; // 6.1.0
+static const char ANYLINK_RELEASE_VERSION_STR[] = "6.1.0";
+#define ANYLINK_RELEASE_VERSION_TEXT "6.1.0"
 
 // Variante de build reportada por el plugin activo.
 static const unsigned int ANYLINK_BUILD_VARIANT_UNKNOWN = 0u;

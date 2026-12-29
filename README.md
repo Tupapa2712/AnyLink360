@@ -8,6 +8,8 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 
 **[⬇ Download the latest version](https://github.com/Tupapa2712/AnyLink360/releases/latest)** · **[☕ Support the project on Ko-fi](https://ko-fi.com/tupapa2712)**
 
+> 🔌 **New in 6.1:** turn the console's plugins on and off from the Manager, and Simplified Chinese (简体中文). [See what is new](#new-in-61).
+>
 > 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. It is still being tested and may have errors. [See which adapters are compatible](#compatible-wi-fi-adapters).
 
 ## What you can do with it
@@ -47,7 +49,7 @@ Copy your `launch.ini` (or `pploader.ini`) to your PC first. Then choose **one**
 
 ### Without internet, from the console
 
-`AnyLink360_Manager_v6.0.zip` has everything: the Manager, the plugins for every console type and the firmware.
+`AnyLink360_Manager_v6.1.zip` has everything: the Manager, the plugins for every console type and the firmware.
 
 1. Download it from the [latest release](https://github.com/Tupapa2712/AnyLink360/releases/latest) and extract it to the root of the console's drive (`Hdd1:\`, or `Usb0:\` without a hard drive). Keep the folders as they are.
 2. On the console, open **AnyLink 360 Manager** (`Apps\AnyLink 360 Manager\default.xex`) and choose **Install**, with **LOCAL FILES (OFFLINE)** as the source.
@@ -68,7 +70,7 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 <details>
 <summary><b>Install by hand (no internet needed)</b></summary>
 
-1. Extract `AnyLink360_Manager_v6.0.zip` to the root of your drive (`Hdd1:\`, or `Usb0:\` without a hard drive). It has all the files, firmware included.
+1. Extract `AnyLink360_Manager_v6.1.zip` to the root of your drive (`Hdd1:\`, or `Usb0:\` without a hard drive). It has all the files, firmware included.
 2. In `Apps\AnyLink 360 Manager`, take the plugin for your console:
    - RGH / JTAG: `AnyLink360_RGH.xex`
    - XeUnshackle: `AnyLink360_XeUnshackle.xex`
@@ -85,6 +87,8 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 
 ## Update from 5.3 or earlier
 
+> **Already on 6.0?** Open the Manager, go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING** and restart. Or run the new Windows installer. The steps below are for older versions.
+
 **Already have AnyLink 360 on your console?** You do not need a clean install, and your settings stay.
 
 **First**, copy these to your PC: `launch.ini` (or `pploader.ini`), `AnyLink360.xex` and the `Apps\AnyLink 360` folder. If Cloud Gaming Mode is on, turn it off and restart.
@@ -94,12 +98,12 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 The console needs internet. **The update has two parts: do not stop after the first one.**
 
 1. Open your current **AnyLink 360 Manager** and go to **Settings → ACTUALIZAR (GITHUB)**. That line is in Spanish in every language. Press **A**.
-2. Wait. The plugin and the Manager are updated, and the 6.0 Manager opens.
+2. Wait. The plugin and the Manager are updated, and the 6.1 Manager opens.
 3. **Restart the console** and open the Manager again.
 4. Install the remaining files:
    - If it says **ANYLINK 360 IS INCOMPLETE**, press **A**.
    - If it does not, go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING**.
-5. **Restart the console** once more. The Manager should say **PLUGIN ACTIVE**, and **Settings → UPDATE (GITHUB)** should show **v6.0.0**.
+5. **Restart the console** once more. The Manager should say **PLUGIN ACTIVE**, and **Settings → UPDATE (GITHUB)** should show **v6.1.0**.
 
 The first part does not save a version to go back to, so keep the copy you made.
 
@@ -107,7 +111,26 @@ These steps are for the 5.3 Manager. If yours is older and something looks diffe
 
 ### From a Windows PC
 
-Run `AnyLink360_Installer.exe` 6.0 and follow the [installation steps](#from-a-windows-pc-recommended). It updates everything at once and can go back to the previous version.
+Run `AnyLink360_Installer.exe` 6.1 and follow the [installation steps](#from-a-windows-pc-recommended). It updates everything at once and can go back to the previous version.
+
+## New in 6.1
+
+### 🔌 Turn plugins on and off from the Manager
+
+Open **Settings → CONSOLE PLUGINS** to see the plugins in each slot of your `launch.ini` (or `pploader.ini`) and turn any of them off, not only AnyLink. No PC and no DashLaunch needed.
+
+- It asks before it changes anything and keeps a copy of the file. You can turn the plugin on again on the same screen.
+- The change applies when you restart the console.
+- If you turn AnyLink off, keep an Xbox 360 controller at hand: the others will not work until you turn it on again.
+- A `launch.ini` in the console's internal flash memory is shown, but it cannot be changed from there.
+
+### 🇨🇳 Simplified Chinese
+
+The Manager and the plugin are now also in Chinese: **Settings → Language → 简体中文**. Console pop-up messages use the console's own font, so they appear in Traditional Chinese unless the console itself is set to Simplified Chinese. The on-screen keyboard types Latin letters only, and the Windows installer is not in Chinese.
+
+### Fixed
+
+Long texts in the update, install and firmware screens had their lines too close together, in every language.
 
 ## New in 6.0
 
@@ -132,22 +155,9 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 - **Wheels and pedals:** they are recognized as a wheel, and you can calibrate them in the Manager.
 - Guitar Hero Live guitars are not supported.
 
-### 🔌 Turn plugins on and off from the Manager
-
-Added on December 29. Open **Settings → CONSOLE PLUGINS** to see the plugins in each slot of your `launch.ini` (or `pploader.ini`) and turn any of them off, not only AnyLink. No PC and no DashLaunch needed.
-
-- It asks before it changes anything and keeps a copy of the file. You can turn the plugin on again on the same screen.
-- The change applies when you restart the console.
-- If you turn AnyLink off, keep an Xbox 360 controller at hand: the others will not work until you turn it on again.
-- A `launch.ini` in the console's internal flash memory is shown, but it cannot be changed from there.
-
-### 🇨🇳 Simplified Chinese
-
-Added on December 29. The Manager and the plugin are now also in Chinese: **Settings → Language → 简体中文**. Console pop-up messages use the console's own font, so they appear in Traditional Chinese unless the console itself is set to Simplified Chinese. The on-screen keyboard types Latin letters only, and the Windows installer is not in Chinese.
-
 ### Compared with earlier versions
 
-| | 5.3 and earlier | 6.0 |
+| | 5.3 and earlier | 6.0 and 6.1 |
 |---|---|---|
 | **Internet** | USB network cable adapter | Also **5 GHz and 2.4 GHz Wi-Fi** by USB (experimental), and an Android phone by USB cable |
 | **Controllers** | Known models | Automatic buttons for 381 more models, and an assistant for the rest |
@@ -155,14 +165,14 @@ Added on December 29. The Manager and the plugin are now also in Chinese: **Sett
 | **HarissaCube emulator** | No special support | Automatic buttons for Wii and GameCube controllers |
 | **Guitars and drums** | Seen as a normal controller | Seen as a guitar or drums, plus Rock Band 4 guitars for Xbox One |
 | **Settings** | The same for every game | A profile for each game, and backup to a USB stick |
-| **Console plugins** | Edit `launch.ini` by hand | See them and turn them on or off in the Manager |
-| **Languages** | 7 | 8, with Simplified Chinese |
+| **Console plugins** | Edit `launch.ini` by hand | New in 6.1: see them and turn them on or off in the Manager |
+| **Languages** | 7 | 8 in 6.1, with Simplified Chinese |
 | **Updates** | Plugin and Manager | Everything at once, and you can go back |
 | **If the console does not start** | Remove the plugin from a PC | Safe start after two failed starts |
 
-**6.0 is new.** So far it has been tested on one console: an RGH with an AIC8800D80 Wi-Fi adapter. Most new features still need confirmation. If you prefer the previous version, use [5.3.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v5.3.0).
+**6.1 is new.** So far it has been tested on one console: an RGH with an AIC8800D80 Wi-Fi adapter. Most new features still need confirmation. If you prefer an earlier version, use [6.0.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v6.0.0) or [5.3.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v5.3.0).
 
-[Full list of changes](RELEASE_NOTES_v6.0.md).
+Full list of changes: [6.1](RELEASE_NOTES_v6.1.md) and [6.0](RELEASE_NOTES_v6.0.md).
 
 ## Compatibility
 

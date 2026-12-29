@@ -1,5 +1,5 @@
 ======================================================================
-AnyLink 360 v6.0 - Manual Install (English)
+AnyLink 360 v6.1 - Manual Install (English)
 ======================================================================
 
 Version 6.0 has not yet been confirmed on a console. Keep a copy of your
@@ -14,13 +14,13 @@ from GitHub" to download the newest version.
 This file is for manual installation, including consoles with no internal
 hard drive.
 
-AnyLink360_Manager_v6.0.zip has everything, so no internet is needed: the
+AnyLink360_Manager_v6.1.zip has everything, so no internet is needed: the
 Manager, the plugins for every console type and the firmware. The easiest
 way is to extract it (step 1), open the Manager on the console and choose
 Install with LOCAL FILES (OFFLINE). The steps below do it by hand.
 
 1. EXTRACT THE PACKAGE
-   Extract AnyLink360_Manager_v6.0.zip to the root of the drive:
+   Extract AnyLink360_Manager_v6.1.zip to the root of the drive:
    - Hdd1:\ for an internal hard drive
    - Usb0:\ for a USB-only setup
 
@@ -93,8 +93,8 @@ Install with LOCAL FILES (OFFLINE). The steps below do it by hand.
    UPDATE FROM THE MANAGER
    Open Settings > UPDATE (GITHUB) > UPDATE EVERYTHING. It downloads what
    is missing or old (plugin, Manager, firmware and licenses), checks it and
-   keeps a backup. Restart the Xbox afterwards. It needs a published 6.0
-   release and an internet connection.
+   keeps a backup. Restart the Xbox afterwards. It needs an
+   internet connection.
 
    FIRMWARE FROM THE MANAGER
    Open Settings > FIRMWARE (GITHUB) and press A. It downloads the

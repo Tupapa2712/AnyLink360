@@ -2,14 +2,6 @@
 
 **Tested so far on one console:** an RGH with Aurora and an AIC8800D80 Wi-Fi + Bluetooth adapter. Keep a copy of your files before updating. [5.3.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v5.3.0) is still available.
 
-## Added on December 29
-
-This build replaces the first 6.0.0 files. **Already on 6.0.0?** Go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING**, or use the new Windows installer, and restart.
-
-- **Turn plugins on and off from the Manager:** **Settings → CONSOLE PLUGINS** shows each slot of `launch.ini` (or `pploader.ini`) and turns any plugin off or on again, not only AnyLink. It asks first, keeps a copy of the file and applies when you restart. If you turn AnyLink off, you need an Xbox 360 controller to turn it on again. A `launch.ini` in flash memory is shown but not changed.
-- **Simplified Chinese (简体中文)** in the Manager, the Guide panel and the plugin messages. Console pop-ups use the console's own font, so they appear in Traditional Chinese unless the console is set to Simplified Chinese. The on-screen keyboard types Latin letters only, and the Windows installer is not in Chinese.
-- **Fixed:** long texts in the update, install and firmware screens had their lines too close together, in every language.
-
 ## New since 5.3.0
 
 Everything in this list is new. Except for Wi-Fi with the AIC8800D80, treat it as **still being tested**.
@@ -47,7 +39,7 @@ Everything in this list is new. Except for Wi-Fi with the AIC8800D80, treat it a
 **Other changes**
 - Cloud Gaming Mode has a new **one time** option: only the next start is a cloud start.
 - "Remove incompatible plugins" now starts **off** in the installers.
-- One language setting now rules the plugin and the Manager (8 languages).
+- One language setting now rules the plugin and the Manager (7 languages).
 
 ## Experimental and off by default
 

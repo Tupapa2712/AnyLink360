@@ -18,7 +18,7 @@ namespace AnyLink360Installer
 
         public static readonly Dictionary<string, string[]> Table = new Dictionary<string, string[]> {
             // -- ventana --
-            { "title", new[] { "AnyLink 360 v6.0 - Installer", "AnyLink 360 v6.0 - Instalador", "AnyLink 360 v6.0 - Instalador", "AnyLink 360 v6.0 - Installateur", "AnyLink 360 v6.0 - Установщик", "AnyLink 360 v6.0 - Instalator", "AnyLink 360 v6.0 - Installationsprogramm" } },
+            { "title", new[] { "AnyLink 360 v6.1 - Installer", "AnyLink 360 v6.1 - Instalador", "AnyLink 360 v6.1 - Instalador", "AnyLink 360 v6.1 - Installateur", "AnyLink 360 v6.1 - Установщик", "AnyLink 360 v6.1 - Instalator", "AnyLink 360 v6.1 - Installationsprogramm" } },
             { "back", new[] { "Back", "Atrás", "Voltar", "Retour", "Назад", "Wstecz", "Zurück" } },
             { "next", new[] { "Next >", "Siguiente >", "Avançar >", "Suivant >", "Далее >", "Dalej >", "Weiter >" } },
             { "install", new[] { "Install", "Instalar", "Instalar", "Installer", "Установить", "Zainstaluj", "Installieren" } },
@@ -157,7 +157,7 @@ namespace AnyLink360Installer
 
             // -- desinstalar --
             { "un_btn", new[] { "Uninstall AnyLink 360 (plugin, Manager, settings and everything else)", "Desinstalar AnyLink 360 (plugin, Manager, ajustes y todo lo demás)", "Desinstalar o AnyLink 360 (plugin, Manager, configurações e todo o resto)", "Désinstaller AnyLink 360 (plugin, Manager, réglages et tout le reste)", "Удалить AnyLink 360 (плагин, Manager, настройки и всё остальное)", "Odinstaluj AnyLink 360 (plugin, Manager, ustawienia i całą resztę)", "AnyLink 360 deinstallieren (Plugin, Manager, Einstellungen und alles andere)" } },
-            { "un_title", new[] { "AnyLink 360 v6.0 - Uninstaller", "AnyLink 360 v6.0 - Desinstalador", "AnyLink 360 v6.0 - Desinstalador", "AnyLink 360 v6.0 - Désinstallation", "AnyLink 360 v6.0 - Удаление", "AnyLink 360 v6.0 - Deinstalator", "AnyLink 360 v6.0 - Deinstallation" } },
+            { "un_title", new[] { "AnyLink 360 v6.1 - Uninstaller", "AnyLink 360 v6.1 - Desinstalador", "AnyLink 360 v6.1 - Desinstalador", "AnyLink 360 v6.1 - Désinstallation", "AnyLink 360 v6.1 - Удаление", "AnyLink 360 v6.1 - Deinstalator", "AnyLink 360 v6.1 - Deinstallation" } },
             { "un_sub", new[] { "Removes the plugin, Manager, settings, firmware, logs and the launch.ini / pploader.ini entries.", "Quita el plugin, el Manager, los ajustes, firmwares, logs y las entradas de launch.ini / pploader.ini.", "Remove o plugin, o Manager, configurações, firmwares, logs e as entradas de launch.ini / pploader.ini.", "Supprime le plugin, le Manager, les réglages, firmwares, journaux et les entrées de launch.ini / pploader.ini.", "Удаляет плагин, Manager, настройки, прошивки, логи и записи в launch.ini / pploader.ini.", "Usuwa plugin, Manager, ustawienia, firmware, logi oraz wpisy w launch.ini / pploader.ini.", "Entfernt Plugin, Manager, Einstellungen, Firmware, Logs und die Einträge in launch.ini / pploader.ini." } },
             { "un_do", new[] { "Uninstall", "Desinstalar", "Desinstalar", "Désinstaller", "Удалить", "Odinstaluj", "Deinstallieren" } },
             { "un_progress", new[] { "Uninstall progress:", "Progreso de la desinstalación:", "Progresso da desinstalação:", "Progression de la désinstallation :", "Ход удаления:", "Postęp deinstalacji:", "Deinstallationsfortschritt:" } },

@@ -1,6 +1,6 @@
-﻿# AnyLink 360 v6.0 - Compatibility and known limitations
+﻿# AnyLink 360 v6.1 - Compatibility and known limitations
 
-**Version 6.0 has been tested on one console so far** (RGH with Aurora, AIC8800D80 Wi-Fi + Bluetooth adapter). The short tables are in the [README](README.md#compatibility). This page has the details.
+**Version 6.1 has been tested on one console so far** (RGH with Aurora, AIC8800D80 Wi-Fi + Bluetooth adapter). The short tables are in the [README](README.md#compatibility). This page has the details.
 
 | Status | What it means |
 |---|---|
