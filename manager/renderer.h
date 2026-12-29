@@ -148,7 +148,10 @@ public:
     // Alto de la letra: 8 por esta escala. El ancho lo dan TextAdvance y MeasureTextWidth.
     float EffectiveTextScale(float scale) const;
     float TextAdvance(float scale) const;
-    ManagerTextFitResult FitText(int chars, float maxWidthPx, float maxScale, float minScale) const;
+    // Letras del texto; una china vale 1,5, o 2 en la compacta.
+    float TextCells(const char* text) const;
+    int   WideHalves() const { return Manager_WideHalves(m_textGrid); }
+    ManagerTextFitResult FitText(float cells, float maxWidthPx, float maxScale, float minScale) const;
 
     // Primitivas y objetos 3D wireframe estilo Xbox Clásica
     void DrawLine3D(float x0, float y0, float z0, float x1, float y1, float z1, D3DCOLOR c0, D3DCOLOR c1);
@@ -189,6 +192,7 @@ private:
     bool CreateShaders();
     bool CreateProceduralTextures();
     void CreateSmoothFont();
+    bool CreateCjkFont();
     void ApplyLayout();
     bool ResetDevice(int w, int h);
     void SetDefaultStates();
@@ -205,6 +209,8 @@ private:
     IDirect3DTexture9*      m_glowTex;
     IDirect3DTexture9*      m_fontTex;
     IDirect3DTexture9*      m_smoothFontTex;    // solo con la rejilla suave
+    IDirect3DTexture9*      m_cjkTex;           // se crea con la primera letra china
+    bool  m_cjkFailed;
 
     int   m_width;
     int   m_height;

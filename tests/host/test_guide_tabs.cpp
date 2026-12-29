@@ -143,7 +143,7 @@ static void Draw() {
         const bool in = a.x >= 0 && a.y >= 0 && a.x + a.w <= g_c.w && a.y + a.h <= g_c.h;
         if (!in) printf("fuera: '%s' x=%d y=%d w=%d lang=%d\n", a.what, a.x, a.y, a.w, (int)Lang_Get());
         CK(in);
-        if (a.kind == HP_T_TEXT) for (const char* p = a.what; *p; ++p) CK(*p == ' ' || glyph(*p) >= 0);
+        if (a.kind == HP_T_TEXT) for (const char* p = a.what; *p; ++p) { if (han(p) >= 0) ++p; else CK(*p == ' ' || glyph(*p) >= 0); }
         for (int j = i + 1; j < g_boxes; ++j) {
             const Box& b = g_box[j];
             const bool apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
@@ -318,7 +318,7 @@ static void TestDraw(const char* dir) {
             CK(g_s.al.tab == tab);
             if (dir) {
                 char n[40]; sprintf(n, "%s_%d", names[tab], lang);
-                if (lang < 2 || lang == 4) { Bmp(dir, n, 1280, 720); Bmp(dir, n, 640, 480); }
+                if (lang < 2 || lang == 4 || lang == 7) { Bmp(dir, n, 1280, 720); Bmp(dir, n, 640, 480); }
             }
             for (int r = 0; r < g.rows; ++r) {
                 Tap(kDown); Draw();

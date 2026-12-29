@@ -8191,11 +8191,1180 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Alle 5 Slots sind belegt. Deaktiviere zuerst ein anderes Plugin.", // MT_PL_E_FULL
         L"Diese ini lässt sich nicht sicher lesen oder ändern: beschädigt, UTF-16 oder größer als 16 KB. Nichts wurde angefasst.", // MT_PL_E_READ
         L"Die Änderung konnte nicht gespeichert werden. Prüfe freien Platz und Schreibschutz des Laufwerks.", // MT_PL_E_WRITE
+    },
+    // ---------------------------------------------------------------- ZH (chino simplificado)
+    {
+        L"蓝牙", // MT_HUB_BT
+        L"蓝牙音频", // MT_HUB_AUDIO_BT
+        L"USB 音频", // MT_HUB_AUDIO_USB
+        L"手柄与外设", // MT_HUB_CONTROLS
+        L"诊断", // MT_HUB_DIAG
+        L"设置", // MT_HUB_CONFIG
+        L"语言", // MT_LANGUAGE
+        L"USB HID 捕获", // MT_CTRL_CAPTURE
+        L"电量", // MT_CTRL_BATTERY
+        L"虚拟 XINPUT 手柄", // MT_CTRL_VIRTUAL
+        L"通用 HID（实验）", // MT_CTRL_GENERIC
+        L"键盘 / 鼠标", // MT_CTRL_KBM
+        L"手柄测试 / 振动", // MT_CTRL_TEST
+        L"按键映射", // MT_CTRL_REMAP
+        L"开", // MT_ON
+        L"关", // MT_OFF
+        L"自动", // MT_DEFAULT
+        L"无", // MT_NONE
+        L"已启用", // MT_ENABLED
+        L"已禁用", // MT_DISABLED
+        L"未报告", // MT_NO_REPORT
+        L"有线", // MT_WIRED
+        L"按键映射", // MT_REMAP_TITLE
+        L"请按下要分配的按键...", // MT_REMAP_WAIT
+        L"已分配", // MT_REMAP_DONE
+        L"未检测到按键（超时）", // MT_REMAP_TIMEOUT
+        L"恢复为自动", // MT_REMAP_RESET
+        L"选择", // MT_PROMPT_SELECT
+        L"返回", // MT_PROMPT_BACK
+        L"更改", // MT_PROMPT_CHANGE
+        L"忘记蓝牙设备", // MT_PROMPT_FORGET
+        L"捕获", // MT_PROMPT_CAPTURE
+        L"重置", // MT_PROMPT_RESET
+        L"设置已保存", // MT_TOAST_SAVED
+        L"请重新连接设备", // MT_TOAST_REPLUG
+        L"映射已重置", // MT_TOAST_RESET
+        L"HID 捕获已关闭。请在第 1 行启用并重新连接。", // MT_CAPTURE_OFF
+        L"未连接 HID 手柄（USB / 蓝牙）", // MT_NO_HID
+        L"蓝牙 A2DP / HFP 与音频控制", // MT_HUB_SUBTITLE
+        L"退出", // MT_EXIT
+        L"[按 A]", // MT_PRESS_A
+        L"就绪", // MT_READY
+        L"启动中", // MT_INIT
+        L"等待中", // MT_WAITING
+        L"使用中", // MT_ACTIVE
+        L"空闲", // MT_FREE
+        L"已连接", // MT_CONNECTED
+        L"不可用", // MT_UNAVAILABLE
+        L"插件运行中：AnyLink360.xex", // MT_PLUGIN_ACTIVE
+        L"警告：未找到插件 AnyLink360.xex", // MT_PLUGIN_NOT_FOUND
+        L"插件已在磁盘上 - 请重启主机", // MT_PLUGIN_ON_DISK
+        L"请在 DASHLAUNCH (launch.ini) 中加载 AnyLink360.xex", // MT_PLUGIN_MISSING_HINT
+        L"按 (A) 重试，按 (B) 返回", // MT_PLUGIN_RETRY_HINT
+        L"搜索蓝牙设备", // MT_BT_SCAN
+        L"停止蓝牙搜索", // MT_BT_STOP_SCAN
+        L"[搜索中...]", // MT_BT_SCANNING
+        L"断开设备", // MT_BT_DISCONNECT
+        L"忘记已保存的设备", // MT_BT_FORGET
+        L"连接", // MT_PROMPT_CONNECT
+        L"断开", // MT_PROMPT_DISCONNECT
+        L"左右声道输出与 HFP 麦克风输入", // MT_AUDIO_HDR
+        L"蓝牙音量", // MT_AUDIO_VOL
+        L"静音", // MT_AUDIO_MUTE
+        L"A2DP / HFP 模式", // MT_AUDIO_PROFILE
+        L"440 HZ 测试音", // MT_AUDIO_TONE
+        L"保存 CONFIG.INI", // MT_AUDIO_SAVE
+        L"USB 设备", // MT_USB_DEVICE
+        L"USB 声道", // MT_USB_CHANNELS
+        L"USB 音量", // MT_USB_VOL
+        L"USB 静音", // MT_USB_MUTE
+        L"输出线路", // MT_USB_OUTPUT
+        L"测试声道", // MT_USB_TEST
+        L"刷新日志", // MT_DIAG_REFRESH
+        L"AnyLink360.log 的最新内容：", // MT_DIAG_LOG_HDR
+        L"保存设置", // MT_CFG_SAVE
+        L"重新连接上一个蓝牙设备", // MT_CFG_RECONNECT
+        L"忘记已保存的蓝牙设备", // MT_CFG_FORGET
+        L"检查 IPC", // MT_CFG_IPC
+        L"主题 / 颜色", // MT_THEME
+        L"退出到主界面", // MT_CFG_EXIT
+        L"绿色", // MT_THEME_GREEN
+        L"蓝色", // MT_THEME_BLUE
+        L"红色", // MT_THEME_RED
+        L"橙色", // MT_THEME_ORANGE
+        L"紫色", // MT_THEME_PURPLE
+        L"手柄测试与振动", // MT_TESTER_TITLE
+        L"按住 X：振动  |  按住 Y：清除最小/最大值  |  按住 B：返回", // MT_TESTER_HOLD_HINT
+        L"正在振动所选玩家的手柄（0.7 秒）", // MT_TESTER_VIB_TOAST
+        L"此端口没有手柄", // MT_TESTER_NO_PAD
+        L"A = 捕获 | 左/右 = 更改 | X = 重置", // MT_REMAP_HINT
+        L"断开蓝牙手柄", // MT_CTRL_DISCONNECT_PADS
+        L"重置按键映射", // MT_CTRL_RESET_REMAP
+        L"恢复出厂设置（全部 + 蓝牙）", // MT_CFG_FACTORY_RESET
+        L"正在断开蓝牙手柄...", // MT_TOAST_PADS_DISCONNECTED
+        L"再按一次 A 确认恢复出厂设置", // MT_TOAST_FACTORY_CONFIRM
+        L"已恢复出厂设置 - 所有蓝牙设备已忘记", // MT_TOAST_FACTORY_DONE
+        L"断开手柄", // MT_PROMPT_DISC_PADS
+        L"设备已忘记并删除", // MT_TOAST_FORGOTTEN
+        L"无法忘记设备", // MT_TOAST_FORGET_FAIL
+        L"已忘记保存的设备（配置已清理）", // MT_TOAST_FORGOTTEN_CONFIG
+        L"忘记设备时出错", // MT_TOAST_FORGET_CONFIG_FAIL
+        L"正在断开蓝牙设备...", // MT_TOAST_DISCONNECTING
+        L"正在停止蓝牙搜索...", // MT_TOAST_STOP_SCAN
+        L"正在搜索设备...", // MT_TOAST_SCANNING
+        L"蓝牙适配器未就绪", // MT_TOAST_ADAPTER_NOT_READY
+        L"正在断开当前连接...", // MT_TOAST_DISCONNECTING_LINK
+        L"正在建立 ACL/AVDTP 连接...", // MT_TOAST_CONNECTING_LINK
+        L"无法开始连接", // MT_TOAST_CONNECT_FAIL
+        L"音频已静音", // MT_TOAST_AUDIO_MUTED
+        L"音频已取消静音", // MT_TOAST_AUDIO_UNMUTED
+        L"聊天模式：HFP + 麦克风（8KHZ SCO）", // MT_TOAST_PROFILE_CHAT
+        L"游戏模式：A2DP 立体声（48KHZ）", // MT_TOAST_PROFILE_GAME
+        L"440HZ 测试音已开启", // MT_TOAST_TONE_ON
+        L"440HZ 测试音已关闭", // MT_TOAST_TONE_OFF
+        L"音频和模式已保存到 config.ini", // MT_TOAST_AUDIO_SAVED
+        L"USB 音频：请使用 UAC1 DAC/耳机并重新连接", // MT_TOAST_USB_DAC_HINT
+        L"USB 音频已静音", // MT_TOAST_USB_MUTED
+        L"USB 音频已取消静音", // MT_TOAST_USB_UNMUTED
+        L"正在测试 USB 声道（每个 600 毫秒）...", // MT_TOAST_TESTING_CHANNELS
+        L"CONFIG.INI 已保存（蓝牙 + USB）", // MT_TOAST_CONFIG_SAVED_BT_USB
+        L"HID 捕获已启用：请重新连接手柄", // MT_TOAST_HID_ON
+        L"HID 捕获已禁用", // MT_TOAST_HID_OFF
+        L"虚拟 XINPUT 手柄已启用", // MT_TOAST_PAD_ON
+        L"虚拟 XINPUT 手柄已禁用", // MT_TOAST_PAD_OFF
+        L"通用 HID 已开启：请重新连接手柄", // MT_TOAST_GENERIC_ON
+        L"通用 HID 已关闭", // MT_TOAST_GENERIC_OFF
+        L"键盘/鼠标 HID 已开启：请重新连接（实验）", // MT_TOAST_KBM_ON
+        L"键盘/鼠标 HID 已关闭", // MT_TOAST_KBM_OFF
+        L"ANYLINK360.LOG 已更新", // MT_TOAST_LOG_UPDATED
+        L"CONFIG.INI 已保存", // MT_TOAST_CONFIG_SAVED
+        L"正在重新连接上一个设备...", // MT_TOAST_RECONNECTING
+        L"CONFIG.INI 中没有以前的设备", // MT_TOAST_NO_PREV
+        L"IPC v3.1 运行中（AnyLink360.xex）", // MT_TOAST_IPC_ACTIVE
+        L"未检测到插件", // MT_TOAST_PLUGIN_MISSING
+        L"已连接（正在启动...）  %04X:%04X", // MT_DEV_INIT_FORMAT
+        L"未检测到 - 请连接 UAC1 DAC/耳机", // MT_DEV_NOT_DETECTED
+        L"没有错误", // MT_NO_ERRORS
+        L"[没有手柄]", // MT_PAD_NONE
+        L"手柄", // MT_TAG_PAD
+        L"键盘", // MT_TAG_KEYBOARD
+        L"鼠标", // MT_TAG_MOUSE
+        L"[音频] ", // MT_TAG_AUDIO
+        L"正在连接 ACL...", // MT_STATE_CONNECTING_ACL
+        L"ACL 已连接", // MT_STATE_ACL_CONNECTED
+        L"A2DP 音频使用中", // MT_STATUS_A2DP_ACTIVE
+        L"连接错误", // MT_STATUS_LINK_ERROR
+        L"自动 USB>蓝牙", // MT_ROUTE_AUTO_USB_BT
+        L"仅蓝牙", // MT_ROUTE_BT_ONLY
+        L"仅 USB", // MT_ROUTE_USB_ONLY
+        L"USB 音频已禁用（config.ini 中 usb_audio_enabled=0）", // MT_USB_AUDIO_DISABLED
+        L"在 Apps\\AnyLink 360 中未找到 AnyLink360.log", // MT_LOG_NOT_FOUND
+        L"%s [%s] | %s | %04X:%04X | %u 个设备", // MT_DEVICES_FORMAT
+        L"引导映射（向导）", // MT_REMAP_WIZARD
+        L"交换 A / B", // MT_REMAP_SWAP_AB
+        L"引导映射已开始", // MT_WIZ_START
+        L"已跳过此步", // MT_WIZ_SKIP
+        L"引导映射完成", // MT_WIZ_DONE
+        L"X = 立即跳过", // MT_WIZ_SKIP_NOW
+        L"剩余 %u 秒", // MT_WIZ_SECONDS
+        L"左摇杆：向右推", // MT_AXIS_LX
+        L"左摇杆：向上推", // MT_AXIS_LY
+        L"右摇杆：向右推", // MT_AXIS_RX
+        L"右摇杆：向上推", // MT_AXIS_RY
+        L"A / B 已交换", // MT_TOAST_SWAP_AB_ON
+        L"A / B 已恢复", // MT_TOAST_SWAP_AB_OFF
+        L"引导映射已取消", // MT_WIZ_CANCELLED
+        L"等待中", // MT_STATE_IDLE
+        L"正在打开 L2CAP...", // MT_STATE_OPENING_L2CAP
+        L"正在协商 AVDTP...", // MT_STATE_NEGOTIATING_AVDTP
+        L"HFP/SCO 语音使用中", // MT_STATE_HFP_ACTIVE
+        L"未知", // MT_STATE_UNKNOWN
+        L"适配器：%s | HCI %s | %04X:%04X", // MT_ADAPTER_FORMAT
+        L"音量/静音/模式", // MT_CFG_SAVE_HINT
+        L"[启动中]", // MT_STATE_STARTING
+        L"居中", // MT_STATE_NEUTRAL
+        L"复合设备", // MT_TAG_COMPOSITE
+        L"高级模式", // MT_ADVANCED_MODE
+        L"高级模式已开启", // MT_ADVANCED_ON
+        L"高级模式已关闭", // MT_ADVANCED_OFF
+        L"请连接手柄（USB / 蓝牙）", // MT_CONNECT_PAD_HINT
+        L"键盘与鼠标", // MT_KBM_TITLE
+        L"启用键盘 / 鼠标", // MT_KBM_ENABLE
+        L"鼠标灵敏度", // MT_KBM_SENS
+        L"鼠标死区", // MT_KBM_DEAD
+        L"反转鼠标 Y 轴", // MT_KBM_INVERT
+        L"键盘映射", // MT_KBM_REMAP_KEYS
+        L"鼠标映射", // MT_KBM_REMAP_MOUSE
+        L"重置键盘 / 鼠标", // MT_KBM_RESET
+        L"请按一个键...", // MT_KBM_PRESS_KEY
+        L"请按一个鼠标键...", // MT_KBM_PRESS_MOUSE
+        L"键盘/鼠标映射已开启（如有需要请重新连接）", // MT_KBM_MAP_ON
+        L"键盘/鼠标映射已关闭", // MT_KBM_MAP_OFF
+        L"摇杆测试", // MT_ANALOG_TITLE
+        L"左摇杆", // MT_ANALOG_LEFT
+        L"右摇杆", // MT_ANALOG_RIGHT
+        L"请移动摇杆和扳机", // MT_ANALOG_HINT
+        L"死区", // MT_ANALOG_DZ
+        L"内", // MT_ANALOG_INSIDE
+        L"外", // MT_ANALOG_OUTSIDE
+        L"跟随圆点（转圈测试）", // MT_ANALOG_FOLLOW
+        L"手柄外观", // MT_LAYOUTS_TITLE
+        L"左/右或 A：更换外观", // MT_LAYOUTS_HINT
+        L"已跳过此按键（关）", // MT_REMAP_TARGET_OFF
+        L"已重置此按键（自动）", // MT_REMAP_TARGET_AUTO
+        L"已删除例外", // MT_EXC_REMOVED
+        L"已排除此游戏（模拟关闭）", // MT_EXC_ADDED
+        L"列表已更新", // MT_LIST_UPDATED
+        L"按住 START+BACK 2 秒：取消  |  等待 8 秒：跳过", // MT_WIZ_HOLD_CANCEL
+        L"DS4/PS5 USB 音频", // MT_DS4_AUDIO
+        L"左摇杆 -> 十字键（HITBOX）", // MT_REMAP_LS_TO_DPAD
+        L"左摇杆 -> 十字键已开启", // MT_TOAST_LS_DPAD_ON
+        L"左摇杆 -> 十字键已关闭", // MT_TOAST_LS_DPAD_OFF
+        L"安装向导 / 完整安装", // MT_INST_MENU_ITEM
+        L"安装向导 v6.0", // MT_INST_TITLE
+        L"1/5  选择语言", // MT_INST_STEP_LANG
+        L"2/5  主机类型", // MT_INST_STEP_HACK
+        L"3/5  来源与选项", // MT_INST_STEP_OPTS
+        L"4/5  DASHLAUNCH 插槽", // MT_INST_STEP_SLOTS
+        L"5/5  正在安装 ANYLINK 360", // MT_INST_STEP_RUN
+        L"请选择语言以开始安装（立即生效）。", // MT_INST_LANG_HINT
+        L"RGH / JTAG / RGH3  (launch.ini 在 Hdd1:)", // MT_INST_HACK_RGH
+        L"ABadAvatar + XeUnshackle  (launch.ini 在 Usb0:)", // MT_INST_HACK_XE
+        L"Peer Pressure + pploader  （实验）", // MT_INST_HACK_PP
+        L"安装来源", // MT_INST_SRC
+        L"GITHUB（在线）", // MT_INST_SRC_ONLINE
+        L"本地文件（离线）", // MT_INST_SRC_LOCAL
+        L"目标驱动器", // MT_INST_DRIVE
+        L"启用 USB 以太网（1G / 100M）", // MT_INST_USB_ETH
+        L"插件插槽", // MT_INST_SLOT_LABEL
+        L"自动（第一个空闲插槽）", // MT_INST_SLOT_AUTO
+        L"移除已标记的插件", // MT_INST_RM_CONFLICTS
+        L"立即开始安装", // MT_INST_START_BTN
+        L"下一步", // MT_INST_NEXT
+        L"跳过并进入 MANAGER", // MT_INST_SKIP
+        L"重启主机", // MT_INST_REBOOT
+        L"重试", // MT_INST_RETRY
+        L"打开 MANAGER", // MT_INST_OPEN_MGR
+        L"自动检测", // MT_INST_DETECTED_TAG
+        L"RGH / JTAG / RGH3：AnyLink360.xex 和 launch.ini 安装在 Hdd1:。", // MT_INST_TIP_RGH
+        L"ABadAvatar + XeUnshackle：AnyLink360.xex 放在 Hdd1:，launch.ini 保存在 Usb0:\\launch.ini。", // MT_INST_TIP_XE
+        L"Peer Pressure + pploader：AnyLink360.xex 和 pploader.ini 放在 Hdd1:\\PeerPressure\\ 中。", // MT_INST_TIP_PP
+        L"检测到旧版 AnyLink -> 将替换为最新版本。", // MT_INST_OLD_FOUND
+        L"发现冲突的插件：请向上移动并标记要移除的插件。", // MT_INST_CONFLICTS_FOUND
+        L"GITHUB 上有可用更新", // MT_INST_UPD_TITLE
+        L"AnyLink 360 有新版本。现在安装还是以后再说？", // MT_INST_UPD_BODY
+        L"立即安装更新", // MT_INST_UPD_NOW
+        L"暂时跳过", // MT_INST_UPD_SKIP
+        L"空闲", // MT_INST_SLOT_FREE
+        L"冲突", // MT_INST_SLOT_CONFLICT
+        L"云游戏模式（GODSTIX/NEXUSPLAY）", // MT_CLOUD_MODE_LABEL
+        L"需要重启", // MT_CLOUD_MODE_RESTART
+        L"云游戏模式已开启。此模式下不能使用 AmpJack 和蓝牙音频。重启主机后生效。", // MT_CLOUD_MODE_ON
+        L"云游戏模式已关闭。可以重新使用 AmpJack 和蓝牙音频。重启主机后生效。", // MT_CLOUD_MODE_OFF
+        L"反转鼠标 X 轴", // MT_KBM_INVERT_X
+        L"鼠标控制右摇杆", // MT_KBM_MOUSE_TO_STICK
+        L"云游戏退出修复（实验）", // MT_CLOUD_EXIT_FIX_LABEL
+        L"直接瞄准（MOUSEHOOK）", // MT_KBM_MOUSEHOOK
+        L"请将 AnyLink360.xex 添加到 Hdd:\\pploader.ini (Plugin1-5)", // MT_PLUGIN_MISSING_HINT_PP
+        L"PPLOADER 未加载 AnyLink360.xex - 请查看 manager.log", // MT_PLUGIN_PP_NOT_LOADED
+        L"TITLE ID", // MT_MH_TITLE_ID
+        L"视角", // MT_MH_CAMERA
+        L"已找到视角", // MT_MH_CAMERA_MATCHED
+        L"没有视角", // MT_MH_NO_CAMERA
+        L"键鼠输入", // MT_MH_KBM_INPUT
+        L"视角行数", // MT_MH_CAMERA_LINES
+        L"上次使用", // MT_MH_LAST_USE
+        L"刷新", // MT_MH_REFRESH
+        L"状态已刷新", // MT_MH_REFRESHED
+        L"设备报告", // MT_DEVREP_TITLE
+        L"生成", // MT_DEVREP_GENERATE
+        L"未发现设备", // MT_DEVREP_EMPTY
+        L"捕获期间请按设备上的按键", // MT_DEVREP_HINT
+        L"捕获中", // MT_DEVREP_CAPTURING
+        L"正在写入报告", // MT_DEVREP_WRITING
+        L"已保存", // MT_DEVREP_SAVED
+        L"报告失败", // MT_DEVREP_ERROR
+        L"未使用", // MT_DEVREP_UNUSED
+        L"缺少固件", // MT_BT_FW_MISSING
+        L"缺少 AIC8800 固件。请从 ANYLINK 安装包中安装", // MT_BT_FW_AIC_MISSING
+        L"AIC8800 固件已损坏。如有 AnyLink\\firmware\\aic8800 请删除并重新安装", // MT_BT_FW_AIC_CORRUPT
+        L"AIC8800 固件加载失败。请拔下适配器后重新插入", // MT_BT_FW_AIC_FAILED
+        L"WI-FI：正在启动适配器", // MT_WIFI_STARTING
+        L"WI-FI：缺少 AIC8800 固件。请从 ANYLINK 安装包中安装", // MT_WIFI_FW_MISSING
+        L"WI-FI：AIC8800 固件已损坏。如有 AnyLink\\firmware\\aic8800 请删除并重新安装", // MT_WIFI_FW_CORRUPT
+        L"WI-FI：适配器错误。请拔下后重新插入", // MT_WIFI_ERROR
+        L"WI-FI：正在搜索网络", // MT_WIFI_SEARCHING
+        L"WI-FI：没有已保存的网络。请在 WI-FI 菜单中选择", // MT_WIFI_NO_NETWORK
+        L"WI-FI：正在连接", // MT_WIFI_CONNECTING
+        L"WI-FI：密码错误。请在 WI-FI 菜单中打开该网络并更改密码", // MT_WIFI_WRONG_KEY
+        L"WI-FI：已保存的网络不在范围内", // MT_WIFI_NOT_FOUND
+        L"WI-FI：网络安全类型与保存的不一致或不受支持", // MT_WIFI_SECURITY
+        L"WI-FI：连接中断，正在重试", // MT_WIFI_RETRYING
+        L"WI-FI：已连接", // MT_WIFI_CONNECTED
+        L"WI-FI：适配器文件缺失或损坏。请重新安装 ANYLINK 或重新复制 firmware 文件夹", // MT_WIFI_FW_REPAIR
+        L"WI-FI：关", // MT_WIFI_OFF
+        L"WI-FI：请选择网络。已保存的网络都不会自动连接", // MT_WIFI_PICK_NETWORK
+        L"WI-FI：没有适用于此适配器的驱动。请换一个 USB 端口并重启主机", // MT_WIFI_NO_DRIVER
+        L"WI-FI：内存不足，稍后会自动重试", // MT_WIFI_LOW_MEMORY
+        L"WI-FI", // MT_WIFI_TITLE
+        L"适配器", // MT_WIFI_ADAPTER
+        L"国家/地区", // MT_WIFI_COUNTRY
+        L"已保存的网络", // MT_WIFI_SAVED_NETS
+        L"搜索网络", // MT_WIFI_SCAN
+        L"搜索中...", // MT_WIFI_SCANNING
+        L"隐藏网络", // MT_WIFI_HIDDEN
+        L"开放", // MT_WIFI_OPEN
+        L"企业", // MT_WIFI_BUSINESS
+        L"自动连接", // MT_WIFI_AUTOJOIN
+        L"安全类型", // MT_WIFI_SECURITY_ROW
+        L"更改密码", // MT_WIFI_CHANGE_PASS
+        L"忘记此网络", // MT_WIFI_FORGET
+        L"手动", // MT_WIFI_MANUAL
+        L"信号", // MT_WIFI_SIGNAL
+        L"WI-FI：没有适配器。请插入兼容的 USB WI-FI 适配器", // MT_WIFI_NO_ADAPTER
+        L"重启主机以完成 WI-FI 的开启", // MT_WIFI_RESTART_ON
+        L"未找到网络。请将适配器靠近路由器后重新搜索", // MT_WIFI_EMPTY
+        L"还没有已保存的网络。请返回并从列表中选择", // MT_WIFI_EMPTY_SAVED
+        L"当前运行的插件比此 MANAGER 旧，没有 WI-FI 菜单。请在设置中更新并重启主机", // MT_WIFI_OLD_PLUGIN
+        L"所在国家/地区决定允许的信道和功率。选择自动最安全", // MT_WIFI_COUNTRY_HINT
+        L"国家/地区已保存。重启主机后生效", // MT_WIFI_COUNTRY_SAVED
+        L"搜索时连接会中断几秒", // MT_WIFI_SCAN_HINT
+        L"网络已保存。正在连接...", // MT_WIFI_JOINING
+        L"已忘记网络", // MT_WIFI_FORGOTTEN
+        L"保存的密码将被删除。再按一次 A 确认", // MT_WIFI_FORGET_ASK
+        L"密码无效：需要 8 到 63 个字母、数字或符号", // MT_WIFI_BAD_PASS
+        L"名称无效：最多 32 个字符", // MT_WIFI_BAD_SSID
+        L"无法打开主机键盘。请重试", // MT_WIFI_KB_FAIL
+        L"网络数量已满。请先忘记一个", // MT_WIFI_FULL
+        L"操作失败。请几秒后重试", // MT_WIFI_FAILED
+        L"无法保存 wifi.ini。请检查驱动器的可用空间", // MT_WIFI_FILE_ERROR
+        L"此适配器只有一个驱动：无需选择", // MT_WIFI_ONE_DRIVER
+        L"该驱动已失败过。重启主机后可再次尝试", // MT_WIFI_DRIVER_TRIED
+        L"此网络使用旧的安全类型（WEP、WPA 或 TKIP）。请将路由器设为 WPA2 或 WPA3", // MT_WIFI_B_OLD
+        L"此网络要求 WPA3，而此适配器不支持。请在路由器上允许 WPA2", // MT_WIFI_B_WPA3
+        L"此路由器使用早期的 WPA3（无 H2E）。请更新路由器或允许 WPA2", // MT_WIFI_B_H2E
+        L"不支持此类网络。支持开放、WPA2 和 WPA3 家庭网络", // MT_WIFI_B_OTHER
+        L"Wi-Fi 密码", // MT_WIFI_KB_PASS
+        L"8 到 63 个字符", // MT_WIFI_KB_PASS_HINT
+        L"8 到 63 个字符，没有密码则留空", // MT_WIFI_KB_PASS_OPEN
+        L"网络名称", // MT_WIFI_KB_SSID
+        L"与路由器上的名称完全一致，区分大小写", // MT_WIFI_KB_SSID_HINT
+        L"直接瞄准灵敏度", // MT_MH_SENS
+        L"直接瞄准反转 X 轴", // MT_MH_INVERT_X
+        L"直接瞄准反转 Y 轴", // MT_MH_INVERT_Y
+        L"状态", // MT_MH_STATUS
+        L"水平 / 垂直角度", // MT_MH_ANGLES
+        L"被拒绝的写入", // MT_MH_REJECTED
+        L"上一个游戏", // MT_MH_LAST_GAME
+        L"上一个游戏的水平 / 垂直角度", // MT_MH_LAST_ANGLES
+        L"视角文件行数", // MT_MH_FILE
+        L"从 Usb0:\\ 导入", // MT_MH_IMPORT_USB
+        L"从 Hdd1:\\ 导入", // MT_MH_IMPORT_HDD
+        L"新增 %u  无效 %u  重复 %u  空间不足 %u", // MT_MH_IMPORTED
+        L"未找到文件", // MT_MH_NO_FILE
+        L"没有视角行", // MT_MH_NO_LINES
+        L"无法保存", // MT_MH_SAVE_FAIL
+        L"视角使用中", // MT_MHR_OK
+        L"没有游戏", // MT_MHR_NO_TITLE
+        L"没有此游戏的数据", // MT_MHR_NO_LINE
+        L"版本或时间戳不同", // MT_MHR_OTHER_BUILD
+        L"无法读取可执行文件", // MT_MHR_IDENTITY
+        L"无效的行", // MT_MHR_BAD_LINE
+        L"地址被拒绝", // MT_MHR_ADDRESS
+        L"指针不稳定", // MT_MHR_POINTER
+        L"数值不合理", // MT_MHR_VALUE
+        L"写入被阻止", // MT_MHR_WRITE
+        L"键鼠未启用", // MT_MHR_KBM_OFF
+        L"云游戏模式", // MT_MHR_CLOUD
+        L"安全模式", // MT_MHR_SAFE
+        L"方向盘 / 吉他 / 踏板", // MT_PERIPH_TITLE
+        L"设备", // MT_PERIPH_DEVICE
+        L"设备类型", // MT_PERIPH_TYPE
+        L"手柄", // MT_PERIPH_GAMEPAD
+        L"吉他", // MT_PERIPH_GUITAR
+        L"鼓", // MT_PERIPH_DRUMS
+        L"方向盘", // MT_PERIPH_WHEEL
+        L"踏板", // MT_PERIPH_PEDALS
+        L"保存范围", // MT_PERIPH_SCOPE
+        L"所有游戏", // MT_PERIPH_ALL_GAMES
+        L"转向", // MT_PERIPH_STEER
+        L"油门", // MT_PERIPH_ACCEL
+        L"刹车", // MT_PERIPH_BRAKE
+        L"离合", // MT_PERIPH_CLUTCH
+        L"离合输出", // MT_PERIPH_CLUTCH_OUT
+        L"死区", // MT_PERIPH_DEADZONE
+        L"转向灵敏度", // MT_PERIPH_SENS
+        L"升档按键（RB）", // MT_PERIPH_GEAR_UP
+        L"降档按键（LB）", // MT_PERIPH_GEAR_DOWN
+        L"保存", // MT_PERIPH_SAVE
+        L"删除配置", // MT_PERIPH_DELETE
+        L"未连接 USB / 蓝牙手柄", // MT_PERIPH_NO_DEVICE
+        L"请将方向盘回正或松开踏板，然后按 A", // MT_PERIPH_REST
+        L"请向两侧打满方向，然后按 A", // MT_PERIPH_MOVE_STEER
+        L"请将踏板踩到底，然后按 A", // MT_PERIPH_MOVE_PEDAL
+        L"移动幅度不足", // MT_PERIPH_NO_MOVE
+        L"配置已删除", // MT_PERIPH_DELETED
+        L"未保存", // MT_PERIPH_UNSAVED
+        L"已检测到", // MT_WLS_DETECTED
+        L"缺少固件", // MT_WLS_FW_MISSING
+        L"固件错误", // MT_WLS_FW_ERROR
+        L"就绪", // MT_READY_WORD
+        L"未连接", // MT_NOT_CONNECTED
+        L"不可用（内核不是 17559）", // MT_ENET_UNSUPPORTED
+        L"钩子冲突", // MT_ENET_HOOK
+        L"等待适配器", // MT_ENET_WAITING
+        L"正在启动", // MT_ENET_INIT
+        L"无连接（没有网线）", // MT_ENET_LINKDOWN
+        L"已连接", // MT_ENET_CONNECTED
+        L"已禁用", // MT_ENET_DISABLED
+        L"网速测试", // MT_SPEEDTEST
+        L"插件未运行；已检查本地文件。", // MT_FW_LOCAL_ONLY
+        L"插件已检测到标准路径的固件。", // MT_FW_PLUGIN_OK
+        L"插件在该路径未检测到固件。", // MT_FW_PLUGIN_NO
+        L"请等待当前操作完成。", // MT_WAIT_OPERATION
+        L"DS4/DualSense USB 音频已开启（请重新插入手柄）。", // MT_DS4_ON
+        L"DS4/DualSense USB 音频已关闭（默认）。", // MT_DS4_OFF
+        L"重启主机以应用 USB 以太网", // MT_RESTART_USBETH
+        L"取消", // MT_CANCEL
+        L"检查插件", // MT_VERIFY_PLUGIN
+        L"安装固件包", // MT_INSTALL_PACK
+        L"重试", // MT_RETRY
+        L"开始", // MT_START
+        L"互联网速度测试", // MT_SPD_HEADER
+        L"服务器", // MT_SPD_SERVER
+        L"延迟（TCP）", // MT_SPD_PING
+        L"下载（HTTPS）", // MT_SPD_DOWNLOAD
+        L"正在测量延迟...", // MT_SPD_MEAS_PING
+        L"正在测量下载...", // MT_SPD_MEAS_DL
+        L"已完成", // MT_SPD_COMPLETED
+        L"已取消", // MT_SPD_CANCELLED
+        L"错误", // MT_ERROR_WORD
+        L"样本", // MT_SPD_SAMPLES
+        L"最近", // MT_SPD_LAST
+        L"已下载", // MT_SPD_DOWNLOADED
+        L"进度", // MT_PROGRESS
+        L"平均", // MT_SPD_AVERAGE
+        L"按 A 开始测试。", // MT_SPD_PRESS_A
+        L"重启", // MT_RESTART_WORD
+        L"正在重启", // MT_RESTARTING
+        L"按游戏设置模拟", // MT_EXC_TITLE
+        L"更新", // MT_UPDATE_TITLE
+        L"排除 / 包含", // MT_EXC_TOGGLE
+        L"移除", // MT_REMOVE
+        L"刷新", // MT_REFRESH
+        L"检查", // MT_CHECK
+        L"振动", // MT_VIBRATION
+        L"扳机振动", // MT_IMPULSE
+        L"更新（GITHUB）", // MT_CFG_UPDATE
+        L"固件（GITHUB）", // MT_CFG_FIRMWARE
+        L"确认 [A]", // MT_CONFIRM_A
+        L"[全部 + 蓝牙]", // MT_ALL_BT
+        L"吉他模式：开", // MT_GUITAR_ON
+        L"吉他模式：关", // MT_GUITAR_OFF
+        L"配置已保存", // MT_PROFILE_SAVED
+        L"配置已加载", // MT_PROFILE_LOADED
+        L"配置已删除", // MT_PROFILE_DELETED
+        L"没有配置", // MT_NO_PROFILE
+        L"麦克风监听已开启", // MT_MIC_MONITOR_ON
+        L"麦克风监听已关闭", // MT_MIC_MONITOR_OFF
+        L"GUIDE 面板已开启", // MT_GUIDE_ON
+        L"GUIDE 面板已关闭", // MT_GUIDE_OFF
+        L"插件已加载，但 IPC 无响应", // MT_PS_NO_IPC
+        L"请更新 Manager 和插件，然后重启。", // MT_PS_NO_IPC_HINT
+        L"INI 中没有该插件", // MT_PS_NOT_LISTED
+        L"按 X 修复。", // MT_PS_NOT_LISTED_HINT
+        L"5 个插槽都已占用", // MT_PS_SLOTS_BUSY
+        L"请在 ini 中空出一个插件插槽，然后修复。", // MT_PS_SLOTS_BUSY_HINT
+        L"已列出，但缺少 .XEX", // MT_PS_XEX_MISSING
+        L"已列出，但未加载", // MT_PS_NOT_LOADED
+        L"请重启。若仍未加载，请检查 DashLaunch 或版本类型。", // MT_PS_NOT_LOADED_DL
+        L"请重新运行 XeUnShackle，然后打开 Manager。", // MT_PS_NOT_LOADED_XE
+        L"请重新运行 Peer Pressure + pploader。", // MT_PS_NOT_LOADED_PP
+        L"修复", // MT_REPAIR
+        L"修复插件", // MT_CFG_REPAIR
+        L"正在准备安装...", // MT_IMSG_START
+        L"正在获取并检查插件...", // MT_IMSG_PLUGIN
+        L"正在保存 Manager 和设置...", // MT_IMSG_FINAL
+        L"存储设备不可用或无法写入。未做任何更改。", // MT_IERR_STORAGE
+        L"无法安全读取 ini。未做任何更改。", // MT_IERR_INI_READ
+        L"该插槽已有其他插件。请选择另一个。", // MT_IERR_SLOT_FOREIGN
+        L"5 个插槽都被其他插件占用。请空出一个后重试。", // MT_IERR_SLOTS_FULL
+        L"未找到插件文件。未做任何更改。", // MT_IERR_SOURCE
+        L"插件文件已损坏。未做任何更改。", // MT_IERR_DAMAGED
+        L"文件适用于其他版本类型。未做任何更改。", // MT_IERR_VARIANT
+        L"无法复制插件（磁盘已满？）。已保留原来的插件。", // MT_IERR_XEX_WRITE
+        L"插件已复制，但 ini 未更改。请重试。", // MT_IERR_INI_WRITE
+        L"恢复失败：请使用旁边的 .bak 文件。", // MT_IERR_RESTORE
+        L"安装程序错误。请查看 Manager 日志。", // MT_IERR_OTHER
+        L"完成。按 A 重启主机。", // MT_IDONE
+        L"完成，但此安装包缺少一些文件。请使用更新功能补全。", // MT_IDONE_MISSING
+        L"问题报告（二维码）", // MT_REPORT_TITLE
+        L"不会发送任何内容。请扫描二维码或复制 report.txt。", // MT_REPORT_HINT
+        L"已保存：Apps\\AnyLink 360\\report.txt", // MT_REPORT_SAVED
+        L"无法保存 report.txt", // MT_REPORT_SAVE_FAIL
+        L"文字太长，无法生成二维码。请使用 report.txt。", // MT_REPORT_NO_QR
+        L"启动时检查更新", // MT_CFG_UPDATE_CHECK
+        L"技术设置", // MT_CFG_ADV_HDR
+        L"仅在有人要求时更改。默认值是安全的。", // MT_ADV_WARN
+        L"BLE 保持连接", // MT_ADV_BLE_KEEPALIVE
+        L"蓝牙线程按事件运行", // MT_ADV_BT_WORKER
+        L"SWITCH PRO 最简启动", // MT_ADV_SWITCH_INIT
+        L"详细诊断", // MT_ADV_DIAG
+        L"安全退出云游戏（暂停钩子）", // MT_ADV_CLOUD_EXIT
+        L"无法更改设置。", // MT_FLAG_FAIL
+        L"蓝牙/HID/音频仍可使用；只有 USB 以太网关闭（%s）。", // MT_ENET_D_CONFLICT
+        L"需要内核 17559 和有效签名；未修改任何内容。", // MT_ENET_D_UNSUPPORTED
+        L"请插入受支持的 ASIX/RTL8153 USB 网卡。", // MT_ENET_D_WAITING
+        L"正在启动 USB 以太网适配器...", // MT_ENET_D_INIT
+        L"适配器已就绪；请插入网线。", // MT_ENET_D_LINKDOWN
+        L"重启主机以应用更改。", // MT_ENET_D_RESTART
+        L"请在设置中开启 USB 以太网（17559）并重启。", // MT_ENET_D_ENABLE
+        L"无法开始下载固件。", // MT_FW_START_FAIL
+        L"未知", // MT_UPD_UNKNOWN
+        L"可以检查更新。", // MT_UPD_READY
+        L"固件：GitHub Releases", // MT_FWS_SOURCE
+        L"文件", // MT_FWS_FILES
+        L"缺失", // MT_FWS_MISSING
+        L"准确路径", // MT_FWS_PATH
+        L"插件：未运行（重启以加载固件）", // MT_FWS_NOT_ACTIVE
+        L"插件：已检测到", // MT_FWS_DETECTED
+        L"插件：没有蓝牙适配器（请安装固件包并插入适配器）", // MT_FWS_NO_ADAPTER
+        L"插件：未检测到（请检查路径/驱动器）", // MT_FWS_NOT_DETECTED
+        L"插件：按 [X] 立即检查。", // MT_FWS_PRESS_X
+        L"按 [A] 安装固件包，或按 [X] 检查。", // MT_FWS_PRESS_A
+        L"仅包含可再分发的固件（Realtek/Broadcom/Intel/MTK）。Xbox 无线适配器需用电脑安装程序设置。", // MT_FWS_REDIST
+        L"鼠标 %s", // MT_KBM_MOUSE_AXIS
+        L"平滑", // MT_KBM_SMOOTHING
+        L"配置的 TITLEID", // MT_KBM_PROFILE_ID
+        L"新建", // MT_KBM_NEW
+        L"保存 / 复制", // MT_KBM_SAVE_PROFILE
+        L"加载配置", // MT_KBM_LOAD_PROFILE
+        L"删除配置", // MT_KBM_DELETE_PROFILE
+        L"吉他模式", // MT_GUITAR_LABEL
+        L"模拟关闭", // MT_EMU_OFF
+        L"RB4 吉他：效果开关", // MT_RB4_PICKUP
+        L"RB4 吉他：类型", // MT_RB4_SUBTYPE
+        L"RB4 吉他：倾斜开启", // MT_RB4_TILT_ON
+        L"RB4 吉他：倾斜关闭", // MT_RB4_TILT_OFF
+        L"已取消", // MT_M_CANCELLED
+        L"未知错误", // MT_M_UNKNOWN_ERROR
+        L"网络/TLS 错误", // MT_M_NET_ERROR
+        L"%s 是空文件", // MT_M_FILE_EMPTY
+        L"%s 为空或太大", // MT_M_FILE_EMPTY_BIG
+        L"%s：无效的字段：%s", // MT_M_FIELD_INVALID
+        L"%s：缺少字段：%s", // MT_M_FIELD_MISSING
+        L"%s：%s", // MT_M_PREFIXED
+        L"无效的固件包", // MT_M_PACK_INVALID
+        L"固件包太小或太大", // MT_M_PACK_SIZE_RANGE
+        L"无法读取固件包", // MT_M_PACK_READ
+        L"固件包不完整（%s）", // MT_M_PACK_TRUNCATED
+        L"文件头", // MT_M_PART_HEADER
+        L"文件名", // MT_M_PART_NAME
+        L"文件大小", // MT_M_PART_LENGTH
+        L"固件包不完整，或其中有太大的文件", // MT_M_PACK_TRUNC_BIG
+        L"该文件不是 AnyLink 固件包", // MT_M_PACK_MAGIC
+        L"不支持的固件包版本：%lu", // MT_M_PACK_VERSION
+        L"固件包中的文件数量无效", // MT_M_PACK_COUNT
+        L"固件包有 %lu 个文件；firmware.txt 应为 %lu 个", // MT_M_PACK_COUNT_DIFF
+        L"固件包中有不允许的文件名", // MT_M_PACK_NAME_BAD
+        L"固件包中有重复的文件", // MT_M_PACK_DUP
+        L"固件包末尾有多余的数据", // MT_M_PACK_EXTRA
+        L"无法打开下载的固件包", // MT_M_PACK_OPEN
+        L"无法读取固件包的大小", // MT_M_PACK_SIZE_READ
+        L"固件包大小无效", // MT_M_PACK_SIZE_BAD
+        L"路径太长", // MT_M_PATH_LONG
+        L"无法从固件包中读取 %s", // MT_M_PACK_READ_FILE
+        L"无法写入 %s", // MT_M_WRITE_FILE
+        L"无法创建临时文件", // MT_M_TEMP_CREATE
+        L"无法完成下载文件的写入", // MT_M_TEMP_CLOSE
+        L"下载 %s：%s", // MT_M_DOWNLOAD_OF
+        L"%s 的 SHA256 错误", // MT_M_SHA_BAD
+        L"无法准备文件夹 %s", // MT_M_PREPARE_DIR
+        L"正在检查 GitHub Releases 上的 firmware.txt...", // MT_M_FW_CHECKING
+        L"正在下载 %s...", // MT_M_DOWNLOADING
+        L"正在检查 SHA256 并解包...", // MT_M_FW_VERIFYING
+        L"固件包大小与 firmware.txt 不符", // MT_M_FW_SIZE_DIFF
+        L"正在安装 %lu 个固件文件...", // MT_M_FW_INSTALLING
+        L"固件已更新（%lu 个文件）。重启主机以加载。", // MT_M_FW_DONE
+        L"可以从 GitHub Releases 下载固件包。", // MT_M_FW_READY
+        L"正在开始下载固件包...", // MT_M_FW_STARTING
+        L"无法启动后台任务", // MT_M_THREAD_FAIL
+        L"该地址未使用 HTTPS", // MT_M_URL_NOT_HTTPS
+        L"无效的服务器名称", // MT_M_HOST_BAD
+        L"无效的端口", // MT_M_PORT_BAD
+        L"地址太长", // MT_M_URL_LONG
+        L"地址为空", // MT_M_URL_EMPTY
+        L"DNS 找不到 %s", // MT_M_DNS_FAIL
+        L"%s 的 DNS 查询无响应", // MT_M_DNS_NO_REPLY
+        L"无法加载证书 %s", // MT_M_CERT_FAIL
+        L"下载内容太大", // MT_M_DL_TOO_BIG
+        L"版本文件太大", // MT_M_LIST_TOO_BIG
+        L"无法写入文件", // MT_M_WRITE_FAIL
+        L"无法准备 TLS 连接", // MT_M_TLS_INIT
+        L"%s 无法连接到 %s", // MT_M_CONNECT_FAIL
+        L"%s 无法连接到 %s：%s", // MT_M_CONNECT_FAIL_WHY
+        L"与 %s 的 TLS 协商失败：%s", // MT_M_TLS_HANDSHAKE
+        L"HTTP 请求太长", // MT_M_REQ_LONG
+        L"TLS 无法发送请求%s%s", // MT_M_TLS_SEND
+        L"TLS 无法读取响应%s%s", // MT_M_TLS_READ
+        L"TLS 中断了下载%s%s", // MT_M_TLS_CUT
+        L"HTTP 响应不完整", // MT_M_HTTP_INCOMPLETE
+        L"无效的 HTTP 响应", // MT_M_HTTP_BAD
+        L"服务器发送的文件大小无效", // MT_M_HTTP_LENGTH
+        L"服务器的响应格式不受支持（chunked）", // MT_M_HTTP_CHUNKED
+        L"服务器重定向时未提供地址", // MT_M_REDIR_NO_LOC
+        L"重定向的地址太长", // MT_M_REDIR_LONG
+        L"重定向次数太多", // MT_M_REDIR_MANY
+        L"无法跟随重定向", // MT_M_REDIR_BAD
+        L"重定向未使用 HTTPS", // MT_M_REDIR_NOT_HTTPS
+        L"下载不完整（%lu/%lu 字节）", // MT_M_DL_INCOMPLETE
+        L"无效的下载位置", // MT_M_DEST_BAD
+        L"下载文件的 SHA256 错误；未做任何更改", // MT_M_SHA_UNTOUCHED
+        L"无法替换 %s（%s）", // MT_M_REPLACE_FAIL
+        L"正在检查 GitHub Releases...", // MT_M_UPD_CHECKING
+        L"未找到插件。请启用 AnyLink 或检查 launch.ini。", // MT_M_UPD_NO_PLUGIN
+        L"无法确定主机类型。请在\"主机类型\"中选择：RGH/JTAG、XeUnshackle 或 Peer Pressure。", // MT_M_UPD_NO_VARIANT
+        L"您已是最新版本（v%s）", // MT_M_UPD_LATEST
+        L"无法准备重启 Manager", // MT_M_UPD_RELAUNCH_FAIL
+        L"更新程序内部错误", // MT_M_UPD_INTERNAL
+        L"正在开始更新...", // MT_M_UPD_STARTING
+        L"无法启动更新后的 Manager", // MT_M_UPD_LAUNCH_FAIL
+        L"Manager 的更新未完成", // MT_M_UPD_STATE_BAD
+        L"可以测量延迟和 HTTPS 下载。", // MT_M_SPD_READY
+        L"正在测量延迟（TCP，3 个样本）...", // MT_M_SPD_PING
+        L"正在测量下载速度（HTTPS）...", // MT_M_SPD_DOWN
+        L"测量 %s 的延迟失败：%s", // MT_M_SPD_PING_FAIL
+        L"%s 失败（%d）", // MT_M_CALL_FAIL
+        L"无效的 IP 地址 %s", // MT_M_IP_BAD
+        L"下载内容太短（%llu 字节）", // MT_M_SPD_SHORT
+        L"无法启动网络", // MT_M_NET_INIT
+        L"测试时出错（0x%08X）", // MT_M_SPD_EXCEPTION
+        L"测试已取消。", // MT_M_SPD_CANCELLED
+        L"测试失败", // MT_M_SPD_FAILED
+        L"延迟：%lu ms / 下载：%lu.%02lu Mbps", // MT_M_SPD_RESULT
+        L"正在开始网速测试...", // MT_M_SPD_STARTING
+        L"立体声", // MT_STEREO
+        L"麦克风", // MT_MIC_TAG
+        L"麦克风测试", // MT_MIC_TAG_TEST
+        L"左输出", // MT_VU_OUT_L
+        L"右输出", // MT_VU_OUT_R
+        L"麦克风监听", // MT_MIC_MONITOR
+        L"上", // MT_DIR_UP
+        L"下", // MT_DIR_DOWN
+        L"左", // MT_DIR_LEFT
+        L"右", // MT_DIR_RIGHT
+        L"十字键上", // MT_DPAD_UP
+        L"十字键下", // MT_DPAD_DOWN
+        L"十字键左", // MT_DPAD_LEFT
+        L"十字键右", // MT_DPAD_RIGHT
+        L"十字键", // MT_DPAD
+        L"空格", // MT_KEY_SPACE
+        L"GUIDE", // MT_GUIDE_BTN
+        L"摇杆", // MT_STICK
+        L"左摇杆", // MT_STICK_L
+        L"右摇杆", // MT_STICK_R
+        L"按键", // MT_FACE_BUTTONS
+        L"HOME / 截图", // MT_HOME_CAPTURE
+        L"C 按键", // MT_C_BUTTONS
+        L"滑杆", // MT_AXIS_SLIDER
+        L"旋钮", // MT_AXIS_DIAL
+        L"预设", // MT_KBM_PRESET
+        L"射击", // MT_PRESET_SHOOTER
+        L"经典", // MT_PRESET_CLASSIC
+        L"自定义", // MT_PRESET_CUSTOM
+        L"Xenia 默认（无配置）", // MT_KBM_NO_PROFILE
+        L"Y 轴反转", // MT_KBM_Y_INVERTED
+        L"Y 轴正常", // MT_KBM_Y_NORMAL
+        L"默认所有手柄都模拟为 Xbox 360 手柄。A = 排除/包含，X = 移除，Y = 刷新。", // MT_EXC_HINT
+        L"例外（模拟关闭）/ 已见过的游戏", // MT_EXC_HEADER
+        L"还没有游戏。请在插件开启时启动一次应用，然后按 Y。", // MT_EXC_EMPTY
+        L"已见过", // MT_EXC_SEEN
+        L"游戏：%u", // MT_EXC_COUNT
+        L"GUIDE 快捷面板", // MT_GUIDE_PANEL
+        L"没有适配器", // MT_BTS_NO_ADAPTER
+        L"启动中：适配器已连接", // MT_BTS_ATTACHED
+        L"错误：无法恢复适配器", // MT_BTS_RECOVERY_FAIL
+        L"启动中：正在重新加载适配器", // MT_BTS_RECOVERY
+        L"启动中：适配器无响应", // MT_BTS_INIT_FAIL
+        L"固件失败：%s", // MT_BTS_FW_FAILED
+        L"缺少固件：%s", // MT_BTS_FW_MISSING
+        L"固件损坏：%s", // MT_BTS_FW_CORRUPT
+        L"启动中：正在加载固件", // MT_BTS_FW_SENDING
+        L"AICSemi 适配器处于存储模式（不支持）", // MT_BTS_AIC_STORAGE
+        L"无法打开 %s", // MT_BTR_OPEN
+        L"无法加载 %s", // MT_BTR_LOAD
+        L"文件已损坏：%s", // MT_BTR_BAD_FILE
+        L"在 %s 中未找到（%s）", // MT_BTR_NOT_FOUND
+        L"固件已在运行", // MT_BTR_ACTIVE
+        L"%s 无响应", // MT_BTR_NO_REPLY
+        L"没有适用于此芯片的固件（%s）", // MT_BTR_NO_MAP
+        L"恢复失败；等待 30 秒", // MT_BTR_WAIT
+        L"正在重新加载固件", // MT_BTR_RELOAD
+        L"3 次尝试已用完；不再重置 USB", // MT_BTR_EXHAUSTED
+        L"CD/存储模式；模式切换已关闭或已用完", // MT_BTR_STORAGE
+        L"USB 发送超时（%s）", // MT_BTE_TIMEOUT
+        L"USB 发送失败（%s）", // MT_BTE_SEND
+        L"适配器 USB 错误（%s）", // MT_BTE_ADAPTER
+        L"20 次 USB 错误后音频已停止（%s）", // MT_BTE_STOPPED
+        L"HID 驱动冲突：%s。请从 %s 中移除并重启。", // MT_HID_CONFLICT
+        L"XeUnshackle：UsbdSecPatch 运行中（兼容）。", // MT_HID_XEUNSHACKLE
+        L"没有冲突的 HID 驱动。", // MT_HID_NO_CONFLICT
+        L"启动中：固件已加载", // MT_BTS_FW_LOADED
+        L"启动中：无需固件", // MT_BTS_FW_NONE
+        L"错误：适配器无响应（3/3）", // MT_BTS_NO_ANSWER
+        L"错误：适配器无法启动", // MT_BTS_HCI_FAIL
+        L"无法打开适配器", // MT_BTR_NO_OPEN
+        L"没有高速 USB；请换一个端口或不使用集线器", // MT_BTR_SLOW_PORT
+        L"固件已启动，但未出现蓝牙", // MT_BTR_NO_BT
+        L"固件未启动", // MT_BTR_NO_START
+        L"尝试次数已用完；请重启主机", // MT_BTR_USED_UP
+        L"内存不足", // MT_BTR_MEMORY
+        L"不支持此芯片版本", // MT_BTR_CHIP
+        L"请安装 AnyLink 固件并重新连接", // MT_BTR_COPY
+        L"可能冲突", // MT_INST_SLOT_WARN
+        L"ANYLINK 自动适应", // MT_INST_SLOT_YIELD
+        L"兼容", // MT_INST_SLOT_OK
+        L"正在使用 USB 驱动器上的 pploader.ini，硬盘上的不会生效。", // MT_INST_USB_INI
+        L"启动失败后安全启动", // MT_SB_LABEL
+        L"自动", // MT_SB_AUTO
+        L"始终最简", // MT_SB_ALWAYS
+        L"下次正常启动", // MT_SB_CLEAR
+        L"下次将正常启动。请重启主机。", // MT_SB_CLEARED
+        L"连续未完成的启动：%u", // MT_SB_NORMAL
+        L"最简启动：之前的启动停在：%s", // MT_SB_FAILED
+        L"按此设置使用最简启动。", // MT_SB_FORCED
+        L"未记录", // MT_SBP_UNKNOWN
+        L"设置文件", // MT_SBP_SETTINGS
+        L"内核补丁", // MT_SBP_KERNEL
+        L"网络", // MT_SBP_NETWORK
+        L"无线耳机（AmpJack）", // MT_SBP_AMPJACK
+        L"USB 和蓝牙", // MT_SBP_USB
+        L"虚拟手柄", // MT_SBP_PADS
+        L"Guide 面板", // MT_SBP_GUIDE
+        L"音频捕获", // MT_SBP_AUDIO
+        L"语音", // MT_SBP_VOICE
+        L"启动后的最初几秒", // MT_SBP_FIRST_SECONDS
+        L"XeUnshackle 的 USB 补丁未生效。请重新运行 XeUnshackle。", // MT_HID_SEC_MISSING
+        L"WII、GAMECUBE 与映射", // MT_PADS_TITLE
+        L"使用的映射", // MT_PADS_SOURCE
+        L"内置", // MT_PADS_SRC_PARSER
+        L"已知手柄列表", // MT_PADS_SRC_BASE
+        L"您的映射", // MT_PADS_SRC_USER
+        L"您的映射，仅此游戏", // MT_PADS_SRC_GAME
+        L"重置此手柄的映射", // MT_PADS_RESET
+        L"映射已重置", // MT_PADS_RESET_DONE
+        L"WII / GAMECUBE 模式", // MT_PADS_MODE
+        L"模拟器", // MT_PADS_EMULATOR
+        L"WII 遥控器方向", // MT_PADS_ORIENT
+        L"竖握", // MT_PADS_VERTICAL
+        L"横握", // MT_PADS_HORIZONTAL
+        L"摇动时按下", // MT_PADS_SHAKE
+        L"摇动所需力度", // MT_PADS_SHAKE_LEVEL
+        L"倾斜控制摇杆", // MT_PADS_TILT
+        L"反转", // MT_PADS_INVERTED
+        L"模拟器中的摇动", // MT_PADS_EMU_SHAKE
+        L"使用已知手柄列表", // MT_PADS_BASE
+        L"新手柄提示", // MT_PADS_NOTICE
+        L"自动：仅在 AnyLink 认识的模拟器中使用模拟器模式。其他手柄不变。", // MT_PADS_HINT_MODE
+        L"Xbox 360 不能读取体感：AnyLink 会将其转换为按键或摇杆。", // MT_PADS_HINT_MOTION
+        L"全部更新", // MT_SET_ROW_ALL
+        L"主机类型", // MT_SET_ROW_HACK
+        L"频道", // MT_SET_ROW_CHANNEL
+        L"主界面", // MT_SET_ROW_DASH
+        L"安装旧版本", // MT_SET_ROW_OLDER
+        L"返回上一个版本", // MT_SET_ROW_BACK
+        L"自动", // MT_SET_AUTO
+        L"其他", // MT_SET_OTHER
+        L"稳定版", // MT_SET_STABLE
+        L"测试版", // MT_SET_TEST
+        L"确认", // MT_SET_ACCEPT
+        L"再按一次 A 仍然使用。", // MT_SET_AGAIN
+        L"此主机看起来是 %s（%s），而您选择了 %s。类型错误时 AnyLink 不会加载。请确定后再确认。", // MT_SET_HACK_WARN
+        L"检测到：%s（%s）", // MT_SET_FOUND
+        L"当 Aurora 将 AnyLink 360 Manager 加入列表后，会复制封面图片。", // MT_SET_DASH_AURORA
+        L"此主界面没有公开的图片文件夹：不会写入任何内容。", // MT_SET_DASH_NONE
+        L"ANYLINK 360 不完整", // MT_SET_FIX_TITLE
+        L"有些文件缺失或来自其他版本。现在下载吗？", // MT_SET_FIX_BODY
+        L"从 v%s 更新到 v%s（%s），约 %s MB。插件、Manager、固件等会一起更换，当前版本将保留为备份。", // MT_M_SET_NEW
+        L"这是旧版本：从 v%s 到 v%s（%s），约 %s MB。较新的设置可能被忽略。当前版本将保留为备份。要安装吗？", // MT_M_SET_DOWN_ASK
+        L"您的版本是 v%s，但有些文件缺失或来自其他版本。现在补全（约 %s MB）吗？", // MT_M_SET_FIX
+        L"已发布的版本（v%s）比您的旧。不做任何更改。", // MT_M_SET_OLDER
+        L"v%s 是测试版。请选择测试频道来安装。", // MT_M_SET_IS_TEST
+        L"v%s 不能直接覆盖您的版本。请使用电脑安装程序。", // MT_M_SET_TOO_OLD
+        L"该版本没有文件列表（update_manifest.json），无法安全安装。未做任何更改。", // MT_M_SET_NO_LIST
+        L"v%s 的一些文件缺失，但该版本未发布。请使用其安装包或电脑安装程序。", // MT_M_SET_NOT_PUBLISHED
+        L"版本数据不一致（%s）。未做任何更改。", // MT_M_SET_BAD_LIST
+        L"版本签名无效。未做任何更改。", // MT_M_SET_BAD_SIG
+        L"文件损坏或不完整：%s。未做任何更改。", // MT_M_SET_SOURCE
+        L"无法写入 %s（磁盘已满或已移除？）。已安装的版本未受影响。", // MT_M_SET_WRITE
+        L"%s 上的可用空间不足。未做任何更改。", // MT_M_SET_SPACE
+        L"安装未完成，已恢复之前的版本（%s）。", // MT_M_SET_UNDONE
+        L"无法恢复全部内容（%s）。请不要关闭主机：重新打开 Manager，或使用电脑安装程序。", // MT_M_SET_BROKEN
+        L"全部内容已是 v%s。重启主机以加载。", // MT_M_SET_DONE
+        L"已返回 v%s。重启主机以加载。", // MT_M_SET_WENT_BACK
+        L"已返回 v%s。您之后对 launch.ini 或 pploader.ini 的更改已保留；最多只改了 AnyLink 那一行。请重启主机。", // MT_M_SET_BACK_KEPT
+        L"已返回 v%s。您更改过的 launch.ini 或 pploader.ini 无法调整：已在旁边保存为 .bak，并恢复了之前的文件。请重启主机。", // MT_M_SET_BACK_SAVED
+        L"缺少该次安装使用的驱动器（例如 USB）。请连接后重试。未做任何更改。", // MT_M_SET_NO_DRIVE
+        L"没有之前版本的完整副本。", // MT_M_SET_NO_BACK
+        L"返回 v%s 吗？您的设置、映射和已配对的设备会保留。Manager 将重新打开，主机需要重启。", // MT_M_SET_BACK_ASK
+        L"正在下载并检查：%s", // MT_M_SET_DOWNLOADING
+        L"正在安装 v%s。请不要关闭主机。", // MT_M_SET_APPLYING
+        L"Manager 将重新打开以完成安装。", // MT_M_SET_RELAUNCH
+        L"待处理的安装无法完成，已取消。已安装的版本未受影响。", // MT_M_SET_JOB_FAIL
+        L"用左右选择版本，然后按 A。", // MT_M_SET_PICK
+        L"没有已发布的旧版本。", // MT_M_SET_NO_OLDER
+        L"此安装包中的插件来自其他版本。未做任何更改。请重新复制整个安装包。", // MT_IERR_MIXED
+        L"映射向导", // MT_PADWIZ_TITLE
+        L"类型", // MT_PADWIZ_KIND
+        L"手柄", // MT_PADWIZ_K_PAD
+        L"吉他", // MT_PADWIZ_K_GUITAR
+        L"鼓", // MT_PADWIZ_K_DRUMS
+        L"方向盘", // MT_PADWIZ_K_WHEEL
+        L"街机摇杆", // MT_PADWIZ_K_STICK
+        L"此型号", // MT_PADWIZ_S_MODEL
+        L"此型号，仅 %s", // MT_PADWIZ_S_BUS
+        L"仅此手柄", // MT_PADWIZ_S_ONE
+        L"游戏", // MT_PADWIZ_GAME
+        L"逐个按下按键", // MT_PADWIZ_START
+        L"导出到 RETROBAT", // MT_PADWIZ_EXPORT
+        L"删除此映射", // MT_PADWIZ_DELETE
+        L"[再按 A]", // MT_PADWIZ_SURE
+        L"请按图示逐个按下按键。完成之前不会保存任何内容。", // MT_PADWIZ_HINT
+        L"此手柄已有更具体的映射。删除它才能为更多手柄保存。", // MT_PADWIZ_SCOPE_HINT
+        L"请松开所有按键并放好手柄。如果没有反应，请按一下任意按键。", // MT_PADWIZ_REST
+        L"按下并松开", // MT_PADWIZ_PRESS
+        L"按住 1 秒：跳过", // MT_PADWIZ_HELP_SKIP
+        L"同时按住两个键 1 秒：返回", // MT_PADWIZ_HELP_BACK
+        L"同时按住两个键 3 秒：取消", // MT_PADWIZ_HELP_CANCEL
+        L"使用另一个手柄：X 跳过，Y 返回，B 取消", // MT_PADWIZ_HELP_OTHER
+        L"可以同时按下两个按键。", // MT_PADWIZ_PAIR
+        L"已用于：%s", // MT_PADWIZ_USED
+        L"测试手柄", // MT_PADWIZ_REVIEW
+        L"按住 1 秒：  A 保存   X 返回   B 取消", // MT_PADWIZ_REVIEW_KEYS
+        L"按住任意按键 1 秒：保存", // MT_PADWIZ_REVIEW_NO_A
+        L"映射已保存", // MT_PADWIZ_SAVED
+        L"无法保存。之前的映射未受影响。", // MT_PADWIZ_SAVE_FAIL
+        L"已取消。未保存任何内容。", // MT_PADWIZ_CANCELLED
+        L"手柄已断开。未保存任何内容。", // MT_PADWIZ_LOST
+        L"映射已删除", // MT_PADWIZ_DELETED
+        L"已保存：%s", // MT_PADWIZ_EXPORTED
+        L"RetroBat 已认识此手柄：不需要文件。", // MT_PADWIZ_EXP_KNOWN
+        L"请先映射手柄。", // MT_PADWIZ_EXP_NO_MAP
+        L"已保存", // MT_PADWIZ_SAVED_BADGE
+        L"原始", // MT_PADTEST_RAW
+        L"映射后", // MT_PADTEST_MAPPED
+        L"此手柄已是 Xbox 格式：没有原始数据可显示。", // MT_PADTEST_NO_RAW
+        L"左摇杆", // MT_PAD_LS
+        L"右摇杆", // MT_PAD_RS
+        L"上", // MT_PAD_UP
+        L"下", // MT_PAD_DOWN
+        L"左", // MT_PAD_LEFT
+        L"右", // MT_PAD_RIGHT
+        L"按下", // MT_PAD_CLICK
+        L"绿色品键", // MT_PAD_FRET_G
+        L"红色品键", // MT_PAD_FRET_R
+        L"黄色品键", // MT_PAD_FRET_Y
+        L"蓝色品键", // MT_PAD_FRET_B
+        L"橙色品键", // MT_PAD_FRET_O
+        L"向上拨弦", // MT_PAD_STRUM_UP
+        L"向下拨弦", // MT_PAD_STRUM_DOWN
+        L"摇把", // MT_PAD_WHAMMY
+        L"抬起琴颈", // MT_PAD_TILT
+        L"红色鼓", // MT_PAD_DRUM_R
+        L"黄色鼓", // MT_PAD_DRUM_Y
+        L"蓝色鼓", // MT_PAD_DRUM_B
+        L"绿色鼓", // MT_PAD_DRUM_G
+        L"黄色镲片", // MT_PAD_CYM_Y
+        L"蓝色镲片", // MT_PAD_CYM_B
+        L"绿色镲片", // MT_PAD_CYM_G
+        L"底鼓踏板", // MT_PAD_KICK
+        L"向左转", // MT_PAD_STEER_L
+        L"向右转", // MT_PAD_STEER_R
+        L"油门", // MT_PAD_GAS
+        L"刹车", // MT_PAD_BRAKE
+        L"离合", // MT_PAD_CLUTCH
+        L"屏幕键盘", // MT_CFG_KEYBOARD
+        L"ANYLINK", // MT_OSK_OWN
+        L"主机", // MT_OSK_SYSTEM
+        L"大写", // MT_OSK_SHIFT
+        L"空格", // MT_OSK_SPACE
+        L"删除", // MT_OSK_DELETE
+        L"显示", // MT_OSK_SHOW
+        L"隐藏", // MT_OSK_HIDE
+        L"确定", // MT_OSK_OK
+        L"取消", // MT_OSK_CANCEL
+        L"主机键盘", // MT_OSK_USE_CONSOLE
+        L"A：输入   X：删除   Y：空格   LB/RB：翻页", // MT_OSK_HELP1
+        L"LT/RT：光标   L3：大写   R3：布局   START：确定   B：取消", // MT_OSK_HELP2
+        L"在字母上按住 A 可输入重音字母", // MT_OSK_HOLD
+        L"已达到最大长度", // MT_OSK_FULL
+        L"这里只能输入无重音的字母、数字和符号", // MT_OSK_BASIC
+        L"最少字符数：%d", // MT_OSK_SHORT
+        L"手柄已断开：键盘已关闭", // MT_OSK_LOST
+        L"GUIDE 已打开：键盘已关闭", // MT_OSK_GUIDE
+        L"键盘出错：改用主机键盘", // MT_OSK_FAIL
+        L"游戏配置", // MT_PROF_TITLE
+        L"使用配置", // MT_PROF_ENABLE
+        L"切换时提示", // MT_PROF_NOTICE
+        L"新建配置", // MT_PROF_NEW
+        L"输入 TITLE ID", // MT_PROF_TYPE_ID
+        L"TITLE ID 的 8 个字符：0-9 和 A-F。", // MT_PROF_ID_HINT
+        L"名称", // MT_PROF_NAME
+        L"游戏的名称，便于在列表中识别。", // MT_PROF_NAME_HINT
+        L"复制", // MT_PROF_COPY
+        L"[再按 Y]", // MT_PROF_SURE_Y
+        L"已有配置", // MT_PROF_HAS
+        L"已损坏", // MT_PROF_BAD
+        L"文件已损坏：游戏将使用全局设置。请删除后重新创建。", // MT_PROF_DAMAGED
+        L"配置已满。未做任何更改。", // MT_PROF_FULL
+        L"尚未更改任何设置。", // MT_PROF_NOTHING
+        L"忽略的行：%u", // MT_PROF_IGNORED
+        L"配置只保存某个游戏中不同的设置。其他设置与全局设置相同。", // MT_PROF_LIST_HINT
+        L"打开游戏时应用，退出时取消。", // MT_PROF_PRIORITY
+        L"请为新配置选择游戏。如果已有配置，将直接打开。", // MT_PROF_PICK
+        L"请选择接收副本的游戏。如果已有配置，将被替换。", // MT_PROF_PICK_COPY
+        L"最近打开的游戏在最上面。如果没有您的游戏，请先打开一次或输入其 ID。", // MT_PROF_PICK_HINT
+        L"适用于", // MT_PROF_SECTION
+        L"所有手柄", // MT_PROF_ALL_PADS
+        L"全局", // MT_PROF_GLOBAL
+        L"按键 %s", // MT_PROF_BUTTON
+        L"曲线", // MT_PROF_CURVE
+        L"线性", // MT_PROF_LINEAR
+        L"柔和", // MT_PROF_SOFT
+        L"快速", // MT_PROF_FAST
+        L"反转 %s", // MT_PROF_INVERT
+        L"起始点", // MT_PROF_TRIG_START
+        L"满程点", // MT_PROF_FULL_PRESS
+        L"鼠标曲线", // MT_PROF_MOUSE_CURVE
+        L"%s 的按键", // MT_PROF_KEY
+        L"%s 的第 2 个按键", // MT_PROF_KEY2
+        L"%s 的鼠标键", // MT_PROF_MOUSE
+        L"测试", // MT_PROF_TEST
+        L"测试：按任意按键，查看游戏收到的内容。按住 B 一秒结束。", // MT_PROF_TEST_HINT
+        L"左右更改数值。X 恢复为全局值。自动保存。", // MT_PROF_EDIT_HINT
+        L"键盘和鼠标没有预览：请在游戏中测试。需要在\"键盘与鼠标\"中开启映射。", // MT_PROF_KBM_NOTE
+        L"配对蓝牙手柄", // MT_HUB_WIZ_BT
+        L"连接 WI-FI", // MT_HUB_WIZ_WIFI
+        L"第 %d 步，共 %d 步：%s", // MT_WZ_STEP
+        L"适配器", // MT_WZ_S_ADAPTER
+        L"手柄类型", // MT_WZ_S_TYPE
+        L"配对模式", // MT_WZ_S_HOWTO
+        L"搜索", // MT_WZ_S_SEARCH
+        L"选择并连接", // MT_WZ_S_PICK
+        L"测试", // MT_WZ_S_TEST
+        L"完成", // MT_WZ_S_DONE
+        L"如果失败", // MT_WZ_S_HELP
+        L"网络", // MT_WZ_S_NETWORK
+        L"连接", // MT_WZ_S_CONNECT
+        L"继续", // MT_WZ_CONTINUE
+        L"重试", // MT_WZ_RETRY
+        L"完成", // MT_WZ_FINISH
+        L"AnyLink 插件未运行。请打开设置并选择安装或修复。", // MT_WZ_NO_PLUGIN
+        L"未找到蓝牙适配器。请将 USB 蓝牙适配器插入主机并等待几秒。", // MT_WZ_BT_NONE
+        L"适配器缺少固件文件：%s。请从\"设置 > 固件\"安装，或复制到 Apps\\AnyLink 360\\firmware。然后拔下适配器并重新插入。", // MT_WZ_BT_FW
+        L"AIC8800 固件缺失或损坏（%s）。请将 AnyLink 安装包中的 firmware\\aic8800 文件夹复制到 Apps\\AnyLink 360\\firmware，然后重新插入适配器。", // MT_WZ_BT_FW_AIC
+        L"固件未加载（%s）。请拔下适配器，重新插入，并在诊断中查看日志。", // MT_WZ_BT_FW_FAIL
+        L"适配器正在启动。请等待几秒。如果没有变化，请拔下后重新插入。", // MT_WZ_BT_LOADING
+        L"适配器正在用于蓝牙音频，无法搜索。按 X 断开音频。您的手柄会保持连接。", // MT_WZ_BT_AUDIO
+        L"适配器正在搜索。请等待完成。", // MT_WZ_BT_BUSY
+        L"适配器已就绪。", // MT_WZ_BT_READY
+        L"WII 遥控器 / WII U PRO", // MT_WZ_T_WII
+        L"其他蓝牙设备", // MT_WZ_T_OTHER
+        L"仅限有线或接收器", // MT_WZ_T_CABLE
+        L"请拔下数据线。如果手柄已开启，按住 PS 直到关闭。然后同时按住 SHARE 和 PS，直到灯条快速闪烁。", // MT_WZ_HOW_DS4
+        L"请拔下数据线并关闭手柄。同时按住 CREATE（触摸板左上方）和 PS，直到灯条闪烁。", // MT_WZ_HOW_DS5
+        L"请拔下数据线。按住顶部 USB 接口旁的 SYNC 小按键，直到底部的灯开始移动。图中未显示该按键。", // MT_WZ_HOW_SWITCH
+        L"请将 Joy-Con 从主机上取下。按住滑轨上的 SYNC 小按键，直到灯开始移动。每次只配对一个 Joy-Con。图中未显示该按键。", // MT_WZ_HOW_JOYCON
+        L"请按红色 SYNC 按键：Wii 遥控器在电池盖下；Wii U Pro 在背面。请使用 SYNC，不要用 1 + 2：AnyLink 通过 SYNC 配对。可被发现时灯会闪烁。", // MT_WZ_HOW_WII
+        L"仅支持带蓝牙的型号。用 Xbox 键开启手柄，然后按住顶部的配对小按键，直到 Xbox 键快速闪烁。它会自动连接。", // MT_WZ_HOW_XBOX
+        L"请先用 USB 线连接到主机并等待几秒：AnyLink 会将适配器的地址存入手柄。然后拔下数据线并按 PS。它会自动连接。", // MT_WZ_HOW_DS3
+        L"模式取决于型号：请查看说明书。多数型号：按住 START + B（Android）或 START + Y（Switch）开启，然后按住配对键 3 秒，直到灯开始移动。", // MT_WZ_HOW_8BITDO
+        L"请查看手柄说明书，进入配对（可被发现）模式，然后继续。", // MT_WZ_HOW_OTHER
+        L"以下设备不在这里配对：Xbox 360 手柄（主机无线或有线）；不带蓝牙的 Xbox One 手柄（USB 线或 Xbox 无线适配器）；2.4 GHz 手柄，包括 8BitDo 2.4G（自带 USB 接收器）；GameCube（USB 适配器）。", // MT_WZ_HOW_CABLE
+        L"正在搜索。请让手柄保持配对模式。", // MT_WZ_BT_SEARCHING
+        L"正在等待手柄连接。连接后请按任意按键。", // MT_WZ_BT_WAITING
+        L"正在连接 %s。请将手柄放在附近。", // MT_WZ_BT_CONNECTING
+        L"请按下每个按键并移动摇杆。按住 B 1 秒结束。", // MT_WZ_BT_TEST
+        L"请选择您的手柄并按 A。", // MT_WZ_BT_PICK
+        L"已配对", // MT_WZ_BT_PAIRED
+        L"请选择要删除的配对。确认之前不会删除任何内容。", // MT_WZ_BT_PICK_OLD
+        L"没有已保存的配对。", // MT_WZ_BT_NO_SAVED
+        L"删除 %s 的配对吗？之后需要重新配对。", // MT_WZ_BT_CONFIRM
+        L"是，删除", // MT_WZ_BT_DELETE
+        L"手柄已配对并保存。下次只需开启手柄。", // MT_WZ_BT_SAVED
+        L"手柄已连接。如果开启手柄后没有自动连接，请重新运行向导。", // MT_WZ_BT_LINKED
+        L"配对另一个", // MT_WZ_BT_AGAIN
+        L"未找到手柄。", // MT_WZ_BT_FAIL_NONE
+        L"手柄未连接。", // MT_WZ_BT_FAIL_CONNECT
+        L"手柄在测试时断开了。", // MT_WZ_BT_FAIL_LOST
+        L"- 请靠近适配器，并移开或关闭其他手柄。", // MT_WZ_BT_TIP_NEAR
+        L"- 请重置手柄（见说明书），并重新进入配对模式。", // MT_WZ_BT_TIP_RESET
+        L"- 如果以前配对过，请按 Y 删除旧的配对。", // MT_WZ_BT_TIP_OLD
+        L"旧的配对", // MT_WZ_BT_OLD
+        L"Wi-Fi 已关闭。开启后，AnyLink 可以将兼容的 USB Wi-Fi 适配器用作主机的网络。重启主机后生效，您可以在 Wi-Fi 页面再次关闭。", // MT_WZ_W_OFF
+        L"开启 WI-FI", // MT_WZ_W_ENABLE
+        L"Wi-Fi 已开启。请重启主机并重新打开此向导。", // MT_WZ_W_RESTART
+        L"未找到兼容的 USB Wi-Fi 适配器。AnyLink 不控制主机内置的 Wi-Fi：请在 Xbox 360 设置中配置。", // MT_WZ_W_NO_ADAPTER
+        L"没有适用于此适配器的驱动。请重新插入或重启主机。您也可以在 Wi-Fi 页面（Y）选择驱动。", // MT_WZ_W_NO_DRIVER
+        L"适配器的固件缺失或损坏。请从\"设置 > 固件\"安装，然后重新插入适配器。", // MT_WZ_W_FW
+        L"适配器无响应。请拔下后重新插入。", // MT_WZ_W_ERROR
+        L"主机内存不足。AnyLink 会自动重试；关闭游戏会有帮助。", // MT_WZ_W_MEMORY
+        L"适配器正在启动。请等待几秒。", // MT_WZ_W_STARTING
+        L"适配器 %04X:%04X 已就绪，驱动 %s，固件已加载。", // MT_WZ_W_READY
+        L"连接网线时，主机会继续使用网线。没有网线时使用 Wi-Fi。", // MT_WZ_W_PREFER_CABLE
+        L"Wi-Fi 优先于网线（config.ini 中 net_prefer=wifi）。", // MT_WZ_W_PREFER_WIFI
+        L"WI-FI 页面", // MT_WZ_W_SCREEN
+        L"请选择您的网络并按 A。", // MT_WZ_W_PICK
+        L"网络：%s", // MT_WZ_W_JOINING
+        L"已加入。正在测试地址（DHCP）、域名（DNS）和互联网。", // MT_WZ_W_TESTING
+        L"已连接，互联网正常。网络已保存。", // MT_WZ_W_OK
+        L"已加入网络，但主机正在使用网线，因此未测试 Wi-Fi 上网。请拔下网线并按 X 测试。", // MT_WZ_W_CABLE
+        L"已有地址，但域名服务器（DNS）无响应。请检查路由器能否上网以及主机的 DNS 设置。", // MT_WZ_W_DNS
+        L"DNS 有响应，但测试服务器没有。互联网可能正常：该服务器可能已停机或被您的网络屏蔽。", // MT_WZ_W_NOREPLY
+        L"网络返回了其他页面。可能需要用浏览器登录，而主机无法做到。", // MT_WZ_W_PORTAL
+        L"密码似乎错误。按 A 重新输入。", // MT_WZ_W_KEY
+        L"信号太弱或网络停止响应。请将适配器或路由器移近一些。", // MT_WZ_W_SIGNAL
+        L"路由器拒绝了连接（代码 %u）。请检查其过滤规则和设备数量限制。", // MT_WZ_W_REJECTED
+        L"已加入网络，但路由器未分配地址（DHCP）。请重启路由器或检查设备数量限制。", // MT_WZ_W_DHCP
+        L"适配器已停止或被拔下。", // MT_WZ_W_LOST
+        L"网络未能及时完成连接。请靠近路由器后重试。", // MT_WZ_W_TIMEOUT
+        L"保留网络", // MT_WZ_W_KEEP
+        L"放弃", // MT_WZ_W_DISCARD
+        L"备份与恢复", // MT_BK_TITLE
+        L"将 AnyLink 设置保存到文件，以后可在本机或其他主机上恢复。", // MT_BK_INTRO
+        L"创建备份", // MT_BK_NEW
+        L"恢复备份", // MT_BK_RESTORE
+        L"有一个恢复正在等待。主机重启时应用。在此之前更改的设置可能会丢失。", // MT_BK_PENDING
+        L"移除待处理的恢复", // MT_BK_DROP
+        L"保存到", // MT_BK_WHERE
+        L"密码和配对", // MT_BK_SECRETS
+        L"不会保存 Wi-Fi 密码和手柄配对。会保存网络和手柄的名称。", // MT_BK_NO_SECRETS
+        L"密码和配对将用您选择的口令加密保存。如果忘记口令，没有人能恢复它们。", // MT_BK_WITH_SECRETS
+        L"创建", // MT_BK_CREATE
+        L"备份口令", // MT_BK_PHRASE
+        L"再次输入口令", // MT_BK_PHRASE_AGAIN
+        L"至少 8 个字符。几个不相关的单词比一个短密码更好。", // MT_BK_PHRASE_HINT
+        L"口令至少需要 8 个字符。", // MT_BK_PHRASE_SHORT
+        L"两次输入的口令不同。未保存任何内容。", // MT_BK_PHRASE_DIFF
+        L"正在处理。请不要移除驱动器。", // MT_BK_WORKING
+        L"备份已保存到：", // MT_BK_DONE
+        L"其中没有密码或配对。", // MT_BK_DONE_PLAIN
+        L"密码和配对已加密。请记住口令：AnyLink 不会保存它。", // MT_BK_DONE_SEALED
+        L"AnyLink 不认识并因可能涉及隐私而省略的行：%u", // MT_BK_OMITTED
+        L"AnyLink 不认识的行，尽可能只保存在加密部分：%u", // MT_BK_OMITTED_SEALED
+        L"没有备份。AnyLink 会在每个驱动器的 %s 中查找。", // MT_BK_EMPTY
+        L"请选择备份。标有（自动）的是在恢复之前创建的。", // MT_BK_PICK
+        L"自动", // MT_BK_AUTO
+        L"其中没有密码或配对。您现有的会保留。", // MT_BK_HAS_PLAIN
+        L"其中有加密的密码和配对。没有口令也可以恢复其他内容。", // MT_BK_HAS_SEALED
+        L"已配对的设备：%s", // MT_BK_PADS
+        L"设置", // MT_BK_I_SETTINGS
+        L"Wi-Fi 网络", // MT_BK_I_WIFI
+        L"游戏配置", // MT_BK_I_PROFILES
+        L"手柄映射", // MT_BK_I_MAPPINGS
+        L"蓝牙配对", // MT_BK_I_PAIRING
+        L"输入口令", // MT_BK_ENTER_PHRASE
+        L"恢复已开启的项目", // MT_BK_APPLY
+        L"请至少开启一项。", // MT_BK_NONE_MARKED
+        L"由更新版本的 AnyLink 创建。有些设置在这里可能无效。", // MT_BK_W_NEWER
+        L"其中有此版本不认识的内容。未知设置会原样保留；未知文件会跳过。", // MT_BK_W_UNKNOWN
+        L"主机类型或主界面不同。将保留本机的设置。", // MT_BK_W_CONSOLE
+        L"配对是用另一个蓝牙适配器创建的。这些手柄需要重新配对。", // MT_BK_W_ADAPTER
+        L"需要重新输入密码的网络：%u", // MT_BK_W_NO_KEY
+        L"空间不足以容纳全部内容。您现有的会保留，有些项目会省略。", // MT_BK_W_FULL
+        L"首先，您的设置会复制到 AnyLink 驱动器上的另一个文件。主机重启时才会恢复：在此之前不会有变化，而您现在更改的内容可能会丢失。", // MT_BK_CONFIRM
+        L"该副本没有密码或配对。此次恢复不会删除它们。", // MT_BK_CONFIRM_PLAIN
+        L"该副本中的密码和配对用同一口令加密。", // MT_BK_CONFIRM_SEALED
+        L"恢复", // MT_BK_PREPARE
+        L"已就绪。重启主机以应用。如果之后有问题，请恢复标有（自动）的备份。", // MT_BK_READY
+        L"以后", // MT_BK_LATER
+        L"移除", // MT_BK_REMOVE
+        L"已取消。未做任何更改。", // MT_BK_E_CANCEL
+        L"所有内容都已相同。没有需要恢复的内容。", // MT_BK_E_NOTHING
+        L"无法读取当前的 AnyLink 设置。未做任何更改。", // MT_BK_E_READ
+        L"驱动器不存在或不允许写入。请检查后重试。", // MT_BK_E_DRIVE
+        L"驱动器上的可用空间不足。未做任何更改。", // MT_BK_E_SPACE
+        L"无法写入文件。驱动器可能已满、受保护或已移除。您的设置未更改。", // MT_BK_E_WRITE
+        L"主机未提供随机数，因此未加密也未保存任何内容。", // MT_BK_E_RANDOM
+        L"内容太大，无法备份。", // MT_BK_E_BIG
+        L"口令错误，或加密部分被修改过。未恢复任何加密内容。", // MT_BK_E_PHRASE
+        L"此备份已损坏。未做任何更改。", // MT_BK_E_DAMAGED
+        L"此备份需要更新版本的 AnyLink。请更新后重试。", // MT_BK_E_NEWER
+        L"此文件不是 AnyLink 备份。", // MT_BK_E_OTHER
+        L"AnyLink 正在安装或更新。请先完成后重试。", // MT_BK_E_BUSY
+        L"手机 USB 共享网络", // MT_TETHER
+        L"使用 Android 手机的移动数据或 Wi-Fi。请在主机启动后开启手机的 USB 网络共享。实验功能。", // MT_TETHER_HINT
+        L"重启主机后生效。安全模式或云游戏模式下不可用。", // MT_TETHER_RESTART
+        L"没有手机。请插入手机并开启 USB 网络共享。", // MT_TETHER_NONE
+        L"已发现手机，正在启动...", // MT_TETHER_STARTING
+        L"已通过手机连接。", // MT_TETHER_CONNECTED
+        L"手机有响应，但表示没有网络连接。", // MT_TETHER_NO_DATA
+        L"Wi-Fi 正在使用，优先级更高。", // MT_TETHER_WAIT_WIFI
+        L"手机未启动共享。请关闭 USB 网络共享后重新开启。", // MT_TETHER_ERROR
+        L"内存不足。稍后会自动重试。", // MT_TETHER_LOW_MEMORY
+        L"在此主机或此次启动中不可用。", // MT_TETHER_UNAVAILABLE
+        L"新设备，不在列表中", // MT_NEWDEV
+        L"本次启动：正常。", // MT_CG_NOW_NORMAL
+        L"本次启动：云游戏模式", // MT_CG_NOW_CLOUD
+        L"云游戏模式", // MT_CG_MODE
+        L"仅一次", // MT_CG_ONCE
+        L"始终", // MT_CG_ALWAYS
+        L"AnyLink 的所有功能可用，但 GodStix 和 NexusPlay 的游戏可能无法启动或使主机死机。", // MT_CG_H_OFF
+        L"下次启动用于云游戏。再下一次自动恢复正常，无需任何操作。", // MT_CG_H_ONCE
+        L"在您更改之前，每次启动都用于云游戏。", // MT_CG_H_ALWAYS
+        L"云游戏模式下，蓝牙或 USB 耳机没有游戏声音，没有 AmpJack、USB Wi-Fi 和 Guide 面板，非 Xbox 手柄不能在游戏中使用。", // MT_CG_LOSES
+        L"更改从下次启动开始生效。结束云游戏后，请不要返回主界面：请完全关闭主机。退出游戏可能导致红环。", // MT_CG_AFTER
+        L"测试：同时启动", // MT_CG_TEST
+        L"无", // MT_CG_T_NONE
+        L"USB 补丁", // MT_CG_T_KERNEL
+        L"手柄", // MT_CG_T_PADS
+        L"GUIDE 面板", // MT_CG_T_GUIDE
+        L"玩游戏时请选择\"无\"。此项用于找出 AnyLink 的哪个部分有影响：云游戏模式启动时会加上这一部分。如果游戏无法启动或主机死机，请关闭主机并记下是哪个部分。", // MT_CG_TEST_HELP
+        L"正在连接", // MT_BT_ST_CONNECTING
+        L"正在断开", // MT_BT_ST_CLOSING
+        L"失败", // MT_BT_ST_FAILED
+        L"请按手柄上的按键", // MT_BT_PRESS_PAD
+        L"屏幕比例", // MT_CFG_SCREEN_SHAPE
+        L"文字大小", // MT_CFG_TEXT_SIZE
+        L"正常", // MT_TEXT_NORMAL
+        L"大", // MT_TEXT_LARGE
+        L"显示正常吗？如果不确认，%u 秒后恢复之前的设置。", // MT_SCREEN_ASK
+        L"保留", // MT_SCREEN_KEEP
+        L"已恢复之前的屏幕设置", // MT_SCREEN_REVERTED
+        L"重启设备", // MT_DV_TITLE
+        L"全部", // MT_DV_ALL
+        L"USB 音频", // MT_DV_AUDIO
+        L"USB 手柄", // MT_DV_PADS
+        L"等待", // MT_DV_WAIT
+        L"无", // MT_DV_ABSENT
+        L"就绪", // MT_DV_READY
+        L"共用", // MT_DV_SHARED
+        L"无响应", // MT_DV_NO_ANSWER
+        L"重启由 AnyLink 360 管理的 USB 设备，无需拔下。不会影响 USB 驱动器、集线器以及 Xbox 360 和 Xbox One 手柄。", // MT_DV_HELP
+        L"有一个设备没有恢复。主机无法切断 USB 端口的电源：请关闭主机，拔下设备 10 秒，重新插入后再开机。", // MT_DV_POWER
+        L"现在重启吗？声音、网络或手柄可能中断最多半分钟。它们会自动恢复。", // MT_DV_ASK
+        L"您正在使用的手柄依赖此设备，将会断开。如果没有恢复，请按手柄上的按键。", // MT_DV_ASK_PAD
+        L"否", // MT_DV_NO
+        L"是", // MT_DV_YES
+        L"正在重启。您可以离开此页面：它会自动完成。", // MT_DV_RUNNING
+        L"云游戏模式或云游戏期间无法操作。", // MT_DV_CLOUD
+        L"正在下载或复制更新。请完成后重试。", // MT_DV_UPDATE
+        L"主机仍在启动。请几秒后重试。", // MT_DV_BOOT
+        L"共用：该设备的一部分不属于 AnyLink 360，例如 USB 驱动器。未对其进行操作。", // MT_DV_SHARED_HELP
+        L"正在关闭设备。主机即将重启。", // MT_DV_CLOSING
+        L"MANAGER 声音", // MT_CFG_SOUNDS
+        L"声音音量", // MT_CFG_SOUND_VOLUME
+        L"主机插件", // MT_PL_TITLE
+        L"已加载", // MT_PL_LOADED
+        L"已禁用", // MT_PL_OFF
+        L"文件缺失", // MT_PL_MISSING
+        L"%s 在主机启动时读取此文件。", // MT_PL_READS
+        L"未使用：优先读取 %s。", // MT_PL_SHADOW
+        L"在硬盘、USB 或存储卡上未找到 launch.ini 或 pploader.ini。如果在 USB 驱动器上，请插入后重新打开此页面。", // MT_PL_NONE
+        L"A 禁用所选插件，或重新启用。不会删除其文件。", // MT_PL_HELP
+        L"禁用此插件吗？它会留在列表中，您可以重新启用；ini 的副本将保存为 .anylink.bak。重启后生效。", // MT_PL_ASK_OFF
+        L"重新启用此插件吗？它会回到原来的插槽或第一个空闲插槽。重启后生效。", // MT_PL_ASK_ON
+        L"这是 AnyLink。重启后，它的手柄、蓝牙和网络将不可用：请准备一个 Xbox 360 手柄。要重新启用，请打开此 Manager 并回到此页面。", // MT_PL_ASK_SELF
+        L"是，禁用", // MT_PL_YES_OFF
+        L"是，启用", // MT_PL_YES_ON
+        L"已保存。主机重启后生效。", // MT_PL_DONE
+        L"使用 ABadAvatar 或 XeUnshackle 时，重启后请再次运行漏洞程序。", // MT_PL_RERUN
+        L"此 launch.ini 位于主机的内置闪存中，AnyLink 不会写入。请用 DashLaunch 更改。", // MT_PL_FLASH
+        L"文件在读取后已改变。未做任何更改；请查看列表后重试。", // MT_PL_E_CHANGED
+        L"5 个插槽都已占用。请先禁用另一个插件。", // MT_PL_E_FULL
+        L"无法安全读取或编辑此 ini：已损坏、是 UTF-16 格式或大于 16 KB。未做任何更改。", // MT_PL_E_READ
+        L"无法保存更改。请检查驱动器是否有可用空间且未受写保护。", // MT_PL_E_WRITE
     }
 };
 
 const wchar_t* const kLangNames[ML_COUNT] = {
-    L"English", L"Español", L"Português", L"Français", L"Русский", L"Polski", L"Deutsch"
+    L"English", L"Español", L"Português", L"Français", L"Русский", L"Polski", L"Deutsch", L"简体中文"
 };
 
 int g_lang = ML_EN;
@@ -8203,7 +9372,7 @@ const char* g_utf8[ML_COUNT][MT_COUNT];
 const char* g_names[ML_COUNT];
 bool g_ready = false;
 
-// Solo BMP: basta para los 7 idiomas. out = NULL solo mide.
+// Solo BMP: basta para los 8 idiomas. out = NULL solo mide.
 size_t ToUtf8(const wchar_t* s, char* out) {
     size_t n = 0u;
     for (; *s; ++s) {
@@ -8277,7 +9446,7 @@ const char* MText(ManagerText id) {
 }
 
 const char* MLangCode(int lang) {
-    static const char* const kCodes[ML_COUNT] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE" };
+    static const char* const kCodes[ML_COUNT] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH" };
     return kCodes[ValidLang(lang)];
 }
 

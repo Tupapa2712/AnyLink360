@@ -9,7 +9,8 @@
  * are clamped, never trusted (hud.py show writes them straight from xbdm).
  */
 #include "hud_panel.h"
-#include "hud_text.h" /* the words, in the 7 languages, and their extra glyphs */
+#include "hud_text.h" /* the words, in the 8 languages, and their extra glyphs */
+#include "hud_cjk.h"
 
 /* tests/test_panel.c: every text and shape's box, to prove nothing overlaps or leaves the
  * canvas. Nothing in the plugin build. */
@@ -106,6 +107,22 @@ static const u8 *glyph_rows(int g)
 	return g < FONT_N ? FONT[g] : HT_FONT[g - FONT_N];
 }
 
+/* the Chinese character that starts at s (hud_cjk.h), or -1; one takes two bytes and two cells,
+ * so a text's width is its length whatever it holds */
+static int han(const char *s)
+{
+	int hi = (int)(u8)s[0], lo = (int)(u8)s[1], k = (hi - 0xC0) << 7 | (lo & 0x7F);
+
+	return hi >= 0xC0 && lo >= 0x80 && k < HC_COUNT ? k : -1;
+}
+
+static int han_dot(int k, int r, int b)
+{
+	int at = r * HC_SIZE + b;
+
+	return HC_FONT[k][at >> 3] >> (7 - (at & 7)) & 1;
+}
+
 /* the text `id` in the state's language (an unknown number: English) */
 static const char *tx(const struct hud_state *s, int id)
 {
@@ -149,8 +166,17 @@ static void text(struct hp_canvas *c, int x, int y, const char *s, u8 colour)
 {
 	TRACE(HP_T_TEXT, x, y, text_w(s), HP_TEXT_H, s);
 	for (int n = 0; s[n]; n++) {
-		int g = glyph(s[n]);
+		int g = glyph(s[n]), k = han(s + n);
 
+		if (k >= 0) {
+			/* a line above and one below the capitals */
+			for (int r = 0; r < HC_SIZE; r++)
+				for (int b = 0; b < HC_SIZE; b++)
+					if (han_dot(k, r, b))
+						fill(c, x + n * 6 + 1 + b, y - 1 + r, 1, 1, colour);
+			n++;
+			continue;
+		}
 		if (g < 0)
 			continue;
 		for (int r = 0; r < HP_TEXT_H; r++)
@@ -683,6 +709,15 @@ static int al_text(struct hp_canvas *c, int x, int y, const char *s, int cap, in
 	while (n < cap - 1 && n < 39 && s[n] && (n + 1) * 6 - 1 <= w) {
 		buf[n] = s[n];
 		n++;
+		if ((u8)buf[n - 1] < 0xC0)
+			continue;
+		/* a Chinese character: both bytes or none */
+		if (n >= cap - 1 || n >= 39 || !s[n] || (n + 1) * 6 - 1 > w) {
+			n--;
+			break;
+		}
+		buf[n] = s[n];
+		n++;
 	}
 	buf[n] = 0;
 	text(c, x, y, buf, colour);
@@ -876,11 +911,22 @@ void hp_sentinels(const struct hud_state *s, u16 xy[4][2])
 	if (!layout(s, &w, &h, &a))
 		return;
 	/* the anchor text's first four lit pixels in scan order (each string has more) */
-	for (int r = 0; r < HP_TEXT_H && k < 4; r++)
+	for (int r = -1; r <= HP_TEXT_H && k < 4; r++)
 		for (int n = 0; a.s[n] && k < 4; n++) {
-			int g = glyph(a.s[n]);
+			int g = glyph(a.s[n]), t = han(a.s + n);
 
-			if (g < 0)
+			if (t >= 0) {
+				for (int b = 0; b < HC_SIZE && k < 4; b++)
+					if (han_dot(t, r + 1, b)) {
+						xy[k][0] = (u16)(a.x + n * 6 + 1 + b);
+						xy[k][1] = (u16)(a.y + r);
+						k++;
+					}
+				n++;
+				continue;
+			}
+
+			if (g < 0 || r < 0 || r >= HP_TEXT_H)
 				continue;
 			for (int b = 0; b < 5 && k < 4; b++)
 				if (glyph_rows(g)[r] & (0x10 >> b)) {

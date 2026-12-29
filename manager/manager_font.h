@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "manager_cjk.h"
 
 // Letras 8x8 del Manager fuera del ASCII: acentos de los 6 idiomas latinos y
 // cirilico completo. Ordenadas por codigo (busqueda binaria). Van en el atlas
@@ -189,6 +190,18 @@ static inline int ManagerFont_ExtIndex(unsigned int cp) {
     return -1;
 }
 
+// Letra china en kManagerCjkBits, o -1.
+static inline int ManagerFont_CjkIndex(unsigned int cp) {
+    int lo = 0, hi = MANAGER_CJK_COUNT - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        const unsigned int c = kManagerCjkCp[mid];
+        if (c == cp) return mid;
+        if (c < cp) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+}
+
 static inline bool ManagerFont_HasGlyph(unsigned int cp) {
-    return (cp >= 0x20u && cp <= 0x7Eu) || ManagerFont_ExtIndex(cp) >= 0;
+    return (cp >= 0x20u && cp <= 0x7Eu) || ManagerFont_ExtIndex(cp) >= 0 || ManagerFont_CjkIndex(cp) >= 0;
 }

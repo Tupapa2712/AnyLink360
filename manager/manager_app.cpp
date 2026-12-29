@@ -6237,7 +6237,7 @@ enum CfgItemId {
                      us.state == ANYLINK_UPDATE_CONFIRM) col = D3DCOLOR_ARGB(255, 255, 225, 110);
         }
         const float msgSc = bodySc * 0.90f;
-        m_ui.DrawTextWrapped(tx, infoY + 7.0f * u, tw, msgSc, msgSc * 1.22f, col, shown, 5);
+        m_ui.DrawTextWrapped(tx, infoY + 7.0f * u, tw, msgSc, msgSc * 10.5f, col, shown, 5);
 
         if (busy) {
             m_ui.FlowBar(us.progress, D3DCOLOR_ARGB(255, 80, 215, 70));
@@ -6521,7 +6521,7 @@ enum CfgItemId {
             D3DCOLOR msgCol = g_colTextLight;
             if (st.state == ANYLINK_INSTALL_ERROR) msgCol = D3DCOLOR_ARGB(255, 255, 110, 90);
             else if (st.state == ANYLINK_INSTALL_DONE_REBOOT) msgCol = D3DCOLOR_ARGB(255, 130, 255, 130);
-            m_ui.DrawTextWrapped(tx, y, tw, bodySc, bodySc * 1.30f, msgCol, st.message, 4);
+            m_ui.DrawTextWrapped(tx, y, tw, bodySc, bodySc * 11.0f, msgCol, st.message, 4);
             y = bodyY + bodyH * 0.56f;
 
             const float pctW = ClampF(78.0f * u, 52.0f, 96.0f);
@@ -6620,7 +6620,7 @@ enum CfgItemId {
         if (fs.state == ANYLINK_FIRMWARE_ERROR) statusCol = D3DCOLOR_ARGB(255, 255, 110, 90);
         else if (fs.state == ANYLINK_FIRMWARE_DONE_REBOOT) statusCol = D3DCOLOR_ARGB(255, 255, 225, 110);
 
-        m_ui.DrawTextWrapped(tx, y, tw, scale * 0.94f, scale * 1.25f, statusCol,
+        m_ui.DrawTextWrapped(tx, y, tw, scale * 0.94f, scale * 10.5f, statusCol,
                                    fs.message[0] ? UiMsgText(fs.message, msgText, sizeof(msgText)) : MText(MT_FWS_PRESS_A),
                                    3);
         y += 86.0f * u;
@@ -6641,7 +6641,7 @@ enum CfgItemId {
         m_ui.DrawTextTruncated(barX + barW + 10.0f * u, barY - 2.0f * u, 82.0f * u,
                                      scale, g_colTextLight, l4);
         y += 32.0f * u;
-        m_ui.DrawTextWrapped(tx, y, tw, scale * 0.76f, scale * 1.12f, g_colTextDim,
+        m_ui.DrawTextWrapped(tx, y, tw, scale * 0.76f, scale * 9.0f, g_colTextDim,
                                    MText(MT_FWS_REDIST),
                                    2);
     }

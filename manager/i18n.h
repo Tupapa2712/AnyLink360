@@ -2,7 +2,7 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// Textos del Manager en 7 idiomas. 0 = EN por defecto.
+// Textos del Manager en 8 idiomas. 0 = EN por defecto.
 // ---------------------------------------------------------------------------
 
 enum ManagerLang {
@@ -13,7 +13,8 @@ enum ManagerLang {
     ML_RU = 4,
     ML_PL = 5,
     ML_DE = 6,
-    ML_COUNT = 7
+    ML_ZH = 7,      // chino simplificado
+    ML_COUNT = 8
 };
 
 enum ManagerText {

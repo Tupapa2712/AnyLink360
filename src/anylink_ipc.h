@@ -603,7 +603,7 @@ struct AnyLinkHidStatus {
     unsigned char  injectAvailable;
     unsigned char  conflicts;     // 1 = conflicto detectado
     unsigned char  options;       // bit0 HID, bit1 generico, bit2 teclado/raton, bit3 inyeccion, bit4 overlay
-    unsigned char  language;      // 0 EN, 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE
+    unsigned char  language;      // 0 EN, 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH
     unsigned char  theme;         // 0 verde, 1 azul, 2 rojo, 3 naranja, 4 morado
     unsigned char  remap[17];     // destino -> boton fisico (0 auto, 255 off)
 

@@ -206,5 +206,8 @@ In particular:
 - **shakyitunes** ([#53](https://github.com/Tupapa2712/AnyLink360/issues/53)): root-cause analysis and patch for the ShanWan adapter, tested by hand on their console. Its code is in `src/usbd_cfglen_policy.h` (off by default).
 
 - **JustGillin** ([Omni360](https://github.com/JustGillin/omni360), AGPL-3.0): its source identifies title `0xFFFF011D` as DashLaunch. Only that fact is used; no code was copied.
+- **Noto Sans SC** ([Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc), SIL OFL 1.1): Chinese characters of the Manager.
+- **Boutique Bitmap 9x9** ([Cen-cyun Liu and Luke Liu](https://github.com/scott0107000/BoutiqueBitmap9x9)): Chinese characters of the Guide panel.
+- **OpenCC** ([BYVoid](https://github.com/BYVoid/OpenCC), Apache-2.0): used at build time to choose traditional characters for console notices.
 
 Thanks also to everyone who tested builds. If a credit is missing or wrong, please open an issue.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// W8b: el HUD de AmpJack en los 7 idiomas (el panel de AnyLink: test_guide_tabs.cpp). Dibuja todos los
+// W8b: el HUD de AmpJack en los 8 idiomas (el panel de AnyLink: test_guide_tabs.cpp). Dibuja todos los
 // estados del panel con hud_panel.c real y comprueba que nada se pisa ni se sale,
 // que cada letra tiene glifo y que los centinelas caen sobre el texto.
 //   cl /EHsc /I. tests\host\test_hud_language.cpp
@@ -30,6 +30,15 @@ void hp_test_box(int kind, int x, int y, int w, int h, const char* what) {
     b.what[sizeof(b.what) - 1] = '\0';
 }
 
+// Cada letra tiene dibujo; una china son dos bytes seguidos.
+static bool Drawn(const char* p) {
+    for (; *p; ++p) {
+        if (han(p) >= 0) ++p;
+        else if (*p != ' ' && glyph(*p) < 0) return false;
+    }
+    return true;
+}
+
 static struct hp_canvas g_c;
 static int g_case = 0;
 
@@ -44,7 +53,7 @@ static void Draw(struct hud_state& s, int lang) {
         const Box& a = g_box[i];
         ck(a.x >= 0 && a.y >= 0 && a.x + a.w <= g_c.w && a.y + a.h <= g_c.h, a.what, lang, g_case);
         if (a.kind == HP_T_TEXT)
-            for (const char* p = a.what; *p; ++p) ck(*p == ' ' || glyph(*p) >= 0, "letra sin glifo", lang, g_case);
+            ck(Drawn(a.what), "letra sin glifo", lang, g_case);
         for (int j = i + 1; j < g_boxes && !badge; ++j) {
             const Box& b = g_box[j];
             if (a.kind == HP_T_SHAPE && b.kind == HP_T_SHAPE) continue; // el mando sobre su guia
@@ -87,7 +96,7 @@ int main() {
         for (int id = 0; id < HT_COUNT; ++id) {
             const char* t = HT_TEXT[lang][id];
             ck(t && t[0], "texto vacio", lang, id);
-            for (const char* p = t; *p; ++p) ck(*p == ' ' || glyph(*p) >= 0, "letra sin glifo", lang, id);
+            ck(Drawn(t), "letra sin glifo", lang, id);
         }
         struct hud_state s;
         for (int row = 0; row < HUD_ROWS; ++row) {
@@ -139,7 +148,7 @@ int main() {
     struct hud_state s;
     static struct hp_canvas en;
     Base(s, HUD_PANEL); Draw(s, 0); en = g_c;
-    s.lang = 7; hp_build(&g_c, &s); ck(memcmp(&en, &g_c, sizeof(en)) == 0, "idioma 7 -> ingles", 7, 0);
+    s.lang = 8; hp_build(&g_c, &s); ck(memcmp(&en, &g_c, sizeof(en)) == 0, "idioma 8 -> ingles", 8, 0);
     s.lang = 255; hp_build(&g_c, &s); ck(memcmp(&en, &g_c, sizeof(en)) == 0, "idioma 255 -> ingles", 7, 0);
     ck(strcmp(HT_TEXT[0][HT_MIC_MUTED], "MIC MUTED") == 0,
        "textos en ingles de siempre", 0, 0);

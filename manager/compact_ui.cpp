@@ -1,35 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compact_ui.h"
 #include "pad_draw.h"
+#include "text_cells.h"
 
 #include <math.h>
 #include <string.h>
 
 namespace {
 
-const char* NextChar(const char* p) {
-    ++p;
-    while ((*p & 0xC0) == 0x80) ++p;
-    return p;
-}
-
-int Chars(const char* p, const char* end) {
-    int n = 0;
-    for (; p < end && *p; p = NextChar(p)) ++n;
-    return n;
-}
+// Aqui todo se mide en medias celdas (text_cells.h).
+int Wide(const XboxClassicRenderer& r) { return r.WideHalves(); }
 
 // Fin de la linea que empieza en p. Una palabra que no cabe (una ruta) se parte tras un signo.
-const char* LineEnd(const char* p, int fit) {
+const char* LineEnd(const char* p, int fit, int wide) {
     const char* space = NULL;
     const char* sign = NULL;
     const char* q = p;
     int n = 0;
-    while (*q && n < fit) {
-        if (*q == ' ') space = q;
-        else if ((*q == '\\' || *q == '/' || *q == '_' || *q == '|' || *q == '-') && n > 0) sign = q + 1;
-        q = NextChar(q);
-        ++n;
+    for (; *q; q = Text_Next(q)) {
+        if (*q == ' ' || Text_BreakBefore(p, q)) space = q;
+        const int w = Text_Halves(q, wide);
+        if (n + w > fit) break;
+        if ((*q == '\\' || *q == '/' || *q == '_' || *q == '|' || *q == '-') && n > 0) sign = q + 1;
+        n += w;
     }
     if (!*q || *q == ' ') return q;
     if (space && space > p) return space;
@@ -44,12 +37,12 @@ const char* SkipSpaces(const char* p) {
 
 int Fit(const XboxClassicRenderer& r, float w) {
     const int n = static_cast<int>(w / r.TextAdvance(r.GetBodyScale()) + 0.01f);
-    return n < 1 ? 1 : n > 200 ? 200 : n;
+    return 2 * (n < 1 ? 1 : n > 200 ? 200 : n);
 }
 
-int CountLines(const char* text, int fit) {
+int CountLines(const char* text, int fit, int wide) {
     int n = 0;
-    for (const char* p = SkipSpaces(text); *p; p = SkipSpaces(LineEnd(p, fit))) ++n;
+    for (const char* p = SkipSpaces(text); *p; p = SkipSpaces(LineEnd(p, fit, wide))) ++n;
     return n;
 }
 
@@ -204,12 +197,12 @@ void CompactFlow::Meter(const char* label, float level, float peak, D3DCOLOR tin
 
 float CompactFlow::Step(const XboxClassicRenderer& r) { return Floor(GlyphH(r) * 1.32f + 0.5f); }
 
-int CompactFlow::Lines(const XboxClassicRenderer& r, float w, const char* text) { return CountLines(text, Fit(r, w)); }
+int CompactFlow::Lines(const XboxClassicRenderer& r, float w, const char* text) { return CountLines(text, Fit(r, w), Wide(r)); }
 
 float CompactFlow::Paragraph(XboxClassicRenderer& r, float x, float y, float w, D3DCOLOR col, const char* text, TextAlign align) {
     const int fit = Fit(r, w);
     for (const char* p = SkipSpaces(text); *p;) {
-        const char* end = LineEnd(p, fit);
+        const char* end = LineEnd(p, fit, Wide(r));
         DrawSpan(r, x, y + TextTop(r), col, p, end, align, (col & 0xFF00u) > 0x5000u);
         y += Step(r);
         p = SkipSpaces(end);
@@ -247,8 +240,8 @@ int CompactFlow::SectionLines(const XboxClassicRenderer& r, int from, int to, fl
     int n = 0;
     for (int i = from; i < to; ++i) {
         const Item& it = m_item[i];
-        if (it.kind == IT_TEXT) n += CountLines(m_pool + it.text, Fit(r, w));
-        else if (it.kind == IT_STATUS) n += CountLines(m_pool + it.text, Fit(r, w - DotRoom(r)));
+        if (it.kind == IT_TEXT) n += CountLines(m_pool + it.text, Fit(r, w), Wide(r));
+        else if (it.kind == IT_STATUS) n += CountLines(m_pool + it.text, Fit(r, w - DotRoom(r)), Wide(r));
         else ++n;
     }
     return n;
@@ -263,12 +256,12 @@ float CompactFlow::RowHeight(const XboxClassicRenderer& r, const Item& it, float
     const int fit = Fit(r, w - 2.0f * Side(r));
     const char* label = it.text >= 0 ? m_pool + it.text : "";
     const char* badge = it.badge >= 0 ? m_pool + it.badge : "";
-    int lines = CountLines(label, fit);
+    int lines = CountLines(label, fit, Wide(r));
     if (badge[0]) {
         // En la misma linea si queda un hueco de dos letras; si no, el valor va debajo.
-        if (lines > 1 || Chars(label, label + strlen(label)) + 2 + Chars(badge, badge + strlen(badge)) > fit) {
+        if (lines > 1 || Text_SpanHalves(label, label + strlen(label), Wide(r)) + 4 + Text_SpanHalves(badge, badge + strlen(badge), Wide(r)) > fit) {
             split = true;
-            lines += CountLines(badge, fit);
+            lines += CountLines(badge, fit, Wide(r));
         }
     }
     if (lines < 1) lines = 1;
@@ -309,11 +302,11 @@ void CompactFlow::DrawSection(XboxClassicRenderer& r, const PadSkin& skin, int f
                 for (int k = from; k < to; ++k) {
                     if (m_item[k].kind != IT_METER || m_item[k].text < 0) continue;
                     const char* s = m_pool + m_item[k].text;
-                    const int n = Chars(s, s + strlen(s));
+                    const int n = Text_SpanHalves(s, s + strlen(s), Wide(r));
                     if (n > longest) longest = n;
                 }
                 DrawSpan(r, x, ly + TextTop(r), it.col, p, p + strlen(p), TEXT_ALIGN_LEFT, true);
-                bx = x + (static_cast<float>(longest) + 1.0f) * r.TextAdvance(r.GetBodyScale());
+                bx = x + (static_cast<float>(longest) * 0.5f + 1.0f) * r.TextAdvance(r.GetBodyScale());
             }
             const float bw = x + w - bx;
             r.DrawRectSolid(bx, by, bw, bh, D3DCOLOR_ARGB(255, 12, 38, 18));
@@ -333,7 +326,7 @@ void CompactFlow::DrawSection(XboxClassicRenderer& r, const PadSkin& skin, int f
         }
         const int fit = Fit(r, w - indent);
         for (bool first = true; *p; first = false) {
-            const char* end = LineEnd(p, fit);
+            const char* end = LineEnd(p, fit, Wide(r));
             const int at = line++ - skip;
             if (at >= 0 && at < visible) {
                 const float ly = y + static_cast<float>(at) * step;
@@ -369,7 +362,7 @@ void CompactFlow::DrawRow(XboxClassicRenderer& r, const PadSkin& skin, const Ite
     const float first = ly;
     if (it.text >= 0) {
         for (const char* p = SkipSpaces(m_pool + it.text); *p; ly += step) {
-            const char* end = LineEnd(p, fit);
+            const char* end = LineEnd(p, fit, Wide(r));
             DrawSpan(r, left, ly, lc, p, end, TEXT_ALIGN_LEFT, !it.selected);
             p = SkipSpaces(end);
         }
@@ -377,7 +370,7 @@ void CompactFlow::DrawRow(XboxClassicRenderer& r, const PadSkin& skin, const Ite
     if (it.badge < 0) return;
     if (!split) ly = first;
     for (const char* p = SkipSpaces(m_pool + it.badge); *p; ly += step) {
-        const char* end = LineEnd(p, fit);
+        const char* end = LineEnd(p, fit, Wide(r));
         DrawSpan(r, right, ly, rc, p, end, TEXT_ALIGN_RIGHT, !it.selected);
         p = SkipSpaces(end);
     }

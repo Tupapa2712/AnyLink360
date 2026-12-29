@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Todo texto visible existe en los 7 idiomas (6.0 fase 1 y W8b).
+// Todo texto visible existe en los 8 idiomas (6.0 fase 1 y W8b).
 //   cl /EHsc /I. tests\host\test_manager_i18n_complete.cpp manager\i18n.cpp manager\ui_msg.cpp + lang.cpp
 // Se ejecuta desde la raiz: ademas de las tablas lee el codigo del Manager y del
 // plugin y falla si aparece un texto visible suelto, escrito en un solo idioma.
@@ -64,11 +64,12 @@ static bool Mojibake(unsigned prev, unsigned cp) {
     return cp == 0xFFFDu || ((prev == 0xC2u || prev == 0xC3u || prev == 0xC4u || prev == 0xC5u || prev == 0xD0u || prev == 0xD1u) && cp >= 0x80u && cp <= 0xBFu);
 }
 
+static bool IsHan(unsigned cp) { return (cp >= 0x3000u && cp <= 0x9FFFu) || (cp >= 0xFF00u && cp <= 0xFF60u); }
 static bool IsCyrillic(unsigned cp) { return cp >= 0x400u && cp <= 0x4FFu; }
 
 static void TestTables() {
     char d[160];
-    int cyr[ML_COUNT] = { 0 };
+    int cyr[ML_COUNT] = { 0 }, han[ML_COUNT] = { 0 };
     for (int lang = 0; lang < ML_COUNT; ++lang) {
         MSetLang(lang);
         for (int id = 0; id < MT_COUNT; ++id) {
@@ -84,6 +85,7 @@ static void TestTables() {
                 if (!NextCp(p, cp)) { ck(false, "Manager: UTF-8 roto", d); break; }
                 ck(cp == '\n' || ManagerFont_HasGlyph(cp), "Manager: letra que la fuente no tiene", d);
                 if (IsCyrillic(cp)) { ++cyr[lang]; ck(lang == ML_RU, "cirilico fuera del ruso", d); }
+                if (IsHan(cp)) { ++han[lang]; ck(lang == ML_ZH, "chino fuera del chino", d); }
                 ck(!Mojibake(prev, cp), "Manager: doble codificacion", d);
                 prev = cp;
             }
@@ -101,20 +103,21 @@ static void TestTables() {
             ck(wcslen(t) <= 95u, "plugin: aviso demasiado largo", d);
             for (const wchar_t* p = t; *p; ++p) {
                 ck(!IsCyrillic(*p) || lang == ML_RU, "plugin: cirilico fuera del ruso", d);
-                ck(*p == L'\n' || (*p >= 0x20 && *p < 0x7F) || (*p >= 0xA1 && *p <= 0x17F) || IsCyrillic(*p),
+                ck(*p == L'\n' || (*p >= 0x20 && *p < 0x7F) || (*p >= 0xA1 && *p <= 0x17F) || IsCyrillic(*p) || (lang == ML_ZH && IsHan(*p)),
                    "plugin: letra rara", d);
                 ck(p == t || !Mojibake(p[-1], *p), "plugin: doble codificacion", d);
             }
         }
     }
     ck(cyr[ML_RU] > 5000, "el ruso esta en cirilico");
+    ck(han[ML_ZH] > 5000, "el chino esta en chino");
 
     // Un solo numero de idioma en los dos lados.
     ck(static_cast<int>(ML_COUNT) == static_cast<int>(LANG_COUNT) &&
        static_cast<int>(ML_EN) == static_cast<int>(LANG_EN) && static_cast<int>(ML_ES) == static_cast<int>(LANG_ES) &&
        static_cast<int>(ML_PT) == static_cast<int>(LANG_PT) && static_cast<int>(ML_FR) == static_cast<int>(LANG_FR) &&
        static_cast<int>(ML_RU) == static_cast<int>(LANG_RU) && static_cast<int>(ML_PL) == static_cast<int>(LANG_PL) &&
-       static_cast<int>(ML_DE) == static_cast<int>(LANG_DE), "mismo orden de idiomas en Manager y plugin");
+       static_cast<int>(ML_DE) == static_cast<int>(LANG_DE) && static_cast<int>(ML_ZH) == static_cast<int>(LANG_ZH), "mismo orden de idiomas en Manager y plugin");
     for (int lang = 0; lang < ML_COUNT; ++lang) {
         Lang_Set(static_cast<u8>(lang));
         ck(strcmp(Lang_Code(static_cast<u8>(lang)), MLangCode(lang)) == 0, "mismo codigo de idioma", MLangCode(lang));
@@ -181,7 +184,7 @@ static void TestUiMsg() {
         MSetLang(lang);
         ck(strcmp(UiMsgText(inner, out, sizeof(out)), MText(MT_SPD_CANCELLED)) == 0, "un mensaje guardado sigue al idioma", MLangCode(lang));
     }
-    // Todos los textos con %s: el dato llega en los 7 idiomas y no se desborda.
+    // Todos los textos con %s: el dato llega en los 8 idiomas y no se desborda.
     for (int id = 0; id < MT_COUNT; ++id) {
         const std::string sp = Specs(MTextIn(ML_EN, static_cast<ManagerText>(id)));
         if (sp != "%s") continue;
@@ -278,7 +281,7 @@ static const char* const kNotShown[] = {
     "FailInstall",   // su tercer dato es el detalle para manager.log; en pantalla va el MT_IERR_*
     NULL };
 
-// Excepciones: iguales en los 7 idiomas. Marcas y nombres propios, siglas
+// Excepciones: iguales en los 8 idiomas. Marcas y nombres propios, siglas
 // tecnicas, unidades y los botones tal como vienen impresos en el mando.
 static const char* const kNeutral[] = {
     // marcas, nombres y programas
@@ -368,7 +371,7 @@ static void ScanDir(const char* dir, const char* pattern, bool wideOnly, const c
             ++files;
             std::string report;
             const int n = ScanText(src, fd.cFileName, wideOnly, report);
-            ck(n == 0, "texto visible suelto; ponlo en i18n (Manager) o lang/hud_text (plugin) en los 7 idiomas:\n", report.c_str());
+            ck(n == 0, "texto visible suelto; ponlo en i18n (Manager) o lang/hud_text (plugin) en los 8 idiomas:\n", report.c_str());
         } while (FindNextFileA(h, &fd));
         FindClose(h);
     }

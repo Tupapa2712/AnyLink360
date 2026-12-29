@@ -113,6 +113,7 @@ const char* Lang_Code(u8 lang) {
         case LANG_RU: return "RU";
         case LANG_PL: return "PL";
         case LANG_DE: return "DE";
+        case LANG_ZH: return "ZH";
         default: return "EN";
     }
 }

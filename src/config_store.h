@@ -133,7 +133,7 @@ struct AnyLinkConfig {
     // Arreglos candidatos para la salida de Cloud (cloud_exit_fix_*), apagados.
     CloudExitFixConfig cloudExit;
     bool guideQuickPanel;  // mini-panel rapido en el menu Guia (guide_quick_panel)
-    u8 language;           // 0 EN, 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE
+    u8 language;           // 0 EN, 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH
     u8 uiTheme;            // 0 verde, 1 azul, 2 rojo, 3 naranja, 4 morado
     // Interfaz del Manager: modo simple por defecto; el avanzado muestra
     // diagnostico y opciones tecnicas.

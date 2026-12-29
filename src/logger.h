@@ -19,3 +19,5 @@ void LogSetTick(void (*fn)(unsigned long nowMs));
 void LogInfo(const char* fmt, ...);
 void LogError(const char* fmt, ...);
 void ShowConsoleNotification(const wchar_t* message);
+// Deja el chino como lo puede pintar la fuente de esta consola (cjk_system.h).
+void Cjk_FitConsole(wchar_t* text);

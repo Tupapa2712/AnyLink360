@@ -2,6 +2,7 @@
 #include "osk_view.h"
 #include "osk_layouts.h"
 #include "i18n.h"
+#include "text_cells.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -22,9 +23,7 @@ void Probe(XboxClassicRenderer& r, float x, float y, float maxW, float scale, fl
 #ifdef OSK_TEST
     if (!text[0] || g_oskTextCount >= 256) return;
     OskTextProbe& p = g_oskText[g_oskTextCount++];
-    int n = 0;
-    for (const char* c = text; *c; ++c) if ((*c & 0xC0) != 0x80) ++n;
-    const ManagerTextFitResult f = r.FitText(n, maxW, scale, minScale);
+    const ManagerTextFitResult f = r.FitText(r.TextCells(text), maxW, scale, minScale);
     const float tw = f.truncated ? maxW : r.MeasureTextWidth(text, f.scale);
     p.cut = f.truncated || !f.canDraw;
     p.popup = s_popup;
@@ -48,9 +47,7 @@ void Put(XboxClassicRenderer& r, float x, float y, float maxW, float scale, D3DC
 // Texto centrado en una caja.
 void Center(XboxClassicRenderer& r, float x, float y, float w, float h, float scale, D3DCOLOR col, const char* text) {
     if (!text[0]) return;
-    int n = 0;
-    for (const char* c = text; *c; ++c) if ((*c & 0xC0) != 0x80) ++n;
-    float s = (w - 4.0f) / (8.0f * n);
+    float s = (w - 4.0f) / (8.0f * r.TextCells(text));
     if (s > scale) s = scale;
     Put(r, x + w * 0.5f, y + (h - 8.0f * r.EffectiveTextScale(s)) * 0.5f, w - 3.0f, s, col, text, TEXT_ALIGN_CENTER);
 }
@@ -65,13 +62,14 @@ float Lines(XboxClassicRenderer& r, float x, float y, float maxW, float scale, f
         const char* end = p;
         const char* space = NULL;
         const char* gap = NULL;             // separacion entre dos botones de la leyenda
-        for (int chars = 0; *end && chars < fit; ++chars) {
+        for (int used = 0; *end; end = Text_Next(end)) {
+            used += Text_Halves(end, r.WideHalves());
+            if (Text_BreakBefore(p, end)) space = end;
+            if (used > fit * 2) break;
             if (*end == ' ') {
                 space = end;
                 if (end[1] == ' ') gap = end;
             }
-            ++end;
-            while ((*end & 0xC0) == 0x80) ++end;
         }
         // Los botones de la leyenda van separados por tres espacios: se parte ahi.
         const char* cut = end;
@@ -122,6 +120,15 @@ const char* KeyLabel(const Osk& osk, const OskKey& k, char (&buf)[16]) {
     }
 }
 
+// Lo que avanza una letra: una china de un nombre ya guardado ocupa mas.
+float OskLetterW(const XboxClassicRenderer& r, wchar_t c, float cw) {
+    char one[4];
+    OskUtf8(c, one);
+    const float w = r.TextCells(one) * cw;
+    OskWipe(one, sizeof(one));
+    return w;
+}
+
 // El texto escrito, letra a letra, con el cursor.
 void DrawField(XboxClassicRenderer& r, const Osk& osk, const PadSkin& skin, float x, float y, float w, float h, float timeSec) {
     Box(r, x, y, w, h, D3DCOLOR_ARGB(235, 2, 8, 3), skin.panelEdge);
@@ -130,19 +137,26 @@ void DrawField(XboxClassicRenderer& r, const Osk& osk, const PadSkin& skin, floa
     const float most = (w - 16.0f) / (32.0f * 8.0f);
     if (scale > most) scale = most;
     const float cw = r.TextAdvance(scale);
-    const int visible = static_cast<int>((w - 16.0f) / cw) - 1;
-    int first = osk.Cursor() - visible;
-    if (first < 0) first = 0;
-    const float ty = y + (h - 8.0f * r.EffectiveTextScale(scale)) * 0.5f;
+    const float room = (static_cast<float>(static_cast<int>((w - 16.0f) / cw)) - 1.0f) * cw + 0.1f;
     const bool clear = osk.Shown();
+    int first = osk.Cursor();
+    for (float used = 0.0f; first > 0; --first) {
+        used += OskLetterW(r, clear ? osk.Text()[first - 1] : L'*', cw);
+        if (used > room) break;
+    }
+    const float ty = y + (h - 8.0f * r.EffectiveTextScale(scale)) * 0.5f;
     char one[4];
-    for (int i = first; i < osk.Length() && i - first <= visible; ++i) {
+    float at = 0.0f, cursorAt = 0.0f;
+    for (int i = first; i < osk.Length() && at <= room; ++i) {
+        if (i == osk.Cursor()) cursorAt = at;
         if (clear) OskUtf8(osk.Text()[i], one);
         else { one[0] = '*'; one[1] = '\0'; }
-        r.DrawText(x + 8.0f + (i - first) * cw, ty, scale, skin.textLight, one, TEXT_ALIGN_LEFT, false);
+        r.DrawText(x + 8.0f + at, ty, scale, skin.textLight, one, TEXT_ALIGN_LEFT, false);
+        at += OskLetterW(r, clear ? osk.Text()[i] : L'*', cw);
+        if (i + 1 == osk.Cursor()) cursorAt = at;
     }
     OskWipe(one, sizeof(one));
-    const float cx = x + 8.0f + (osk.Cursor() - first) * cw;
+    const float cx = x + 8.0f + cursorAt;
     if (fmodf(timeSec, 1.0f) < 0.6f) r.DrawRectSolid(cx - 1.0f, ty - 3.0f, 2.0f, cw + 6.0f, skin.limeTop);
     if (osk.Dead() != 0) {
         char mark[4];

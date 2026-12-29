@@ -55,7 +55,7 @@ static bool HasChar(int page, wchar_t c) {
 }
 
 static void TestLayouts() {
-    static const wchar_t* const kOwn[ML_COUNT] = { L"qwerty", L"ñ", L"ç", L"azerty", L"йцукенгшщзхъфывапролджэячсмитьбюё", L"ąćęłńóśźż", L"qwertzäöüß" };
+    static const wchar_t* const kOwn[ML_COUNT] = { L"qwerty", L"ñ", L"ç", L"azerty", L"йцукенгшщзхъфывапролджэячсмитьбюё", L"ąćęłńóśźż", L"qwertzäöüß", L"qwerty" };
     static const wchar_t* const kAscii = L"0123456789!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
     for (int l = 0; l < ML_COUNT; ++l) {
         for (int pass = 0; pass < 2; ++pass) {
@@ -84,7 +84,7 @@ static void TestLayouts() {
             }
         }
     }
-    // Boton de distribucion: recorre las siete y vuelve.
+    // Boton de distribucion: recorre todas y vuelve.
     Open(Field(false, false, 0, 32, 32), ML_ES);
     for (int i = 0; i < ML_COUNT; ++i) Tap(OSKB_R3);
     CHECK(g_k.Layout() == ML_ES);

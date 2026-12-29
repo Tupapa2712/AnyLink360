@@ -8,7 +8,7 @@
 // test_lang_texts compara las dos y falla si no dicen lo mismo.
 #include "lang.h"
 
-// Indice: LangText. Las 7 lenguas completas; EN es el idioma por defecto.
+// Indice: LangText. Las 8 lenguas completas; EN es el idioma por defecto.
 static const wchar_t* const kLangSource[LANG_COUNT][LT_COUNT] = {
     // ------------------------------------------------------------------ EN
     {
@@ -849,5 +849,125 @@ static const wchar_t* const kLangSource[LANG_COUNT][LT_COUNT] = {
         L"10 s abziehen", // LT_PN_UNPLUG
         L"Nicht beim Cloud-Spiel", // LT_PN_NOT_CLOUD
         L"Update läuft", // LT_PN_NOT_UPDATE
+    },
+    // ------------------------------------------------------------------ ZH
+    {
+        L"AnyLink 360 已加载", // LT_LOADED
+        L"AnyLink 360 安全模式", // LT_SAFE_MODE
+        L"AnyLink 360：USB 蓝牙错误（请看日志）", // LT_BT_ERROR
+        L"AnyLink 360：USB 音频已连接", // LT_USB_AUDIO_ON
+        L"AnyLink 360：USB 音频已断开", // LT_USB_AUDIO_OFF
+        L"AnyLink 360：USB/HID 插件冲突（请看 Manager）", // LT_CONFLICT
+        L"AnyLink 360：%.34s 已连接", // LT_HID_CONNECTED
+        L"AnyLink 360：%.34s 已断开", // LT_HID_DISCONNECTED
+        L"AnyLink 360：HID 错误：%s", // LT_HID_FAILED
+        L"AnyLink 360：HID 设备已满（最多 %u）", // LT_HID_SLOT_LIMIT
+        L"AnyLink 360：蓝牙设备已断开", // LT_BT_DEVICE_DISCONNECTED
+        L"AnyLink 360：蓝牙手柄数量已满", // LT_BT_LIMIT
+        L"AnyLink 360：蓝牙 ACL 正常", // LT_BT_ACL_OK
+        L"AnyLink 360：蓝牙错误（请看日志）", // LT_BT_ERROR_GENERIC
+        L"AnyLink 360：蓝牙音频已关闭", // LT_BT_AUDIO_CLOSED
+        L"AnyLink 360：蓝牙 A2DP 音频已打开", // LT_BT_AUDIO_ACTIVE
+        L"AnyLink 360：不支持 HFP/SCO，返回 A2DP", // LT_BT_HFP_FALLBACK
+        L"AnyLink 360：AVDTP/蓝牙超时", // LT_BT_TIMEOUT
+        L"AnyLink 360：程序错误（请看日志）", // LT_ERR_PROTECTED
+        L"AnyLink 360：正在断开蓝牙手柄", // LT_BT_DISCONNECT_PADS
+        L"AnyLink 360：已恢复出厂设置", // LT_FACTORY_RESTORED
+        L"AnyLink 360：蓝牙适配器已就绪", // LT_BT_ADAPTER_READY
+        L"AnyLink 360：无法开始蓝牙搜索", // LT_BT_SCAN_ERROR
+        L"AnyLink 360：蓝牙搜索超时", // LT_BT_SCAN_TIMEOUT
+        L"AnyLink 360：搜索完成（找到 %d 个）", // LT_BT_SCAN_DONE
+        L"AnyLink 360：Apps\\AnyLink 360\\firmware 中缺少固件", // LT_BT_FIRMWARE_MISSING
+        L"AnyLink 360：已检测到蓝牙适配器", // LT_BT_ADAPTER_DETECTED
+        L"AnyLink 360：蓝牙适配器已断开", // LT_BT_ADAPTER_LOST
+        L"AnyLink 360：安全模式（boot.lock）。重新开机后恢复正常", // LT_SAFE_MODE_AUTO
+        L"AnyLink 360：未检测到蓝牙适配器。请重新插入", // LT_BT_RECONNECT_ADAPTER
+        L"声音", // LT_GP_SOUND
+        L"麦克风", // LT_GP_MIC
+        L"无法读取蓝牙。", // LT_GP_BT_UNAVAILABLE
+        L"没有已保存的设备。", // LT_GP_NO_SAVED
+        L"断开", // LT_GP_DISCONNECT
+        L"连接", // LT_GP_CONNECT
+        L"切换", // LT_GP_CHANGE
+        L"设备 %d/%d\n%s\n%s\n连接：%s\n类型：%s", // LT_GP_DEVICE_FMT
+        L"已连接", // LT_GP_CONNECTED
+        L"未连接", // LT_GP_DISCONNECTED
+        L"音频", // LT_GP_TYPE_AUDIO
+        L"音量", // LT_GP_VOL_TITLE
+        L"调高 +10", // LT_GP_VOL_UP
+        L"调低 -10", // LT_GP_VOL_DOWN
+        L"静音", // LT_GP_MUTE
+        L"开", // LT_GP_ON
+        L"麦克风：%u%%  %s", // LT_GP_MIC_FMT
+        L"蓝牙：%s\n声音：蓝牙 %u%% / USB %u%%\n麦克风：%u%%%s", // LT_GP_MAIN_FMT
+        L"已连接", // LT_GP_ST_CONNECTED
+        L"就绪", // LT_GP_ST_READY
+        L"无适配器", // LT_GP_ST_NO_ADAPTER
+        L"断开蓝牙手柄", // LT_GP_DISCONNECT_PADS
+        L"音频 / 麦克风", // LT_GP_AUDIO_MIC
+        L"打开 Manager", // LT_GP_OPEN_MANAGER
+        L"在硬盘/USB 上未找到 AnyLink 360 Manager。", // LT_GP_MGR_NOT_FOUND
+        L"AnyLink：云游戏模式（无 AmpJack 和蓝牙音频）", // LT_CLOUD_MODE
+        L"USB 端口不接受该设备", // LT_HID_ERR_USB
+        L"无法读取其数据", // LT_HID_ERR_DESC
+        L"没有可读取的按键", // LT_HID_ERR_NO_INPUT
+        L"AnyLink 360：AmpJack GIP 音频已打开", // LT_AJ_AUDIO
+        L"AnyLink 360：Xbox 无线适配器已就绪", // LT_AJ_XW_READY
+        L"AnyLink 360：缺少 Xbox 无线适配器固件", // LT_AJ_XW_NO_FW
+        L"请将 xone_dongle_02fe.bin 复制到 Apps\\AnyLink 360\\firmware", // LT_AJ_COPY_02FE
+        L"请将 xone_dongle_02e6.bin 复制到 Apps\\AnyLink 360\\firmware", // LT_AJ_COPY_02E6
+        L"AnyLink 360：Xbox 手柄已连接", // LT_AJ_PAD_ON
+        L"AnyLink 360：4 个手柄位置已满", // LT_AJ_SLOTS_FULL
+        L"AnyLink 360：耳机麦克风已静音", // LT_AJ_MIC_OFF
+        L"AnyLink 360：耳机麦克风已打开", // LT_AJ_MIC_ON
+        L"AnyLink 360：开机失败，最简模式（%d）。请看 Manager", // LT_SAFE_BOOT
+        L"AnyLink 360：XeUnshackle 的 USB 补丁未打开", // LT_SEC_MISSING
+        L"AnyLink 360：%.23s 已自动映射", // LT_PAD_AUTO_MAP
+        L"AnyLink 360：游戏配置 %.30s", // LT_PROFILE_ON
+        L"AnyLink 360：更新已取消。请重新开机", // LT_UPDATE_UNDONE
+        L"AnyLink 360：USB 音频系统资源不足，正在重试", // LT_MEM_LOW_AUDIO
+        L"AnyLink 360：Wi-Fi 系统资源不足，正在重试", // LT_MEM_LOW_WIFI
+        L"AnyLink 360：系统资源不足，USB 以太网已关闭。请以后重新插入", // LT_MEM_LOW_ENET
+        L"AnyLink 360：手机网络系统资源不足，正在重试", // LT_MEM_LOW_TETHER
+        L"AnyLink 360：其他插件正在使用 Guide，面板已关闭", // LT_YIELD_GUIDE
+        L"AnyLink 360：其他插件正在管理手柄，AnyLink 手柄已关闭", // LT_YIELD_PADS
+        L"快捷面板", // LT_PN_PANEL
+        L"输出", // LT_PN_OUTPUT
+        L"麦克风音量", // LT_PN_GAIN
+        L"当前音量", // LT_PN_LEVEL
+        L"输入", // LT_PN_INPUT
+        L"更多设置请打开 Manager", // LT_PN_MORE
+        L"正在连接", // LT_PN_CONNECTING
+        L"正在断开", // LT_PN_CLOSING
+        L"失败", // LT_PN_FAILED
+        L"请按手柄上的按键", // LT_PN_PRESS
+        L"配对新设备", // LT_PN_PAIR
+        L"正在搜索", // LT_PN_SEARCHING
+        L"重新搜索", // LT_PN_AGAIN
+        L"移除", // LT_PN_REMOVE
+        L"断开连接吗?", // LT_PN_ASK_OFF
+        L"移除吗? 配对将被删除", // LT_PN_ASK_DEL
+        L"是", // LT_PN_YES
+        L"否", // LT_PN_NO
+        L"关", // LT_PN_OFF
+        L"退出", // LT_PN_EXIT
+        L"返回", // LT_PN_BACK
+        L"重新连接", // LT_PN_RECONNECT
+        L"网络", // LT_PN_NETWORK
+        L"信号", // LT_PN_SIGNAL
+        L"调整", // LT_PN_ADJUST
+        L"无", // LT_PN_NONE
+        L"自动", // LT_PN_AUTO
+        L"重启设备", // LT_PN_RESTART
+        L"全部", // LT_PN_ALL
+        L"USB 音频", // LT_PN_USB_AUDIO
+        L"USB 手柄", // LT_PN_USB_PADS
+        L"重启吗? 您的手柄可能断开", // LT_PN_ASK_RST
+        L"等待", // LT_PN_WAIT
+        L"就绪", // LT_PN_READY
+        L"共用, 已跳过", // LT_PN_SHARED
+        L"请拔下 10 秒", // LT_PN_UNPLUG
+        L"云游戏中不可用", // LT_PN_NOT_CLOUD
+        L"正在更新", // LT_PN_NOT_UPDATE
     }
 };

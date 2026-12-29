@@ -109,6 +109,7 @@ rem Memoria segun lo conectado (X7M)
 call :t test_mem_cycles "/Itests\host\fake360"
 call :t test_mem_tables "/Itests\host\fake360 /DANYLINK_WIFI_AIC=1"
 call :t test_lang_texts
+call :t test_chinese manager\i18n.cpp
 call :t test_image_size
 rem Wii, GameCube, emuladores y mapeo (X13)
 call :t test_wii_gc

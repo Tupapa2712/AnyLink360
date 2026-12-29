@@ -207,18 +207,22 @@ static inline float Manager_TextHeight(float scale, const ManagerTextGrid& g) {
     return h < kManagerMinGlyphH ? kManagerMinGlyphH : h;
 }
 
-static inline float Manager_MeasureTextWidth(int charCount, float scale, const ManagerTextGrid& g) {
-    return charCount <= 0 ? 0.0f : static_cast<float>(charCount) * Manager_TextAdvance(scale, g);
+// Lo que ocupa una letra china, en medias celdas (text_cells.h).
+static inline int Manager_WideHalves(const ManagerTextGrid& g) { return g.compact ? 4 : 3; }
+
+// cells: una por letra latina.
+static inline float Manager_MeasureTextWidth(float cells, float scale, const ManagerTextGrid& g) {
+    return cells <= 0.0f ? 0.0f : cells * Manager_TextAdvance(scale, g);
 }
 
-static inline ManagerTextFitResult Manager_ComputeTextFit(int charCount, float maxWidthPx, float maxScale,
+static inline ManagerTextFitResult Manager_ComputeTextFit(float cells, float maxWidthPx, float maxScale,
                                                           float minScale, const ManagerTextGrid& g) {
     ManagerTextFitResult r;
     r.canDraw = false;
     r.truncated = false;
     r.scale = 1.0f;
     r.maxChars = 0;
-    if (charCount <= 0) return r;
+    if (!(cells > 0.0f)) return r;
     if (!Manager_FiniteF(maxWidthPx) || !(maxWidthPx > 0.0f)) return r;
     float floorVal = g.floorScale;
     if (!Manager_FiniteF(floorVal) || floorVal <= 0.05f) floorVal = 1.0f;
@@ -227,11 +231,11 @@ static inline ManagerTextFitResult Manager_ComputeTextFit(int charCount, float m
     float mx = Manager_FiniteF(maxScale) ? maxScale : mn;
     if (mx > 8.0f) mx = 8.0f;
     if (mx < mn) mx = mn;
-    float chosen = maxWidthPx / (static_cast<float>(charCount) * 8.0f);
+    float chosen = maxWidthPx / (cells * 8.0f);
     if (g.smooth) {
         // El mayor paso entero que cabe. El margen absorbe el redondeo del que mide antes.
-        const float px = static_cast<float>(static_cast<int>(maxWidthPx * g.pixelX / static_cast<float>(charCount) + 0.05f));
-        chosen = Manager_TextAdvance(mx, g) * static_cast<float>(charCount) <= maxWidthPx + 0.05f * static_cast<float>(charCount)
+        const float px = static_cast<float>(static_cast<int>(maxWidthPx * g.pixelX / cells + 0.05f));
+        chosen = Manager_TextAdvance(mx, g) * cells <= maxWidthPx + 0.05f * cells
                  ? mx : px / (8.0f * g.pixelX);
         if (px < static_cast<float>(kManagerMinGlyphW)) chosen = 0.0f;
     }
@@ -250,6 +254,6 @@ static inline ManagerTextFitResult Manager_ComputeTextFit(int charCount, float m
         return r;
     }
     r.scale = chosen;
-    r.maxChars = charCount;
+    r.maxChars = static_cast<int>(cells + 0.5f);
     return r;
 }

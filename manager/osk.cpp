@@ -14,7 +14,7 @@ const int kRepeatEveryMs = 90;
 const int kHoldMs = 450;        // pulsacion larga
 const int kLostMs = 800;        // sin ningun mando
 const int kStick = 18000;
-const int kLayouts = 7;
+const int kLayouts = 8;
 const int kLayoutRu = 4;
 const int kLayoutPl = 5;
 

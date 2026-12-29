@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "pad_draw.h"
 #include "compact_ui.h"
+#include "text_cells.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -25,9 +26,7 @@ void Put(XboxClassicRenderer& r, float x, float y, float maxW, float scale, floa
 #ifdef PADSCREEN_TEST
     if (text[0] && g_padTextCount < 256) {
         PadTextProbe& p = g_padText[g_padTextCount++];
-        int n = 0;
-        for (const char* c = text; *c; ++c) if ((*c & 0xC0) != 0x80) ++n;
-        const ManagerTextFitResult f = r.FitText(n, maxW, scale, minScale);
+        const ManagerTextFitResult f = r.FitText(r.TextCells(text), maxW, scale, minScale);
         float tw = f.truncated ? maxW : r.MeasureTextWidth(text, f.scale);
         p.cut = f.truncated || !f.canDraw;
         p.x0 = align == TEXT_ALIGN_CENTER ? x - tw * 0.5f : align == TEXT_ALIGN_RIGHT ? x - tw : x;
@@ -55,11 +54,10 @@ float Paragraph(XboxClassicRenderer& r, float x, float y, float maxW, float scal
         const char* q = p;
         const char* cut = NULL;
         int n = 0;
-        while (*q && n < fit) {
-            if (*q == ' ') cut = q;
-            ++q;
-            while ((*q & 0xC0) == 0x80) ++q;
-            ++n;
+        for (; *q; q = Text_Next(q)) {
+            if (*q == ' ' || Text_BreakBefore(p, q)) cut = q;
+            n += Text_Halves(q, r.WideHalves());
+            if (n > fit * 2) break;
         }
         if (!*q || line == maxLines - 1) cut = q + strlen(q);
         else if (*q == ' ' || !cut) cut = q;

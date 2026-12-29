@@ -159,6 +159,13 @@ el empaquetado los toma de `firmware\aic8800\` y comprueba `scripts\aic8800_fw.s
 Los tres `_mcu1` (27/12/2026) son para los chips con la MCU de revisión 1. Mismo titular y misma licencia sin
 aclarar; salen de la rama `legacy-mcu1` de `shenmintao/aic8800d80`, commit `13c0c775`, que los tomó de Radxa `254d47e6`.
 
+## Letras chinas
+
+- Manager: Noto Sans SC, SIL OFL 1.1. Solo las letras usadas y las 3755 corrientes, como dibujos en `manager/manager_cjk.h`.
+- Panel de la Guía: Boutique Bitmap 9x9 1.93. Su licencia permite usarla, copiarla y modificarla sin límite, y pide que lo
+  derivado conserve esa misma licencia: vale para `src/ampjack/xbox360/hud_cjk.h`, no para el resto del código.
+- Los textos de las dos están en `docs/THIRD_PARTY_NOTICES.txt`, que va en el paquete.
+
 ## Notas sobre la licencia elegida
 
 **GPL-3.0-or-later** es lo que

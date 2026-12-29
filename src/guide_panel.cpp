@@ -1412,9 +1412,12 @@ static int ShowPanelDialog(const wchar_t* title, const wchar_t* text,
 
     CopyWide(s_title, sizeof(s_title) / sizeof(s_title[0]), title);
     CopyWide(s_text, sizeof(s_text) / sizeof(s_text[0]), text);
+    Cjk_FitConsole(s_title);
+    Cjk_FitConsole(s_text);
     for (int i = 0; i < buttonCount; ++i) {
         CopyWide(s_btnText[i], sizeof(s_btnText[i]) / sizeof(s_btnText[i][0]),
                  buttons ? buttons[i] : L"");
+        Cjk_FitConsole(s_btnText[i]);
         s_btnPtr[i] = s_btnText[i];
     }
 

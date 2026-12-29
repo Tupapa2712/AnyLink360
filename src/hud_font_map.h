@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stddef.h>
+#include "ampjack/xbox360/hud_cjk_map.h"
 
 // Texto UTF-16 a los codigos de la fuente 5x7 del HUD (ampjack\xbox360\hud_text.h): solo
 // mayusculas, 0x80 + k es el glifo k de HT_FONT y las letras cirilicas iguales a una latina
@@ -43,6 +44,17 @@ inline unsigned char HudFont_Code(wchar_t w) {
     return 0xAFu; // ?
 }
 
+// Letra china de hud_cjk.h, o -1.
+inline int HudFont_Cjk(wchar_t w) {
+    int lo = 0, hi = static_cast<int>(sizeof(kHudCjkCp) / sizeof(kHudCjkCp[0])) - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (kHudCjkCp[mid] == w) return mid;
+        if (kHudCjkCp[mid] < w) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+}
+
 // Anade src detras de lo que ya haya en dst (cadena terminada en cero).
 inline void HudFont_Add(char* dst, size_t cap, const wchar_t* src) {
     if (!dst || cap == 0u || !src) return;
@@ -50,6 +62,13 @@ inline void HudFont_Add(char* dst, size_t cap, const wchar_t* src) {
     while (n + 1u < cap && dst[n]) ++n;
     for (; *src && n + 1u < cap; ++src) {
         if (*src == 0x00BF || *src == 0x00A1) continue; // signos de apertura
+        const int han = HudFont_Cjk(*src);
+        if (han >= 0) {     // dos bytes, dos huecos: entera o nada
+            if (n + 2u >= cap) break;
+            dst[n++] = static_cast<char>(0xC0 | (han >> 7));
+            dst[n++] = static_cast<char>(0x80 | (han & 0x7F));
+            continue;
+        }
         dst[n++] = static_cast<char>(HudFont_Code(*src));
     }
     dst[n] = '\0';

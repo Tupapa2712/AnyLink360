@@ -42,8 +42,8 @@ def main():
         text = f.read()
     ids = names()
     langs = re.findall(r"// -{10,} (\w\w)\n(.*?)\n    \}", text, re.S)
-    if len(langs) != 7:
-        sys.exit("se esperaban 7 idiomas, hay %d" % len(langs))
+    if len(langs) != 8:
+        sys.exit("se esperaban 8 idiomas, hay %d" % len(langs))
     lines = ["// SPDX-License-Identifier: GPL-3.0-or-later",
              "// GENERADO por scripts/gen_lang.py a partir de lang_texts.h. No editar."]
     for code, body in langs:

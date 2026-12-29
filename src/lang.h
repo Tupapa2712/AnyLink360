@@ -4,7 +4,7 @@
 #include "bt_chipset_db.h"
 
 // ---------------------------------------------------------------------------
-// Idiomas: 0 EN (por defecto), 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE.
+// Idiomas: 0 EN (por defecto), 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH (chino simplificado).
 // Un solo ajuste para avisos, panel de la Guia, HUD de AmpJack y Manager: la
 // clave language= de config.ini (lang_setting.h). Mismo orden que ManagerLang.
 // ---------------------------------------------------------------------------
@@ -17,7 +17,8 @@ enum Lang {
     LANG_RU = 4,
     LANG_PL = 5,
     LANG_DE = 6,
-    LANG_COUNT = 7
+    LANG_ZH = 7,
+    LANG_COUNT = 8
 };
 
 enum LangText {

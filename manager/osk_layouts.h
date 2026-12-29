@@ -10,15 +10,17 @@ static const int kOskCharRows = 4;
 // En la pagina de letras estos cinco signos son teclas muertas.
 static const wchar_t* const kOskDeadMarks = L"´¨`^~";
 
-// Una fila por linea de teclas, como mucho 12. Orden de ManagerLang: EN ES PT FR RU PL DE.
-static const wchar_t* const kOskLetters[7][kOskCharRows] = {
+// Una fila por linea de teclas, como mucho 12. Orden de ManagerLang: EN ES PT FR RU PL DE ZH (letras latinas: no hay
+// conversion de pinyin).
+static const wchar_t* const kOskLetters[8][kOskCharRows] = {
     { L"1234567890",   L"qwertyuiop",   L"asdfghjkl@",   L"zxcvbnm,.-_" },
     { L"1234567890",   L"qwertyuiop´",  L"asdfghjklñ¨",  L"zxcvbnm,.-_" },
     { L"1234567890",   L"qwertyuiop´`", L"asdfghjklç~^", L"zxcvbnm,.-_" },
     { L"1234567890",   L"azertyuiop^¨", L"qsdfghjklmù",  L"wxcvbn,'éèàç" },
     { L"1234567890-.", L"йцукенгшщзхъ", L"фывапролджэё", L"ячсмитьбю," },
     { L"1234567890.-", L"qwertyuiopęó", L"asdfghjkląśł", L"zxcvbnmżźćń," },
-    { L"1234567890ß",  L"qwertzuiopü",  L"asdfghjklöä",  L"yxcvbnm,.-_" }
+    { L"1234567890ß",  L"qwertzuiopü",  L"asdfghjklöä",  L"yxcvbnm,.-_" },
+    { L"1234567890",   L"qwertyuiop",   L"asdfghjkl@",   L"zxcvbnm,.-_" }
 };
 
 // Los 32 signos ASCII, mas las cifras.

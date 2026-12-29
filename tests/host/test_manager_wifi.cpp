@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pantalla Wi-Fi del Manager: nombres de red, clave, paises y que los textos
-// quepan en los siete idiomas tambien a 640x480 en 4:3.
+// quepan en los ocho idiomas tambien a 640x480 en 4:3.
 #include "../../manager/wifi_text.h"
 #include "../../manager/manager_font.h"
 #include "../../manager/manager_layout.h"
+#include "../../manager/text_cells.h"
 #include "../../src/wifi/wifi_device_db.h"
 #include "../../src/wifi/wifi_frame.h"
 #include <stdio.h>
@@ -110,12 +111,19 @@ static int Chars(const char* s) {
     for (; *s; ++s) n += ((unsigned char)*s & 0xC0) != 0x80;
     return n;
 }
+// Letras de ancho latino: en HD una china ocupa una y media.
+static float Cells(const char* s) { return Text_SpanHalves(s, s + strlen(s), 3) * 0.5f; }
 
 // Letras que la fuente del Manager tiene (manager_font.h) y ASCII.
 static bool Drawable(const char* s) {
     const unsigned char* p = (const unsigned char*)s;
     while (*p) {
         if (*p < 0x80) { if (*p < 0x20) return false; ++p; continue; }
+        if (Text_Wide((const char*)p)) {
+            if (!ManagerFont_HasGlyph(((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu))) return false;
+            p += 3;
+            continue;
+        }
         if ((*p & 0xE0) != 0xC0 || (p[1] & 0xC0) != 0x80) return false;
         if (!ManagerFont_HasGlyph(((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu))) return false;
         p += 2;
@@ -133,11 +141,10 @@ static int Lines(const char* s, int width) {
         if (at >= t.size()) break;
         int n = 0;
         size_t i = at, space = std::string::npos;
-        while (i < t.size() && n < width) {
-            if (t[i] == ' ') space = i;
-            ++i;
-            while (i < t.size() && ((unsigned char)t[i] & 0xC0) == 0x80) ++i;
-            ++n;
+        for (; i < t.size(); i = Text_Next(t.c_str() + i) - t.c_str()) {
+            if (t[i] == ' ' || Text_BreakBefore(t.c_str() + at, t.c_str() + i)) space = i;
+            n += Text_Halves(t.c_str() + i, 3);
+            if (n > width * 2) break;
         }
         ++lines;
         at = i < t.size() && space != std::string::npos ? space : i;
@@ -165,10 +172,10 @@ static bool RowFits(const Panel& p, const char* left, const char* right) {
     const float pad = 14.0f * p.u < 8.0f ? 8.0f : 14.0f * p.u, gap = 18.0f * p.u < 16.0f ? 16.0f : 18.0f * p.u;
     const float usable = width - 2.0f * pad;
     const float ls = Clamp(1.75f * p.u, 0.92f, 2.4f), rs = Clamp(1.60f * p.u, 0.88f, 2.2f);
-    float rw = Manager_MeasureTextWidth(Chars(right), rs, p.in.text);
+    float rw = Manager_MeasureTextWidth(Cells(right), rs, p.in.text);
     if (rw > usable * 0.52f) rw = usable * 0.52f;
-    return !Manager_ComputeTextFit(Chars(right), rw + 0.5f, rs, rs * 0.80f, p.in.text).truncated &&
-           !Manager_ComputeTextFit(Chars(left), usable - rw - gap, ls, ls * 0.72f, p.in.text).truncated;
+    return !Manager_ComputeTextFit(Cells(right), rw + 0.5f, rs, rs * 0.80f, p.in.text).truncated &&
+           !Manager_ComputeTextFit(Cells(left), usable - rw - gap, ls, ls * 0.72f, p.in.text).truncated;
 }
 
 static void TestTexts() {

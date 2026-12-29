@@ -353,7 +353,7 @@ static void TestTexts() {
         bool ok = true;
         for (int i = MT_WIFI_STARTING; i <= MT_WIFI_NO_DRIVER; ++i) {
             const char* t = MText((ManagerText)i);
-            ok = ok && (strncmp(t, "WI-FI: ", 7) == 0 || strncmp(t, "WLAN: ", 6) == 0);
+            ok = ok && (strncmp(t, "WI-FI: ", 7) == 0 || strncmp(t, "WLAN: ", 6) == 0 || strncmp(t, "WI-FI\xEF\xBC\x9A", 8) == 0);
         }
         const char* fw = MText(MT_WIFI_FW_MISSING);
         ok = ok && strstr(fw, "AIC8800") && strstr(fw, "ANYLINK") && !strstr(fw, "Usb:");  // se instala solo: no se pide copiarlo

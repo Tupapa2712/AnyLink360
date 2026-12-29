@@ -915,7 +915,7 @@ static void TestReconnectNotificationTexts() {
         ck(txt != NULL && txt[0] != L'\0', "reconnect text present in all languages");
         ck(txt != NULL && wcsstr(txt, L"AnyLink 360") != NULL,
            "reconnect text keeps product name");
-        ck(txt != NULL && wcsstr(txt, L"Bluetooth") != NULL,
+        ck(txt != NULL && (wcsstr(txt, L"Bluetooth") != NULL || wcsstr(txt, L"\x84DD\x7259") != NULL),
            "reconnect text mentions Bluetooth");
     }
     Lang_Set(LANG_EN);

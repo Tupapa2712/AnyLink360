@@ -4,6 +4,7 @@
 #include "anylink_ipc.h"
 #include "build_id.h"
 #include "log_core.h"
+#include "cjk_system.h"
 
 #if defined(ANYLINK_PEERPRESSURE) && ANYLINK_PEERPRESSURE
 static const char kLogVariantName[] = "PeerPressure/pploader";
@@ -698,6 +699,31 @@ void LogError(const char* fmt, ...) {
     va_end(args);
 }
 
+void Cjk_FitConsole(wchar_t* text) {
+#ifdef _XBOX
+    // El idioma de Ajustes de la consola, que decide la fuente. XGetLanguage puede dar otro.
+    static volatile LONG s_lang = -1;
+    LONG lang = s_lang;
+    if (lang < 0) {
+        typedef NTSTATUS (__stdcall *GetSetting_t)(WORD category, WORD setting, PVOID out, WORD cb, PWORD got);
+        HANDLE hKernel = NULL;
+        GetSetting_t get = NULL;
+        DWORD value = 0u;
+        WORD got = 0u;
+        lang = 0;
+        if (XexGetModuleHandle("xboxkrnl.exe", &hKernel) == 0 && hKernel != NULL &&
+            XexGetProcedureAddress(hKernel, 16, &get) == 0 && get != NULL &&     // ExGetXConfigSetting
+            get(3, 9, &value, sizeof(value), &got) >= 0) {                       // usuario, idioma
+            lang = static_cast<LONG>(value & 0xFFu);
+        }
+        InterlockedExchange(&s_lang, lang);
+    }
+    if (lang != CONSOLE_LANG_SCHINESE) Cjk_ToTraditional(text);
+#else
+    (void)text;
+#endif
+}
+
 void ShowConsoleNotification(const wchar_t* message) {
 #ifdef _XBOX
     if (!message || message[0] == L'\0') {
@@ -720,6 +746,7 @@ void ShowConsoleNotification(const wchar_t* message) {
                     dst[i] = message[i];
                 }
                 dst[i] = L'\0';
+                Cjk_FitConsole(dst);
                 pfnNotify(14, 0xFFu, 2, dst, 0);
             }
         }
