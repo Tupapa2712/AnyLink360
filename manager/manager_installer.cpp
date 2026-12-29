@@ -3,6 +3,7 @@
 #include "manager_https.h"
 #include "manager_set.h"
 #include "manager_update.h"
+#include "plugin_screen.h"
 #include "ui_msg.h"
 #include "../src/config_merge.h"
 #include "../src/lang_setting.h"
@@ -1055,6 +1056,99 @@ bool AnyLinkInstaller_ClearSlots(int hackType, int driveMode, unsigned int slotM
     const bool ok = WriteTextFileSafe(iniPath, s_out);
     ManagerLog("[INSTALLER] ClearSlots %s: slots=0x%02X removed=%d ok=%d", iniPath, slotMask, removed, ok ? 1 : 0);
     return ok;
+}
+
+// Da letra a la unidad de ese ini. Las que no estan puestas dejan un enlace que no abre nada.
+static void MountSource(const PluginSource& s) {
+    if (!s.device) return;
+    char link[16];
+    _snprintf(link, sizeof(link) - 1u, "%s", s.path);
+    link[sizeof(link) - 1u] = '\0';
+    char* colon = strchr(link, ':');
+    if (!colon) return;
+    colon[1] = '\0';
+    MountLink(link, s.device);
+}
+
+// Ruta que ve el Manager para lo que lista un ini. known = false: unidad que no se mira. "Usb:"
+// es el primer USB que haya, no siempre el 0.
+static bool ListedFile(const char* value, char* out, size_t cap, bool& known) {
+    Install_ManagerPath(value, out, cap);
+    known = _strnicmp(out, "Hdd1:", 5u) == 0 || (_strnicmp(out, "Usb", 3u) == 0 && out[3] >= '0' && out[3] <= '3' && out[4] == ':');
+    if (!known) return false;
+    if (FileExists(out)) return true;
+    if (_strnicmp(value, "Usb:", 4u) == 0) {
+        for (char d = '1'; d <= '2'; ++d) {
+            out[3] = d;
+            if (FileExists(out)) return true;
+        }
+        out[3] = '0';
+    }
+    return false;
+}
+
+void AnyLinkInstaller_LoadPlugins(unsigned long activeVariant, PluginView& v, int at) {
+    memset(&v, 0, sizeof(v));
+    EnsureAllDriveLinks();
+    const int hack = AnyLinkInstaller_DetectHack(activeVariant, NULL);
+    unsigned int found = 0u;
+    for (int i = 0; i < kPluginSourceCount; ++i) {
+        MountSource(kPluginSources[i]);
+        if (FileExists(kPluginSources[i].path)) found |= 1u << i;
+    }
+    // DashLaunch se queda en memoria y pploader no: si esta, es el quien manda, diga lo que diga
+    // la deteccion. Los del otro cargador se ensenan detras.
+    const bool dash = ModuleLoaded("launch.xex");
+    v.files = PluginSources_Order(found, !dash && hack == ANYLINK_HACK_PEERPRESSURE, v.order);
+    v.rerun = hack == ANYLINK_HACK_ABADAVATAR;
+    if (v.files == 0) {
+        ManagerLog("[PLUGINS] sin launch.ini ni pploader.ini (hack=%d)", hack);
+        return;
+    }
+    v.at = at >= 0 && at < v.files ? at : 0;
+    const PluginSource& src = kPluginSources[v.order[v.at]];
+    char* text = static_cast<char*>(malloc(kPpLoaderIniMax));
+    FileTxnFs fs;
+    v.readable = text && (src.readOnly ? ReadTextFile(src.path, text, kPpLoaderIniMax) && !LaunchIni_IsUtf16(text)
+                                       : PluginSlots_Read(fs, src.path, text) == PSLOT_OK);
+    if (v.readable) v.count = PluginSlots_List(text, v.entry);
+    free(text);
+    ManagerLog("[PLUGINS] %s %d/%d hack=%d dashlaunch=%d leido=%d", src.show, v.at + 1, v.files, hack, dash ? 1 : 0, v.readable ? 1 : 0);
+    for (int i = 0; i < v.count; ++i) {
+        const char* value = v.entry[i].value;
+        if (!value[0]) continue;
+        char path[kIniValueCap + 8u], inner[64];
+        bool known = false;
+        const bool there = ListedFile(value, path, sizeof(path), known);
+        const char* file = value;
+        for (const char* p = value; *p; ++p) if (*p == '\\' || *p == '/' || *p == ':') file = p + 1;
+        v.self[i] = LaunchIni_IsAnyLinkPlugin(value);
+        v.row[i] = v.self[i] ? NULL : PluginTable_Lookup(value);
+        if (there && !v.self[i] && Xex_InternalName(path, inner, sizeof(inner))) {
+            // Archivo renombrado: vale el nombre que lleva dentro.
+            if (LaunchIni_IsAnyLinkPlugin(inner)) { v.self[i] = true; v.row[i] = NULL; }
+            else if (!v.row[i]) v.row[i] = PluginTable_Lookup(inner);
+        }
+        // Solo se dice "cargado" si se ve en memoria: algunos hacen su parche y se descargan.
+        v.badge[i] = static_cast<unsigned char>(file[0] && ModuleLoaded(file) ? PLB_LOADED : known && !there ? PLB_MISSING : PLB_NONE);
+        ManagerLog("[PLUGINS]   plugin%d%s = %s%s", v.entry[i].slot, v.entry[i].off ? " (desactivado)" : "", value,
+                   v.badge[i] == PLB_LOADED ? " [cargado]" : v.badge[i] == PLB_MISSING ? " [no esta el archivo]" : "");
+    }
+}
+
+int AnyLinkInstaller_ChangePlugin(const PluginSource& ini, const PluginEntry& what, int* slot) {
+    int used = 0;
+    PluginSlotsResult r = PSLOT_WRITE;
+    if (!ini.readOnly) {
+        EnsureAllDriveLinks();
+        MountSource(ini);
+        FileTxnFs fs;
+        r = PluginSlots_Apply(fs, ini.path, what, &used);
+    }
+    ManagerLog("[PLUGINS] %s: %s plugin%d = %s (slot %d) resultado=%d", ini.show, what.off ? "reactivar" : "desactivar",
+               what.slot, what.value, used, static_cast<int>(r));
+    if (slot) *slot = used;
+    return r;
 }
 
 bool AnyLinkInstaller_Start(const AnyLinkInstallerOptions& opts) {

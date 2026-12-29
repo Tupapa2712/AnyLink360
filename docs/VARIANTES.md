@@ -41,7 +41,13 @@ Fuentes:
 - **Parches.** Los del conjunto xeBuild/freeBOOT, en hipervisor y kernel. XeUnshackle dice aplicar esos
   mismos [XU].
 - **Plugins.** DashLaunch lee `launch.ini` y carga `plugin1` a `plugin5`. La versión 3.21 es la última
-  para 17559 [CM]. Orden exacto de búsqueda en unidades y momento exacto de carga: **no confirmado**.
+  para 17559 [CM]. Usa el primer `launch.ini` que encuentra: USB 0, 1 y 2, disco duro, memoria interna,
+  MMC y unidades de memoria (leído en el `launch.xex` que carga XeUnshackle). Las notas de la 2.x ponen
+  la flash al final; en la 3.x, y el momento exacto de carga: **no confirmado**. pploader 1.2 mira
+  `Usb:\pploader.ini` y luego `Hdd:\pploader.ini` (su código fuente).
+- **Desactivar plugins.** Manager > Configuración > Plugins de la consola (`manager\plugin_slots.h`): la línea
+  pasa a `;AnyLink-off pluginN = ...` y el slot queda vacío. Copia del ini en `<ini>.anylink.bak`. No escribe
+  en la flash. **Sin verificar en consola.**
 - **Memoria e hilos.** El plugin va a su base fija; AnyLink pide 0x91D00000 y su imagen no puede pasar
   de 0x200000 [AL, `xex.xml` y `.bat`]. Cuánta memoria de sistema queda libre: **no confirmado**.
 - **Qué lo rompe.** Escribir en la NAND, dos plugins que se cargan en la misma base (GodStixTools usa

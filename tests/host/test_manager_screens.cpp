@@ -626,6 +626,9 @@ SCENE(CloudOnce) { Cloud(a); a.m_cloudScreen.m_state = 2ul; }
 SCENE(Devices) { Go(a, SCREEN_DEVICES); a.m_devices.m_state = 0x80053425ul; a.m_devices.m_cursor = 1; a.m_devices.m_ask = false; }
 SCENE(DevicesAsk) { Devices(a); a.m_devices.m_ask = a.m_devices.m_pad = true; a.m_devices.m_yes = false; }
 SCENE(DevicesOn) { Devices(a); a.m_devices.m_state = 0xC0011123ul; }
+SCENE(Plugins) { Go(a, SCREEN_PLUGINS); a.m_plugins = PluginScreen(); a.m_plugins.Open(a.m_pluginHost); a.m_plugins.m_cursor = 1; }
+SCENE(PluginsAsk) { Plugins(a); a.m_plugins.m_cursor = 0; a.m_plugins.m_ask = true; }
+SCENE(PluginsDone) { Plugins(a); a.m_plugins.m_changed = true; }
 SCENE(OskPass) {
     Go(a, SCREEN_WIFI);
     a.m_wifiReq.ssidLen = 6;
@@ -654,7 +657,7 @@ static const Scene kScenes[] = {
     S(Cloud), S(CloudTest), S(OskPass), S(OskSsid), S(CloudOnce), S(ProfilesPad), S(ProfilesPadTest), S(PadWizPad), S(RemapWizard), S(RemapCapture), S(KbmWizard),
     S(MousehookList), S(Inst3Slot),
 #ifndef HASH_ONLY
-    S(ConfigScreen), S(ConfigSounds), S(ScreenTrial), S(Devices), S(DevicesAsk), S(DevicesOn),
+    S(ConfigScreen), S(ConfigSounds), S(ScreenTrial), S(Devices), S(DevicesAsk), S(DevicesOn), S(Plugins), S(PluginsAsk), S(PluginsDone),
 #endif
 };
 enum { SCENES = sizeof(kScenes) / sizeof(kScenes[0]) };

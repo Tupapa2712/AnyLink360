@@ -1157,6 +1157,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Closing the devices. The console restarts now.", // MT_DV_CLOSING
         L"MANAGER SOUNDS", // MT_CFG_SOUNDS
         L"SOUND VOLUME", // MT_CFG_SOUND_VOLUME
+        L"CONSOLE PLUGINS", // MT_PL_TITLE
+        L"LOADED", // MT_PL_LOADED
+        L"DISABLED", // MT_PL_OFF
+        L"NO FILE", // MT_PL_MISSING
+        L"%s reads this file when the console starts.", // MT_PL_READS
+        L"Not in use: %s is read first.", // MT_PL_SHADOW
+        L"No launch.ini or pploader.ini was found on the hard drive, USB or memory units. If yours is on a USB drive, plug it in and open this screen again.", // MT_PL_NONE
+        L"A disables the selected plugin, or enables it again. Its file is not deleted.", // MT_PL_HELP
+        L"Disable this plugin? It stays in this list so you can enable it again, and a copy of the ini is saved as .anylink.bak. Applies on restart.", // MT_PL_ASK_OFF
+        L"Enable this plugin again? It returns to its slot, or to the first free one. Applies on restart.", // MT_PL_ASK_ON
+        L"This is AnyLink. After restarting, its controllers, Bluetooth and network will not work: keep an Xbox 360 controller at hand. To enable it again, open this Manager and come back to this screen.", // MT_PL_ASK_SELF
+        L"YES, DISABLE", // MT_PL_YES_OFF
+        L"YES, ENABLE", // MT_PL_YES_ON
+        L"Saved. It applies when the console restarts.", // MT_PL_DONE
+        L"With ABadAvatar or XeUnshackle, run the exploit again after restarting.", // MT_PL_RERUN
+        L"This launch.ini is in the console's internal flash and AnyLink does not write there. Change it with DashLaunch.", // MT_PL_FLASH
+        L"The file changed since it was read. Nothing was touched; check the list and try again.", // MT_PL_E_CHANGED
+        L"All 5 slots are in use. Disable another plugin first.", // MT_PL_E_FULL
+        L"This ini cannot be read or edited safely: damaged, UTF-16 or larger than 16 KB. Nothing was touched.", // MT_PL_E_READ
+        L"The change could not be saved. Check that the drive has free space and is not write-protected.", // MT_PL_E_WRITE
     },
     // ---------------------------------------------------------------- ES
     {
@@ -2306,6 +2326,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Cerrando los dispositivos. La consola se reinicia ya.", // MT_DV_CLOSING
         L"SONIDOS DEL MANAGER", // MT_CFG_SOUNDS
         L"VOLUMEN DE LOS SONIDOS", // MT_CFG_SOUND_VOLUME
+        L"PLUGINS DE LA CONSOLA", // MT_PL_TITLE
+        L"CARGADO", // MT_PL_LOADED
+        L"DESACTIVADO", // MT_PL_OFF
+        L"SIN ARCHIVO", // MT_PL_MISSING
+        L"%s lee este archivo al encender.", // MT_PL_READS
+        L"No se usa: antes se lee %s.", // MT_PL_SHADOW
+        L"No hay ningún launch.ini ni pploader.ini en el disco, los USB o las memorias. Si el tuyo está en un USB, conéctalo y vuelve a abrir esta pantalla.", // MT_PL_NONE
+        L"A desactiva el plugin elegido o lo vuelve a activar. Su archivo no se borra.", // MT_PL_HELP
+        L"¿Desactivar este plugin? Se queda en esta lista para volver a activarlo y se guarda una copia del ini como .anylink.bak. Se aplica al reiniciar.", // MT_PL_ASK_OFF
+        L"¿Volver a activar este plugin? Vuelve a su slot o, si está ocupado, al primero libre. Se aplica al reiniciar.", // MT_PL_ASK_ON
+        L"Es AnyLink. Al reiniciar dejan de funcionar sus mandos, Bluetooth y red: ten a mano un mando de Xbox 360. Para volver a activarlo, abre este Manager y entra en esta pantalla.", // MT_PL_ASK_SELF
+        L"SÍ, DESACTIVAR", // MT_PL_YES_OFF
+        L"SÍ, ACTIVAR", // MT_PL_YES_ON
+        L"Guardado. Se aplica al reiniciar la consola.", // MT_PL_DONE
+        L"Con ABadAvatar o XeUnshackle, repite el exploit después de reiniciar.", // MT_PL_RERUN
+        L"Este launch.ini está en la memoria flash de la consola y AnyLink no escribe ahí. Cámbialo con DashLaunch.", // MT_PL_FLASH
+        L"El archivo cambió desde que se leyó. No se tocó nada; revisa la lista y repite.", // MT_PL_E_CHANGED
+        L"Los 5 slots están ocupados. Desactiva antes otro plugin.", // MT_PL_E_FULL
+        L"Este ini no se puede leer o editar con seguridad: dañado, en UTF-16 o de más de 16 KB. No se tocó nada.", // MT_PL_E_READ
+        L"No se pudo guardar el cambio. Mira que la unidad tenga espacio y no esté protegida contra escritura.", // MT_PL_E_WRITE
     },
     // ---------------------------------------------------------------- PT
     {
@@ -3455,6 +3495,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"A fechar os dispositivos. A consola reinicia já.", // MT_DV_CLOSING
         L"SONS DO MANAGER", // MT_CFG_SOUNDS
         L"VOLUME DOS SONS", // MT_CFG_SOUND_VOLUME
+        L"PLUGINS DA CONSOLA", // MT_PL_TITLE
+        L"CARREGADO", // MT_PL_LOADED
+        L"DESATIVADO", // MT_PL_OFF
+        L"SEM FICHEIRO", // MT_PL_MISSING
+        L"O %s lê este ficheiro ao ligar.", // MT_PL_READS
+        L"Não é usado: antes é lido %s.", // MT_PL_SHADOW
+        L"Não há nenhum launch.ini nem pploader.ini no disco, nos USB ou nas memórias. Se o teu está num USB, liga-o e volta a abrir este ecrã.", // MT_PL_NONE
+        L"A desativa o plugin escolhido ou volta a ativá-lo. O ficheiro não é apagado.", // MT_PL_HELP
+        L"Desativar este plugin? Fica nesta lista para o voltares a ativar e é guardada uma cópia do ini como .anylink.bak. Aplica-se ao reiniciar.", // MT_PL_ASK_OFF
+        L"Voltar a ativar este plugin? Regressa ao seu slot ou, se estiver ocupado, ao primeiro livre. Aplica-se ao reiniciar.", // MT_PL_ASK_ON
+        L"É o AnyLink. Ao reiniciar, os seus comandos, Bluetooth e rede deixam de funcionar: tem à mão um comando Xbox 360. Para o voltares a ativar, abre este Manager e entra neste ecrã.", // MT_PL_ASK_SELF
+        L"SIM, DESATIVAR", // MT_PL_YES_OFF
+        L"SIM, ATIVAR", // MT_PL_YES_ON
+        L"Guardado. Aplica-se ao reiniciar a consola.", // MT_PL_DONE
+        L"Com ABadAvatar ou XeUnshackle, repete o exploit depois de reiniciar.", // MT_PL_RERUN
+        L"Este launch.ini está na memória flash da consola e o AnyLink não escreve aí. Altera-o com o DashLaunch.", // MT_PL_FLASH
+        L"O ficheiro mudou desde que foi lido. Nada foi alterado; vê a lista e repete.", // MT_PL_E_CHANGED
+        L"Os 5 slots estão ocupados. Desativa antes outro plugin.", // MT_PL_E_FULL
+        L"Este ini não pode ser lido ou editado com segurança: danificado, em UTF-16 ou com mais de 16 KB. Nada foi alterado.", // MT_PL_E_READ
+        L"Não foi possível guardar a alteração. Verifica se a unidade tem espaço e não está protegida contra escrita.", // MT_PL_E_WRITE
     },
     // ---------------------------------------------------------------- FR
     {
@@ -4604,6 +4664,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Fermeture des appareils. La console redémarre.", // MT_DV_CLOSING
         L"SONS DU MANAGER", // MT_CFG_SOUNDS
         L"VOLUME DES SONS", // MT_CFG_SOUND_VOLUME
+        L"PLUGINS DE LA CONSOLE", // MT_PL_TITLE
+        L"CHARGÉ", // MT_PL_LOADED
+        L"DÉSACTIVÉ", // MT_PL_OFF
+        L"SANS FICHIER", // MT_PL_MISSING
+        L"%s lit ce fichier au démarrage.", // MT_PL_READS
+        L"Non utilisé : %s est lu avant.", // MT_PL_SHADOW
+        L"Aucun launch.ini ni pploader.ini sur le disque, les clés USB ou les unités mémoire. Si le vôtre est sur une clé USB, branchez-la et rouvrez cet écran.", // MT_PL_NONE
+        L"A désactive le plugin choisi ou le réactive. Son fichier n'est pas supprimé.", // MT_PL_HELP
+        L"Désactiver ce plugin ? Il reste dans cette liste pour le réactiver et une copie du ini est gardée en .anylink.bak. Appliqué au redémarrage.", // MT_PL_ASK_OFF
+        L"Réactiver ce plugin ? Il reprend son slot ou, s'il est occupé, le premier libre. Appliqué au redémarrage.", // MT_PL_ASK_ON
+        L"C'est AnyLink. Au redémarrage, ses manettes, le Bluetooth et le réseau ne marcheront plus : gardez une manette Xbox 360. Pour le réactiver, ouvrez ce Manager et revenez à cet écran.", // MT_PL_ASK_SELF
+        L"OUI, DÉSACTIVER", // MT_PL_YES_OFF
+        L"OUI, ACTIVER", // MT_PL_YES_ON
+        L"Enregistré. Appliqué au redémarrage de la console.", // MT_PL_DONE
+        L"Avec ABadAvatar ou XeUnshackle, relancez l'exploit après le redémarrage.", // MT_PL_RERUN
+        L"Ce launch.ini est dans la mémoire flash de la console et AnyLink n'y écrit pas. Modifiez-le avec DashLaunch.", // MT_PL_FLASH
+        L"Le fichier a changé depuis sa lecture. Rien n'a été modifié ; vérifiez la liste et recommencez.", // MT_PL_E_CHANGED
+        L"Les 5 slots sont occupés. Désactivez d'abord un autre plugin.", // MT_PL_E_FULL
+        L"Ce ini ne peut pas être lu ou modifié sans risque : abîmé, en UTF-16 ou de plus de 16 Ko. Rien n'a été modifié.", // MT_PL_E_READ
+        L"Impossible d'enregistrer. Vérifiez que l'unité a de la place et n'est pas protégée en écriture.", // MT_PL_E_WRITE
     },
     // ---------------------------------------------------------------- RU
     {
@@ -5753,6 +5833,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Устройства закрываются. Консоль перезагружается.", // MT_DV_CLOSING
         L"ЗВУКИ MANAGER", // MT_CFG_SOUNDS
         L"ГРОМКОСТЬ ЗВУКОВ", // MT_CFG_SOUND_VOLUME
+        L"ПЛАГИНЫ КОНСОЛИ", // MT_PL_TITLE
+        L"ЗАГРУЖЕН", // MT_PL_LOADED
+        L"ОТКЛЮЧЁН", // MT_PL_OFF
+        L"НЕТ ФАЙЛА", // MT_PL_MISSING
+        L"%s читает этот файл при запуске.", // MT_PL_READS
+        L"Не используется: сначала читается %s.", // MT_PL_SHADOW
+        L"На диске, USB и картах памяти нет launch.ini или pploader.ini. Если он на USB, подключите накопитель и откройте этот экран снова.", // MT_PL_NONE
+        L"A отключает выбранный плагин или включает его снова. Файл не удаляется.", // MT_PL_HELP
+        L"Отключить этот плагин? Он останется в списке, его можно включить снова. Копия ini сохраняется как .anylink.bak. Применится после перезапуска.", // MT_PL_ASK_OFF
+        L"Включить этот плагин снова? Он вернётся в свой слот или в первый свободный. Применится после перезапуска.", // MT_PL_ASK_ON
+        L"Это AnyLink. После перезапуска его геймпады, Bluetooth и сеть работать не будут: держите под рукой геймпад Xbox 360. Чтобы включить его снова, откройте Manager и этот экран.", // MT_PL_ASK_SELF
+        L"ДА, ОТКЛЮЧИТЬ", // MT_PL_YES_OFF
+        L"ДА, ВКЛЮЧИТЬ", // MT_PL_YES_ON
+        L"Сохранено. Применится после перезапуска консоли.", // MT_PL_DONE
+        L"С ABadAvatar или XeUnshackle запустите эксплойт снова после перезапуска.", // MT_PL_RERUN
+        L"Этот launch.ini находится во флеш-памяти консоли, AnyLink туда не пишет. Измените его в DashLaunch.", // MT_PL_FLASH
+        L"Файл изменился после чтения. Ничего не изменено; проверьте список и повторите.", // MT_PL_E_CHANGED
+        L"Все 5 слотов заняты. Сначала отключите другой плагин.", // MT_PL_E_FULL
+        L"Этот ini нельзя безопасно прочитать или изменить: повреждён, в UTF-16 или больше 16 КБ. Ничего не изменено.", // MT_PL_E_READ
+        L"Не удалось сохранить изменение. Проверьте место на накопителе и защиту от записи.", // MT_PL_E_WRITE
     },
     // ---------------------------------------------------------------- PL
     {
@@ -6902,6 +7002,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Zamykanie urządzeń. Konsola uruchamia się ponownie.", // MT_DV_CLOSING
         L"DŹWIĘKI MANAGERA", // MT_CFG_SOUNDS
         L"GŁOŚNOŚĆ DŹWIĘKÓW", // MT_CFG_SOUND_VOLUME
+        L"PLUGINY KONSOLI", // MT_PL_TITLE
+        L"WCZYTANY", // MT_PL_LOADED
+        L"WYŁĄCZONY", // MT_PL_OFF
+        L"BRAK PLIKU", // MT_PL_MISSING
+        L"%s czyta ten plik przy starcie.", // MT_PL_READS
+        L"Nieużywany: najpierw czytany jest %s.", // MT_PL_SHADOW
+        L"Na dysku, USB i kartach pamięci nie ma launch.ini ani pploader.ini. Jeśli masz go na USB, podłącz nośnik i otwórz ten ekran ponownie.", // MT_PL_NONE
+        L"A wyłącza wybrany plugin albo włącza go ponownie. Plik nie jest usuwany.", // MT_PL_HELP
+        L"Wyłączyć ten plugin? Zostanie na liście i można go włączyć ponownie, a kopia ini trafi do .anylink.bak. Zadziała po restarcie.", // MT_PL_ASK_OFF
+        L"Włączyć ten plugin ponownie? Wróci do swojego slotu albo do pierwszego wolnego. Zadziała po restarcie.", // MT_PL_ASK_ON
+        L"To jest AnyLink. Po restarcie jego pady, Bluetooth i sieć przestaną działać: miej pod ręką pad Xbox 360. Aby go włączyć, otwórz ten Manager i wróć na ten ekran.", // MT_PL_ASK_SELF
+        L"TAK, WYŁĄCZ", // MT_PL_YES_OFF
+        L"TAK, WŁĄCZ", // MT_PL_YES_ON
+        L"Zapisano. Zadziała po restarcie konsoli.", // MT_PL_DONE
+        L"Z ABadAvatar lub XeUnshackle uruchom exploit ponownie po restarcie.", // MT_PL_RERUN
+        L"Ten launch.ini jest w pamięci flash konsoli i AnyLink tam nie zapisuje. Zmień go w DashLaunch.", // MT_PL_FLASH
+        L"Plik zmienił się od odczytu. Nic nie zmieniono; sprawdź listę i ponów.", // MT_PL_E_CHANGED
+        L"Wszystkie 5 slotów jest zajętych. Najpierw wyłącz inny plugin.", // MT_PL_E_FULL
+        L"Tego ini nie da się bezpiecznie odczytać ani zmienić: uszkodzony, w UTF-16 lub większy niż 16 KB. Nic nie zmieniono.", // MT_PL_E_READ
+        L"Nie udało się zapisać zmiany. Sprawdź wolne miejsce i ochronę przed zapisem.", // MT_PL_E_WRITE
     },
     // ---------------------------------------------------------------- DE
     {
@@ -8051,6 +8171,26 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Geräte werden geschlossen. Die Konsole startet jetzt neu.", // MT_DV_CLOSING
         L"MANAGER-TÖNE", // MT_CFG_SOUNDS
         L"LAUTSTÄRKE DER TÖNE", // MT_CFG_SOUND_VOLUME
+        L"KONSOLEN-PLUGINS", // MT_PL_TITLE
+        L"GELADEN", // MT_PL_LOADED
+        L"DEAKTIVIERT", // MT_PL_OFF
+        L"DATEI FEHLT", // MT_PL_MISSING
+        L"%s liest diese Datei beim Start.", // MT_PL_READS
+        L"Nicht benutzt: %s wird zuerst gelesen.", // MT_PL_SHADOW
+        L"Auf Festplatte, USB und Speichereinheiten gibt es keine launch.ini oder pploader.ini. Liegt sie auf einem USB-Stick, schließe ihn an und öffne diese Seite erneut.", // MT_PL_NONE
+        L"A deaktiviert das gewählte Plugin oder aktiviert es wieder. Die Datei wird nicht gelöscht.", // MT_PL_HELP
+        L"Dieses Plugin deaktivieren? Es bleibt in der Liste und lässt sich wieder aktivieren. Eine Kopie der ini wird als .anylink.bak gesichert. Gilt nach dem Neustart.", // MT_PL_ASK_OFF
+        L"Dieses Plugin wieder aktivieren? Es kommt in seinen Slot oder in den ersten freien. Gilt nach dem Neustart.", // MT_PL_ASK_ON
+        L"Das ist AnyLink. Nach dem Neustart gehen seine Controller, Bluetooth und Netzwerk nicht mehr: Halte einen Xbox-360-Controller bereit. Zum Aktivieren öffne diesen Manager und diese Seite.", // MT_PL_ASK_SELF
+        L"JA, DEAKTIVIEREN", // MT_PL_YES_OFF
+        L"JA, AKTIVIEREN", // MT_PL_YES_ON
+        L"Gespeichert. Gilt nach dem Neustart der Konsole.", // MT_PL_DONE
+        L"Bei ABadAvatar oder XeUnshackle den Exploit nach dem Neustart erneut ausführen.", // MT_PL_RERUN
+        L"Diese launch.ini liegt im Flash-Speicher der Konsole, dort schreibt AnyLink nicht. Ändere sie mit DashLaunch.", // MT_PL_FLASH
+        L"Die Datei wurde seit dem Lesen geändert. Nichts wurde angefasst; prüfe die Liste und wiederhole.", // MT_PL_E_CHANGED
+        L"Alle 5 Slots sind belegt. Deaktiviere zuerst ein anderes Plugin.", // MT_PL_E_FULL
+        L"Diese ini lässt sich nicht sicher lesen oder ändern: beschädigt, UTF-16 oder größer als 16 KB. Nichts wurde angefasst.", // MT_PL_E_READ
+        L"Die Änderung konnte nicht gespeichert werden. Prüfe freien Platz und Schreibschutz des Laufwerks.", // MT_PL_E_WRITE
     }
 };
 

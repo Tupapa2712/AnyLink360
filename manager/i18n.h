@@ -1184,6 +1184,27 @@ enum ManagerText {
     // Sonidos del Manager
     MT_CFG_SOUNDS,
     MT_CFG_SOUND_VOLUME,
+    // Plugins de la consola (plugin_screen.cpp)
+    MT_PL_TITLE,
+    MT_PL_LOADED,
+    MT_PL_OFF,
+    MT_PL_MISSING,
+    MT_PL_READS,
+    MT_PL_SHADOW,
+    MT_PL_NONE,
+    MT_PL_HELP,
+    MT_PL_ASK_OFF,
+    MT_PL_ASK_ON,
+    MT_PL_ASK_SELF,
+    MT_PL_YES_OFF,
+    MT_PL_YES_ON,
+    MT_PL_DONE,
+    MT_PL_RERUN,
+    MT_PL_FLASH,
+    MT_PL_E_CHANGED,
+    MT_PL_E_FULL,
+    MT_PL_E_READ,
+    MT_PL_E_WRITE,
     MT_COUNT
 };
 

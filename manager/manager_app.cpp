@@ -18,6 +18,7 @@
 #include "wizard_wifi.h"
 #include "backup_screen.h"
 #include "device_screen.h"
+#include "plugin_screen.h"
 #include "../src/dev_restart.h"
 #include "cloud_screen.h"
 #include "manager_layout.h"
@@ -348,7 +349,8 @@ SCREEN_SPEEDTEST = 15,
     SCREEN_WIWIZ = 27,      // asistente de Wi-Fi
     SCREEN_BACKUP = 28,     // respaldo y restauracion, dentro de Configuracion
     SCREEN_CLOUD = 29,      // modo Cloud, dentro de Configuracion
-    SCREEN_DEVICES = 30     // reiniciar dispositivos, dentro de Configuracion
+    SCREEN_DEVICES = 30,    // reiniciar dispositivos, dentro de Configuracion
+    SCREEN_PLUGINS = 31     // plugins de launch.ini o pploader.ini, dentro de Configuracion
 };
 
 static DWORD WithAlpha(DWORD col, DWORD a) {
@@ -748,6 +750,7 @@ public:
         m_backupHost.app = this;
         m_cloudHost.app = this;
         m_deviceHost.app = this;
+        m_pluginHost.app = this;
         m_rebootMs = m_busyMs = 0u;
         m_soundsOn = true;
         m_soundVolume = UISND_VOLUME_DEFAULT;
@@ -1298,7 +1301,7 @@ enum CfgItemId {
     CFG_SAVE = 0, CFG_RECONNECT, CFG_FORGET, CFG_IPC, CFG_LANG,
     CFG_THEME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED, CFG_DS4_AUDIO,
     CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_FACTORY, CFG_INSTALLER, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT,
-    CFG_REPAIR, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_KEYBOARD, CFG_BACKUP, CFG_ASPECT, CFG_TEXT_SIZE, CFG_DEVICES, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_ITEM_COUNT
+    CFG_REPAIR, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_KEYBOARD, CFG_BACKUP, CFG_ASPECT, CFG_TEXT_SIZE, CFG_DEVICES, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_PLUGINS, CFG_ITEM_COUNT
     };
 
     const char* WirelessStateLabel() const {
@@ -1449,22 +1452,22 @@ enum CfgItemId {
         return (i < 12) ? kSimple[i] : CTRL_DISCONNECT;
     }
 
-    int CfgItemCount() const { return m_advancedMode ? 29 : 24; }
+    int CfgItemCount() const { return m_advancedMode ? 30 : 25; }
 
     CfgItemId CfgItemAt(int i) const {
-        static const CfgItemId kFull[29] = {
-            CFG_INSTALLER, CFG_REPAIR, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_SAVE, CFG_RECONNECT, CFG_FORGET, CFG_IPC,
+        static const CfgItemId kFull[30] = {
+            CFG_INSTALLER, CFG_REPAIR, CFG_PLUGINS, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_SAVE, CFG_RECONNECT, CFG_FORGET, CFG_IPC,
             CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE,
             CFG_ADVANCED, CFG_DS4_AUDIO, CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_FACTORY,
             CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT
         };
-        static const CfgItemId kSimple[24] = {
-            CFG_INSTALLER, CFG_REPAIR, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED,
+        static const CfgItemId kSimple[25] = {
+            CFG_INSTALLER, CFG_REPAIR, CFG_PLUGINS, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED,
             CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_SAVE, CFG_FACTORY, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT
         };
         if (i < 0) i = 0;
-        if (m_advancedMode) return (i < 29) ? kFull[i] : CFG_EXIT;
-        return (i < 24) ? kSimple[i] : CFG_EXIT;
+        if (m_advancedMode) return (i < 30) ? kFull[i] : CFG_EXIT;
+        return (i < 25) ? kSimple[i] : CFG_EXIT;
     }
 
     void ClampModeCursors() {
@@ -3355,7 +3358,7 @@ enum CfgItemId {
             m_screen == SCREEN_REMAP || m_screen == SCREEN_KBM || m_screen == SCREEN_MOUSEHOOK ||
             m_screen == SCREEN_DEVREPORT || m_screen == SCREEN_PERIPH || m_screen == SCREEN_PADS || m_screen == SCREEN_PADWIZ ||
             m_screen == SCREEN_PROFILES || m_screen == SCREEN_BTWIZ || m_screen == SCREEN_WIWIZ ||
-            m_screen == SCREEN_BACKUP || m_screen == SCREEN_CLOUD || m_screen == SCREEN_DEVICES) {
+            m_screen == SCREEN_BACKUP || m_screen == SCREEN_CLOUD || m_screen == SCREEN_DEVICES || m_screen == SCREEN_PLUGINS) {
             return false;
         }
         AnyLinkStartupUpdateInfo info;
@@ -3430,6 +3433,10 @@ enum CfgItemId {
         }
         if (m_screen == SCREEN_DEVICES) {
             UpdateDevices(in);
+            return;
+        }
+        if (m_screen == SCREEN_PLUGINS) {
+            UpdatePlugins(in);
             return;
         }
         if (m_screen == SCREEN_LAYOUTS) {
@@ -4437,6 +4444,14 @@ enum CfgItemId {
                 } else {
                     ShowToast(MText(MT_TOAST_PLUGIN_MISSING));
                 }
+            } else if (item == CFG_PLUGINS && in.pressA) {
+                if (AnyLinkFirmware_IsBusy() || AnyLinkUpdate_IsBusy() || AnyLinkInstaller_IsBusy()) {
+                    ShowToast(MText(MT_WAIT_OPERATION));
+                } else {
+                    m_plugins.Open(m_pluginHost);
+                    m_screen = SCREEN_PLUGINS;
+                    m_lastSubScreen = SCREEN_PLUGINS;
+                }
             } else if (item == CFG_BACKUP && in.pressA) {
                 m_screen = SCREEN_BACKUP;
                 m_lastSubScreen = SCREEN_BACKUP;
@@ -5030,7 +5045,7 @@ enum CfgItemId {
         const bool fullWidthSub = (activeSub == SCREEN_INSTALLER || activeSub == SCREEN_TESTER || activeSub == SCREEN_PADWIZ ||
                                    activeSub == SCREEN_PROFILES || activeSub == SCREEN_BTWIZ || activeSub == SCREEN_WIWIZ ||
                                    activeSub == SCREEN_BACKUP || activeSub == SCREEN_CLOUD ||
-                                   activeSub == SCREEN_DEVICES);
+                                   activeSub == SCREEN_DEVICES || activeSub == SCREEN_PLUGINS);
         float leftFrac = is4x3 ? 0.28f : 0.33f;
         float gapW     = safeW * 0.025f;
         float leftColW = safeW * leftFrac;
@@ -5176,6 +5191,7 @@ enum CfgItemId {
         else if (activeSub == SCREEN_BACKUP)    title = MText(MT_BK_TITLE);
         else if (activeSub == SCREEN_CLOUD)     title = MText(MT_CLOUD_MODE_LABEL);
         else if (activeSub == SCREEN_DEVICES)   title = MText(MT_DV_TITLE);
+        else if (activeSub == SCREEN_PLUGINS)   title = MText(MT_PL_TITLE);
         else if (activeSub == SCREEN_ADVSET)    title = MText(MT_CFG_ADV_HDR);
         else if (activeSub == SCREEN_REPORT)    title = MText(MT_REPORT_TITLE);
         else if (activeSub == SCREEN_WIFI)      title = MText(m_wifiPage == WIFI_PAGE_SAVED ? MT_WIFI_SAVED_NETS : MT_WIFI_TITLE);
@@ -5251,6 +5267,8 @@ enum CfgItemId {
             m_cloudScreen.Draw(m_renderer, PadColors(), box.x, box.y, box.w, box.h);
         } else if (activeSub == SCREEN_DEVICES) {
             m_devices.Draw(m_renderer, PadColors(), box.x, box.y, box.w, box.h);
+        } else if (activeSub == SCREEN_PLUGINS) {
+            m_plugins.Draw(m_renderer, PadColors(), box.x, box.y, box.w, box.h);
         } else if (activeSub == SCREEN_ADVSET) {
             RenderSubAdvSettings(px, py, pw, ph);
         } else if (activeSub == SCREEN_REPORT) {
@@ -5277,7 +5295,7 @@ enum CfgItemId {
                                (activeSub == SCREEN_PROFILES && m_profiles.Testing()) ||
                                (activeSub == SCREEN_BTWIZ && m_btWiz.Testing());
         const bool linkWiz = activeSub == SCREEN_BTWIZ || activeSub == SCREEN_WIWIZ || activeSub == SCREEN_BACKUP ||
-                             activeSub == SCREEN_CLOUD || activeSub == SCREEN_DEVICES;
+                             activeSub == SCREEN_CLOUD || activeSub == SCREEN_DEVICES || activeSub == SCREEN_PLUGINS;
         if (activeSub != SCREEN_TESTER && !padWizRun &&
             !(activeSub == SCREEN_UPDATE && AnyLinkUpdate_IsBusy()) &&
             !(activeSub == SCREEN_FIRMWARE && AnyLinkFirmware_IsBusy()) &&
@@ -6825,6 +6843,10 @@ enum CfgItemId {
                     break;
                 case CFG_DEVICES:
                     label = MText(MT_DV_TITLE);
+                    badge = MText(MT_PRESS_A);
+                    break;
+                case CFG_PLUGINS:
+                    label = MText(MT_PL_TITLE);
                     badge = MText(MT_PRESS_A);
                     break;
                 case CFG_BACKUP:
@@ -9174,7 +9196,8 @@ enum CfgItemId {
     ManagerText WizardPrompt(int screen, char button) const {
         return screen == SCREEN_BTWIZ ? m_btWiz.Prompt(button) : screen == SCREEN_WIWIZ ? m_wiWiz.Prompt(button)
              : screen == SCREEN_CLOUD ? m_cloudScreen.Prompt(button)
-             : screen == SCREEN_DEVICES ? m_devices.Prompt(button) : m_backup.Prompt(button);
+             : screen == SCREEN_DEVICES ? m_devices.Prompt(button)
+             : screen == SCREEN_PLUGINS ? m_plugins.Prompt(button) : m_backup.Prompt(button);
     }
 
     // --- Respaldo y restauracion
@@ -9275,6 +9298,33 @@ enum CfgItemId {
         else if (k.a) m_uiAudio.PlayClick();
         else if (k.b) m_uiAudio.PlayBack();
         if (!m_devices.Update(m_deviceHost, k)) {
+            m_screen = SCREEN_CONFIG;
+            m_lastSubScreen = SCREEN_CONFIG;
+        }
+    }
+
+    // --- Plugins de la consola
+
+    class PluginBridge : public PluginHost {
+    public:
+        ManagerApp* app;
+        PluginBridge() : app(NULL) {}
+        virtual void Load(PluginView& v, int at) { AnyLinkInstaller_LoadPlugins(app->ActivePluginVariantForInstaller(), v, at); }
+        virtual PluginSlotsResult Change(const PluginSource& ini, const PluginEntry& what, int* slot) {
+            const int r = AnyLinkInstaller_ChangePlugin(ini, what, slot);
+            if (r == PSLOT_OK) app->ShowToast(MText(MT_TOAST_SAVED));
+            return static_cast<PluginSlotsResult>(r);
+        }
+        virtual void Reboot() { app->RebootConsole(); }
+    };
+    friend class PluginBridge;
+
+    void UpdatePlugins(const InputState& in) {
+        const PadKeys k = { in.up, in.down, in.left, in.right, in.pressA, in.pressB, in.pressX, in.pressY };
+        if (k.up || k.down || k.left || k.right) m_uiAudio.PlayMove();
+        else if (k.a || k.x) m_uiAudio.PlayClick();
+        else if (k.b) m_uiAudio.PlayBack();
+        if (!m_plugins.Update(m_pluginHost, k)) {
             m_screen = SCREEN_CONFIG;
             m_lastSubScreen = SCREEN_CONFIG;
         }
@@ -10419,6 +10469,8 @@ enum CfgItemId {
     CloudScreen   m_cloudScreen;
     DeviceBridge  m_deviceHost;
     DeviceScreen  m_devices;
+    PluginBridge  m_pluginHost;
+    PluginScreen  m_plugins;
     unsigned      m_rebootMs;       // cerrando los dispositivos para reiniciar; 0 = no
     unsigned      m_busyMs;         // ultimo aviso al plugin de que se esta copiando; 0 = no
     ProfileScreen m_profiles;

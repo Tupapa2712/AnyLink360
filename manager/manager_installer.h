@@ -147,6 +147,14 @@ void AnyLinkInstaller_DismissStartupUpdate();
 bool AnyLinkInstaller_ClearSlots(int hackType, int driveMode, unsigned int slotMask,
                                          int* outRemoved, char* outIniPath, size_t iniCap);
 
+// "Plugins de la consola" (plugin_screen.h): los inis que hay y lo que lista el numero 'at'.
+struct PluginView;
+struct PluginSource;
+struct PluginEntry;
+void AnyLinkInstaller_LoadPlugins(unsigned long activeVariant, PluginView& v, int at);
+// Desactiva o reactiva esa entrada. Devuelve un PluginSlotsResult.
+int  AnyLinkInstaller_ChangePlugin(const PluginSource& ini, const PluginEntry& what, int* slot);
+
 // Inicia la instalacion completa en un hilo en segundo plano.
 bool AnyLinkInstaller_Start(const AnyLinkInstallerOptions& opts);
 

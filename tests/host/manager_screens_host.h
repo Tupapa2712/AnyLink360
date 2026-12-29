@@ -135,6 +135,20 @@ void AnyLinkInstaller_GetStartupUpdate(AnyLinkStartupUpdateInfo& o) { o = g_star
 void AnyLinkInstaller_DismissStartupUpdate() { g_startup.dismissed = true; }
 bool AnyLinkInstaller_ClearSlots(int, int, unsigned int, int*, char*, size_t) { return true; }
 bool AnyLinkInstaller_Start(const AnyLinkInstallerOptions&) { return true; }
+void AnyLinkInstaller_LoadPlugins(unsigned long, PluginView& v, int at) {
+    static const char kText[] = "[Plugins]\r\nplugin1 = Hdd:\\AnyLink360.xex\r\nplugin2 = Hdd:\\Plugins\\GodStixTools.xex\r\n"
+                                "plugin3 = Usb:\\xbdm.xex\r\n;AnyLink-off plugin4 = Hdd:\\UsbdSecPatch.xex\r\n";
+    memset(&v, 0, sizeof(v));
+    v.files = PluginSources_Order(9u, false, v.order);
+    v.at = at < v.files ? at : 0;
+    v.readable = true;
+    v.rerun = true;
+    v.count = PluginSlots_List(kText, v.entry);
+    v.self[0] = true;
+    v.badge[0] = PLB_LOADED;
+    v.badge[2] = PLB_MISSING;
+}
+int AnyLinkInstaller_ChangePlugin(const PluginSource&, const PluginEntry&, int*) { return PSLOT_OK; }
 int g_reboots = 0;
 void AnyLinkInstaller_RebootConsole() { ++g_reboots; }
 bool AnyLinkInstaller_TakeLaunch(char*, size_t) { return false; }

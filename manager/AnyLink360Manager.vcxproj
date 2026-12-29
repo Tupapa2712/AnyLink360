@@ -85,6 +85,7 @@
     <ClInclude Include="backup_job.h" />
     <ClInclude Include="backup_screen.h" />
     <ClInclude Include="device_screen.h" />
+    <ClInclude Include="plugin_screen.h" />
     <ClInclude Include="backup_task.h" />
     <ClInclude Include="pad_view.h" />
     <ClInclude Include="pad_wizard.h" />
@@ -131,6 +132,7 @@
     <ClCompile Include="backup_job.cpp" />
     <ClCompile Include="backup_screen.cpp" />
     <ClCompile Include="device_screen.cpp" />
+    <ClCompile Include="plugin_screen.cpp" />
     <ClCompile Include="backup_task.cpp" />
     <ClCompile Include="..\src\wifi\wifi_ini.cpp" />
     <ClCompile Include="..\src\wifi\wifi_crypto.cpp" />
