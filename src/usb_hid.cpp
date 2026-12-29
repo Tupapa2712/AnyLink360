@@ -54,6 +54,10 @@ extern "C" {
         LPVOID lpParameter,
         DWORD dwCreationFlagsMod
     );
+    VOID __stdcall KeInitializeEvent(PVOID Event, ULONG Type, BOOLEAN State);
+    LONG __stdcall KeSetEvent(PVOID Event, LONG Increment, BOOLEAN Wait);
+    LONG __stdcall KeWaitForSingleObject(PVOID Object, ULONG WaitReason, ULONG WaitMode,
+                                         BOOLEAN Alertable, LONGLONG* Timeout);
 }
 
 namespace {
@@ -428,6 +432,27 @@ static volatile LONG g_guideLatched = 0;
 static volatile LONG g_matchSeq = 0;
 static HANDLE g_workerThread = NULL;
 
+// KEVENT real del kernel (16 bytes; el del SDK es opaco y mas pequeno).
+struct HidKevent {
+    u8            type;
+    u8            absolute;
+    u8            size;
+    u8            inserted;
+    volatile LONG signalState;
+    void*         waitFlink;
+    void*         waitBlink;
+};
+typedef char assert_hid_kevent[(sizeof(HidKevent) == 16u) ? 1 : -1];
+
+// Despierta al worker en AddDevice/RemoveDevice/handshake Switch Pro y completa
+// transferencias CTRL/OUT con stepMs=0 sin Sleep (~15 ms en Xbox 360).
+static __declspec(align(16)) HidKevent g_hidWakeEvent;
+static __declspec(align(16)) HidKevent g_hidCtrlEvent;
+static __declspec(align(16)) HidKevent g_hidOutEvent;
+static volatile LONG g_hidWakeReady = 0; // 0=sin init, 1=iniciando, 2=listo
+static volatile LONG g_hidCtrlWait = 0;
+static volatile LONG g_hidOutWait = 0;
+
 // Diagnostico diferido (nunca se escribe en el log desde DPC).
 static volatile LONG g_matchLogPending = 0;
 static volatile LONG g_lastMatchVid = 0;
@@ -498,6 +523,10 @@ static LONG OnHidCtrlComplete(void* trb, LONG status) {
     }
     InterlockedExchange(&s->ctrlStatus, status);
     InterlockedExchange(&s->ctrlPending, 0);
+    if (InterlockedCompareExchange(&g_hidCtrlWait, 0, 0) != 0 &&
+        InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+        KeSetEvent(&g_hidCtrlEvent, 0, FALSE);
+    }
     UsbdDpc_DrainFromDpc();
     return 0;
 }
@@ -510,6 +539,10 @@ static LONG OnHidOutComplete(void* trb, LONG status) {
     }
     InterlockedExchange(&s->outStatus, status);
     InterlockedExchange(&s->outPending, 0);
+    if (InterlockedCompareExchange(&g_hidOutWait, 0, 0) != 0 &&
+        InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+        KeSetEvent(&g_hidOutEvent, 0, FALSE);
+    }
     UsbdDpc_DrainFromDpc();
     return 0;
 }
@@ -521,6 +554,9 @@ static LONG OnHidCloseComplete(void* trb, LONG /*status*/) {
         return 0;
     }
     InterlockedExchange(&s->closeDone, 1);
+    if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+        KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+    }
     UsbdDpc_DrainFromDpc();
     return 0;
 }
@@ -570,16 +606,115 @@ static bool QueueInterruptOut(HidUsbSlot& s, const u8* payload, u16 len) {
     return true;
 }
 
+static bool IsSlotAborting(const HidUsbSlot& s) {
+    return InterlockedCompareExchange(const_cast<volatile LONG*>(&s.removing), 0, 0) != 0 ||
+           InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0;
+}
+
+static bool WaitHidPreTransfer(HidUsbSlot& s, volatile LONG& pending,
+                               HidKevent& ev, volatile LONG& waitFlag,
+                               bool useEvent, DWORD maxMs, DWORD legacyIters) {
+    if (InterlockedCompareExchange(&pending, 0, 0) == 0) return !IsSlotAborting(s);
+    if (useEvent) {
+        InterlockedExchange(&waitFlag, 1);
+        const DWORD t0 = AnyLink_NowMs();
+        while (InterlockedCompareExchange(&pending, 0, 0) != 0) {
+            if (IsSlotAborting(s)) {
+                InterlockedExchange(&waitFlag, 0);
+                return false;
+            }
+            const DWORD spent = static_cast<DWORD>(AnyLink_NowMs() - t0);
+            if (spent >= maxMs) break;
+            DWORD rem = maxMs - spent;
+            if (rem > 10u) rem = 10u;
+            LONGLONG wait = -static_cast<LONGLONG>(rem) * 10000LL;
+            KeWaitForSingleObject(&ev, 0u, 0u, FALSE, &wait);
+        }
+        InterlockedExchange(&waitFlag, 0);
+    } else {
+        for (DWORD w = 0; w < legacyIters && InterlockedCompareExchange(&pending, 0, 0) != 0; ++w) {
+            if (IsSlotAborting(s)) return false;
+            Sleep(5);
+        }
+    }
+    return InterlockedCompareExchange(&pending, 0, 0) == 0 && !IsSlotAborting(s);
+}
+
+static bool WaitHidActiveTransfer(HidUsbSlot& s, volatile LONG& pending,
+                                  volatile LONG& status, void* cancelTrb,
+                                  volatile LONG* cancelSent,
+                                  HidKevent& ev, volatile LONG& waitFlag,
+                                  DWORD timeoutMs, DWORD stepMs, bool useEvent) {
+    const DWORD pollMs = stepMs ? stepMs : 1u;
+    const bool useWallClock = (stepMs == 0u);
+    const DWORD startMs = AnyLink_NowMs();
+    DWORD elapsed = 0;
+    bool abort = false;
+
+    while (InterlockedCompareExchange(&pending, 0, 0) != 0) {
+        if (IsSlotAborting(s)) {
+            abort = true;
+            break;
+        }
+        if (useWallClock) {
+            const DWORD spent = static_cast<DWORD>(AnyLink_NowMs() - startMs);
+            if (spent >= timeoutMs) break;
+            if (useEvent) {
+                DWORD rem = timeoutMs - spent;
+                if (rem > 20u) rem = 20u;
+                LONGLONG wait = -static_cast<LONGLONG>(rem) * 10000LL;
+                KeWaitForSingleObject(&ev, 0u, 0u, FALSE, &wait);
+            } else {
+                Sleep(pollMs);
+            }
+        } else {
+            if (elapsed >= timeoutMs) break;
+            Sleep(pollMs);
+            elapsed += pollMs;
+        }
+    }
+
+    if (InterlockedCompareExchange(&pending, 0, 0) != 0) {
+        if (g_api.pCancelAsync) {
+            const bool needCancel = !abort || !cancelSent ||
+                                    (InterlockedExchange(cancelSent, 1) == 0);
+            if (needCancel) {
+                UsbdDpc_CancelAsync(cancelTrb);
+            }
+            if (useEvent) {
+                const DWORD c0 = AnyLink_NowMs();
+                while (InterlockedCompareExchange(&pending, 0, 0) != 0) {
+                    const DWORD cSpent = static_cast<DWORD>(AnyLink_NowMs() - c0);
+                    if (cSpent >= 100u) break;
+                    DWORD rem = 100u - cSpent;
+                    if (rem > 10u) rem = 10u;
+                    LONGLONG wait = -static_cast<LONGLONG>(rem) * 10000LL;
+                    KeWaitForSingleObject(&ev, 0u, 0u, FALSE, &wait);
+                }
+            } else {
+                for (int w = 0; w < 20 && InterlockedCompareExchange(&pending, 0, 0) != 0; ++w) {
+                    Sleep(5);
+                }
+            }
+        }
+        // Do not force-clear pending if USBD has not completed cancel yet.
+        if (useEvent) InterlockedExchange(&waitFlag, 0);
+        return false;
+    }
+
+    if (useEvent) InterlockedExchange(&waitFlag, 0);
+    if (abort) return false;
+    return InterlockedCompareExchange(&status, 0, 0) == 0;
+}
+
 static bool CtrlTransfer(HidUsbSlot& s, u8 bmReq, u8 req, u16 wValue, u16 wIndex,
                          u16 wLen, void* buf, DWORD timeoutMs, DWORD stepMs = 5) {
-    if (!s.device || s.ep0 == 0 || !g_api.pQueueAsync) return false;
+    if (!s.device || s.ep0 == 0 || !g_api.pQueueAsync || IsSlotAborting(s)) return false;
 
-    DWORD spin = 0;
-    while (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0 && spin < 200) {
-        Sleep(5);
-        spin += 5;
+    const bool useEvent = (stepMs == 0u && InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2);
+    if (!WaitHidPreTransfer(s, s.ctrlPending, g_hidCtrlEvent, g_hidCtrlWait, useEvent, 200u, 40u)) {
+        return false;
     }
-    if (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0) return false;
 
     void* dmaBuf = buf;
     if ((bmReq & 0x80u) == 0 && buf != NULL && wLen > 0u) {
@@ -590,72 +725,36 @@ static bool CtrlTransfer(HidUsbSlot& s, u8 bmReq, u8 req, u16 wValue, u16 wIndex
         dmaBuf = s.ctrlData;
     }
 
-    if (!QueueControl(s, bmReq, req, wValue, wIndex, wLen, dmaBuf)) return false;
-
-    DWORD elapsed = 0;
-    while (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0 && elapsed < timeoutMs) {
-        if (InterlockedCompareExchange(&s.removing, 0, 0) != 0 ||
-            InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
-            if (g_api.pCancelAsync) {
-                UsbdDpc_CancelAsync(&s.ctrlTrb.trb);
-                for (int w = 0; w < 20 && InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0; ++w) {
-                    Sleep(5);
-                }
-            }
-            // Do not force-clear ctrlPending if USBD has not completed cancel yet.
-            return false;
-        }
-        Sleep(stepMs);
-        elapsed += stepMs;
-    }
-    if (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0) {
-        if (g_api.pCancelAsync) {
-            UsbdDpc_CancelAsync(&s.ctrlTrb.trb);
-            for (int w = 0; w < 20 && InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0; ++w) {
-                Sleep(5);
-            }
-        }
+    if (useEvent) InterlockedExchange(&g_hidCtrlWait, 1);
+    if (!QueueControl(s, bmReq, req, wValue, wIndex, wLen, dmaBuf)) {
+        if (useEvent) InterlockedExchange(&g_hidCtrlWait, 0);
         return false;
     }
-    return InterlockedCompareExchange(&s.ctrlStatus, 0, 0) == 0;
+
+    return WaitHidActiveTransfer(s, s.ctrlPending, s.ctrlStatus, &s.ctrlTrb.trb, &s.ctrlCancelSent,
+                                 g_hidCtrlEvent, g_hidCtrlWait, timeoutMs, stepMs, useEvent);
 }
 
-static bool SendInterruptOut(HidUsbSlot& s, const u8* payload, u16 len, DWORD timeoutMs) {
-    if (!s.device || s.epOut == 0 || !g_api.pQueueAsync || !payload || len == 0 || len > sizeof(s.outBuf)) {
+static bool SendInterruptOut(HidUsbSlot& s, const u8* payload, u16 len, DWORD timeoutMs,
+                             DWORD stepMs = 5) {
+    if (!s.device || s.epOut == 0 || !g_api.pQueueAsync || !payload || len == 0 ||
+        len > sizeof(s.outBuf) || IsSlotAborting(s)) {
         return false;
     }
+    const bool useEvent = (stepMs == 0u && InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2);
     // Puede quedar en vuelo un paquete de vibracion, que se manda sin esperar.
-    for (int w = 0; w < 10 && InterlockedCompareExchange(&s.outPending, 0, 0) != 0; ++w) Sleep(5);
-    if (InterlockedCompareExchange(&s.outPending, 0, 0) != 0) return false;
-
-    if (!QueueInterruptOut(s, payload, len)) return false;
-
-    DWORD elapsed = 0;
-    while (InterlockedCompareExchange(&s.outPending, 0, 0) != 0 && elapsed < timeoutMs) {
-        if (InterlockedCompareExchange(&s.removing, 0, 0) != 0 ||
-            InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
-            if (g_api.pCancelAsync) {
-                UsbdDpc_CancelAsync(&s.outTrb);
-                for (int w = 0; w < 20 && InterlockedCompareExchange(&s.outPending, 0, 0) != 0; ++w) {
-                    Sleep(5);
-                }
-            }
-            // Do not force-clear outPending if USBD has not completed cancel yet.
-            return false;
-        }
-        Sleep(5);
-        elapsed += 5;
-    }
-    if (InterlockedCompareExchange(&s.outPending, 0, 0) != 0) {
-        if (g_api.pCancelAsync) {
-            UsbdDpc_CancelAsync(&s.outTrb);
-            for (int w = 0; w < 20 && InterlockedCompareExchange(&s.outPending, 0, 0) != 0; ++w) {
-                Sleep(5);
-            }
-        }
+    if (!WaitHidPreTransfer(s, s.outPending, g_hidOutEvent, g_hidOutWait, useEvent, 50u, 10u)) {
         return false;
     }
-    return InterlockedCompareExchange(&s.outStatus, 0, 0) == 0;
+
+    if (useEvent) InterlockedExchange(&g_hidOutWait, 1);
+    if (!QueueInterruptOut(s, payload, len)) {
+        if (useEvent) InterlockedExchange(&g_hidOutWait, 0);
+        return false;
+    }
+
+    return WaitHidActiveTransfer(s, s.outPending, s.outStatus, &s.outTrb, &s.outCancelSent,
+                                 g_hidOutEvent, g_hidOutWait, timeoutMs, stepMs, useEvent);
 }
 
 static void SubmitInterruptIn(HidUsbSlot& s, bool fromDpc) {
@@ -705,6 +804,10 @@ LONG Hid_OnInterruptComplete(void* trb, LONG status) {
             InterlockedCompareExchange(&s->removing, 0, 0) != 0 ||
             InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
             InterlockedDecrement(&s->cbDepth);
+            if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+                KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+            }
+            UsbdDpc_DrainFromDpc();
             return 0;
         }
         if (status == 0) {
@@ -720,6 +823,11 @@ LONG Hid_OnInterruptComplete(void* trb, LONG status) {
                     slot.len = static_cast<u16>(len);
                     memcpy(slot.data, s->rx, len);
                     InterlockedExchange(&s->ringHead, head + 1);
+                    const u8 hs = static_cast<volatile const u8&>(s->switchHsState);
+                    if ((hs == SW_HS_WAIT_INIT || hs == SW_HS_SENT_02) &&
+                        InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+                        KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+                    }
                 } else {
                     InterlockedIncrement(&s->dropped);
                 }
@@ -827,7 +935,7 @@ static bool SendSwitchProSubcmdUsb(HidUsbSlot& s, u8 subcmd, u8 arg) {
         pkt[1] = counter;
         pkt[10] = subcmd;
         pkt[11] = arg;
-        return SendInterruptOut(s, pkt, sizeof(pkt), 900);
+        return SendInterruptOut(s, pkt, sizeof(pkt), 900, 0u);
     }
 
     u8 body[48];
@@ -836,7 +944,7 @@ static bool SendSwitchProSubcmdUsb(HidUsbSlot& s, u8 subcmd, u8 arg) {
     body[9] = subcmd;
     body[10] = arg;
     memcpy(s.ctrlData, body, sizeof(body));
-    return CtrlTransfer(s, 0x21u, 0x09u, 0x0201u, s.ifNum, sizeof(body), s.ctrlData, 1000);
+    return CtrlTransfer(s, 0x21u, 0x09u, 0x0201u, s.ifNum, sizeof(body), s.ctrlData, 1000, 0u);
 }
 
 // Handshake USB del Switch Pro no bloqueante (#55): ejecuta el paso
@@ -845,11 +953,11 @@ static bool SendSwitchProSubcmdUsb(HidUsbSlot& s, u8 subcmd, u8 arg) {
 static void SendSwitchProRawPair(HidUsbSlot& s, u8 b0, u8 b1) {
     const u8 pkt[2] = { b0, b1 };
     if (s.epOut != 0u) {
-        SendInterruptOut(s, pkt, 2u, 400);
+        SendInterruptOut(s, pkt, 2u, 400, 0u);
     } else {
         s.ctrlData[0] = b0;
         s.ctrlData[1] = b1;
-        CtrlTransfer(s, 0x21u, 0x09u, 0x0280u, s.ifNum, 2u, s.ctrlData, 500);
+        CtrlTransfer(s, 0x21u, 0x09u, 0x0280u, s.ifNum, 2u, s.ctrlData, 500, 0u);
     }
 }
 
@@ -948,11 +1056,15 @@ static void ResetPadAndCounters(HidUsbSlot& s) {
 // minima aunque no este puesta en config.ini.
 static volatile LONG g_switchEmptyDetach = 0;
 
+static bool IsSwitchProUsbTarget(const HidUsbSlot& s) {
+    return SwitchProMinimalInit::IsTarget(s.vid, s.pid) &&
+           s.isXinput == 0u && s.isGip == 0u && s.isXid == 0u;
+}
+
 static bool UseSwitchMinimalInit(const HidUsbSlot& s) {
     const bool on = Config_GetSwitchMinimalInit() ||
         SwitchProMinimalInit::AutoAfter(static_cast<uint32_t>(InterlockedCompareExchange(&g_switchEmptyDetach, 0, 0)));
-    return SwitchProMinimalInit::Applies(s.vid, s.pid, on) &&
-           s.isXinput == 0u && s.isGip == 0u && s.isXid == 0u;
+    return SwitchProMinimalInit::Applies(s.vid, s.pid, on) && IsSwitchProUsbTarget(s);
 }
 
 // Init minima 057E:2009 (#55, hid_switch_minimal_init=1): Interrupt IN armado
@@ -1057,15 +1169,17 @@ static bool RunSwitchMinimalInit(HidUsbSlot& s) {
 static bool RunInitSequence(HidUsbSlot& s) {
     if (!s.device) return false;
     if (UseSwitchMinimalInit(s)) return RunSwitchMinimalInit(s);
+    const u32 poll = SwitchProMinimalInit::InitPollMs(s.vid, s.pid);
 
     // Abrir el endpoint de control (USBD_OpenDefaultEndpoint) serializado en el
     // DPC de USBD (CPU 2) para no competir con AddDevice/RemoveDevice de otros
     // mandos (p. ej. al cambiar PS5 -> Xbox Series S).
     if (s.ep0 == 0) {
+        if (IsSlotAborting(s)) return false;
         u32 openedEp0 = 0u;
-        const long stEp0 = UsbdDpc_OpenDefaultEndpoint(s.device, &openedEp0);
+        const long stEp0 = UsbdDpc_OpenDefaultEndpoint(s.device, &openedEp0, poll);
         if (!NT_SUCCESS(stEp0) || openedEp0 == 0u) {
-            SetError(s, "OpenDefaultEndpoint fallo");
+            if (!IsSlotAborting(s)) SetError(s, "OpenDefaultEndpoint fallo");
             return false;
         }
         s.ctrlTrb.trb.endpoint = openedEp0;
@@ -1074,8 +1188,8 @@ static bool RunInitSequence(HidUsbSlot& s) {
 
     // 1) Descriptor de configuracion (cabecera + completo).
     memset(s.cfgBuf, 0, sizeof(s.cfgBuf));
-    if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, 9, s.cfgBuf, 800)) {
-        SetError(s, "GET config header fallo");
+    if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, 9, s.cfgBuf, 800, poll)) {
+        if (!IsSlotAborting(s)) SetError(s, "GET config header fallo");
         return false;
     }
     const u16 total = ReadLe16(&s.cfgBuf[2]);
@@ -1084,12 +1198,13 @@ static bool RunInitSequence(HidUsbSlot& s) {
         return false;
     }
     const u16 want = (total < sizeof(s.cfgBuf)) ? total : static_cast<u16>(sizeof(s.cfgBuf));
-    if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200)) {
+    if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200, poll)) {
+        if (IsSlotAborting(s)) return false;
         // Reintento unico: algunos mandos que conmutan de modo (Flydigi,
         // receptores 2.4G) tardan un instante en responder el config completo.
         Sleep(15);
-        if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200)) {
-            SetError(s, "GET config full fallo");
+        if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200, poll)) {
+            if (!IsSlotAborting(s)) SetError(s, "GET config full fallo");
             return false;
         }
     }
@@ -1112,9 +1227,11 @@ static bool RunInitSequence(HidUsbSlot& s) {
     // 2) SET_CONFIGURATION(1) solo si el dispositivo no esta configurado ya
     // (evita resetear interfaces hermanas en dispositivos compuestos).
     s.ctrlData[0] = 0u;
-    const bool gotCfg = CtrlTransfer(s, 0x80u, 0x08u, 0x0000u, 0u, 1u, s.ctrlData, 400);
+    const bool gotCfg = CtrlTransfer(s, 0x80u, 0x08u, 0x0000u, 0u, 1u, s.ctrlData, 400, poll);
+    if (IsSlotAborting(s)) return false;
     if (!gotCfg || s.ctrlData[0] == 0u) {
-        CtrlTransfer(s, 0x00u, 0x09u, 0x0001u, 0u, 0u, NULL, 800);
+        CtrlTransfer(s, 0x00u, 0x09u, 0x0001u, 0u, 0u, NULL, 800, poll);
+        if (IsSlotAborting(s)) return false;
     }
 
     bool parsed = false;
@@ -1159,22 +1276,24 @@ static bool RunInitSequence(HidUsbSlot& s) {
         parsed = true;
     } else {
         // 3) SET_IDLE(0) best effort (muchos mandos no lo soportan).
-        CtrlTransfer(s, 0x21u, 0x0Au, 0x0000u, s.ifNum, 0, NULL, 600);
+        CtrlTransfer(s, 0x21u, 0x0Au, 0x0000u, s.ifNum, 0, NULL, 600, poll);
 
         // 4) SET_PROTOCOL(1 = Report Protocol) si es un dispositivo boot.
         if (s.subClass == 0x01u) {
-            CtrlTransfer(s, 0x21u, 0x0Bu, 0x0001u, s.ifNum, 0, NULL, 600);
+            CtrlTransfer(s, 0x21u, 0x0Bu, 0x0001u, s.ifNum, 0, NULL, 600, poll);
         }
 
         // 5) Report descriptor. Usar el wDescriptorLength del HID descriptor si
         // esta disponible; para familias conocidas con layout fijo hay fallback.
+        if (IsSlotAborting(s)) return false;
         memset(s.repDesc, 0, sizeof(s.repDesc));
         u16 reqLen = s.reportDescLen;
         if (reqLen < 2u || reqLen > static_cast<u16>(sizeof(s.repDesc))) {
             reqLen = static_cast<u16>(sizeof(s.repDesc));
         }
         const bool gotDesc = CtrlTransfer(s, 0x81u, 0x06u, 0x2200u, s.ifNum,
-                                          reqLen, s.repDesc, 1200);
+                                          reqLen, s.repDesc, 1200, poll);
+        if (IsSlotAborting(s)) return false;
         s.info.vid = s.vid;
         s.info.pid = s.pid;
         if (gotDesc) {
@@ -1325,27 +1444,29 @@ static bool RunInitSequence(HidUsbSlot& s) {
     }
 
     // 6) Abrir endpoint interrupt IN (y OUT opcional si existe) serializado en DPC USBD.
+    if (IsSlotAborting(s)) return false;
     u32 openedEpIn = 0u;
     const NTSTATUS st = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(
-        s.device, kEpTypeInterrupt, s.epAddr, s.maxPkt, s.interval, &openedEpIn));
+        s.device, kEpTypeInterrupt, s.epAddr, s.maxPkt, s.interval, &openedEpIn, poll));
     if (!NT_SUCCESS(st) || openedEpIn == 0u) {
-        SetError(s, "OpenEndpoint interrupt fallo");
+        if (!IsSlotAborting(s)) SetError(s, "OpenEndpoint interrupt fallo");
         return false;
     }
     s.intTrb.endpoint = openedEpIn;
     s.epIn = openedEpIn;
     s.intTrb.savedEndpoint = openedEpIn;
 
-    if (s.epOutAddr != 0u) {
+    if (s.epOutAddr != 0u && !IsSlotAborting(s)) {
         u32 openedEpOut = 0u;
         const NTSTATUS stOut = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(
-            s.device, kEpTypeInterrupt, s.epOutAddr, s.epOutMaxPkt, s.epOutInterval, &openedEpOut));
+            s.device, kEpTypeInterrupt, s.epOutAddr, s.epOutMaxPkt, s.epOutInterval, &openedEpOut, poll));
         if (NT_SUCCESS(stOut) && openedEpOut != 0u) {
             s.outTrb.endpoint = openedEpOut;
             s.epOut = openedEpOut;
             s.outTrb.savedEndpoint = openedEpOut;
         }
     }
+    if (IsSlotAborting(s)) return false;
 
     // 6b) Inicializacion por familia DESPUES de abrir los endpoints.
     if (s.info.family == HID_FAMILY_STEAM) {
@@ -1445,19 +1566,25 @@ static bool RunInitSequence(HidUsbSlot& s) {
         }
     }
 
+    if (IsSlotAborting(s)) return false;
     ResetPadAndCounters(s);
     SubmitInterruptIn(s, false);
-    SelectSlotRumble(s);
     if (s.info.family == HID_FAMILY_SWITCH_PRO) {
         const DWORD hsNow = AnyLink_NowMs();
         s.switchHsMs = hsNow ? hsNow : 1u;
     }
+    if (SwitchProMinimalInit::IsTarget(s.vid, s.pid)) {
+        LogInfo("[HID-USB] slot %d init 057E:2009: completa, %u ms desde AddDevice.",
+                SlotIndex(&s), static_cast<unsigned>(AnyLink_NowMs() - s.addMs));
+    }
+    SelectSlotRumble(s);
     InterlockedExchange(&s.notifyConnected, 1);
     return true;
 }
 
 static void ReleaseSlotOnFailure(HidUsbSlot& s) {
     InterlockedExchange(&s.ready, 0);
+    if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) return;
     InterlockedExchange(&s.cancelSent, 0);
     InterlockedExchange(&s.outCancelSent, 0);
     InterlockedExchange(&s.ctrlCancelSent, 0);
@@ -2254,13 +2381,14 @@ static void ServiceSlot(HidUsbSlot& s, DWORD now) {
 static void PurgeExpiredMatches();
 
 static void ServiceAllSlots() {
-    // La init minima (#55) va antes que las notificaciones: cada linea de log
-    // tarda unos 16 ms y el mando no espera.
+    // La init de 057E:2009 (#55) va antes que las notificaciones: cada linea de log
+    // sincrono tarda unos 16 ms y el mando no espera.
     for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
         __try {
             HidUsbSlot& s = g_slots[i];
             if (InterlockedCompareExchange(&s.needInit, 0, 0) != 0 &&
-                InterlockedCompareExchange(&s.removing, 0, 0) == 0 && UseSwitchMinimalInit(s)) {
+                InterlockedCompareExchange(&s.removing, 0, 0) == 0 &&
+                IsSwitchProUsbTarget(s)) {
                 RunPendingInit(s);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2479,7 +2607,12 @@ static void HidWorkerLoop() {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             LogError("[HID-USB] Excepcion en worker: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
         }
-        Sleep(10);
+        if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+            LONGLONG timeout = -100000LL; // 10 ms
+            KeWaitForSingleObject(&g_hidWakeEvent, 0u, 0u, FALSE, &timeout);
+        } else {
+            Sleep(10);
+        }
     }
     Health_Stop(HT_HID);
     InterlockedExchange(&g_workerRunning, 0);
@@ -2531,6 +2664,13 @@ bool HidUsb_Initialize() {
             return false;
         }
 
+        if (InterlockedCompareExchange(&g_hidWakeReady, 1, 0) == 0) {
+            KeInitializeEvent(&g_hidWakeEvent, 1u /* SynchronizationEvent */, FALSE);
+            KeInitializeEvent(&g_hidCtrlEvent, 1u /* SynchronizationEvent */, FALSE);
+            KeInitializeEvent(&g_hidOutEvent,  1u /* SynchronizationEvent */, FALSE);
+            __lwsync();
+            InterlockedExchange(&g_hidWakeReady, 2);
+        }
         InterlockedExchange(&g_workerRunning, 1);
         DWORD tid = 0;
         ExCreateThread(
@@ -2573,6 +2713,11 @@ void HidUsb_Shutdown() {
         }
         InterlockedExchange(&g_shuttingDown, 1);
         InterlockedExchange(&g_workerRunning, 0);
+        if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+            KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+            KeSetEvent(&g_hidCtrlEvent, 0, FALSE);
+            KeSetEvent(&g_hidOutEvent,  0, FALSE);
+        }
         // Esperar a que el hilo HID termine completamente ANTES de tocar closeStage/TRBs.
         if (g_workerThread) {
             WaitForSingleObject(g_workerThread, 2000);
@@ -2941,6 +3086,9 @@ void HidUsb_AddDevice(void* device) {
         InterlockedExchange(&slot->attached, 1);
         InterlockedExchange(&slot->needInit, 1);
         g_api.pAddComplete(device, STATUS_SUCCESS);
+        if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+            KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ReleaseMatch(match);
         if (slot) {
@@ -2998,7 +3146,12 @@ void HidUsb_RemoveDevice(void* device) {
                 NoteDetachForLoop(slot->vid, slot->pid, slot->ifNum, device,
                                   static_cast<u32>(InterlockedCompareExchange(&slot->reports, 0, 0)));
             }
-            if (InterlockedCompareExchange(&slot->removing, 0, 0) != 0) return;
+            if (InterlockedCompareExchange(&slot->removing, 0, 0) != 0) {
+                if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+                    KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+                }
+                return;
+            }
             const DWORD remNow = AnyLink_NowMs();
             slot->closeStartMs = remNow ? remNow : 1u;
             slot->closeStepStartMs = slot->closeStartMs;
@@ -3028,6 +3181,15 @@ void HidUsb_RemoveDevice(void* device) {
                 }
             }
             InterlockedIncrement(&g_generation);
+            if (InterlockedCompareExchange(&g_hidWakeReady, 0, 0) == 2) {
+                KeSetEvent(&g_hidWakeEvent, 0, FALSE);
+                if (InterlockedCompareExchange(&g_hidCtrlWait, 0, 0) != 0) {
+                    KeSetEvent(&g_hidCtrlEvent, 0, FALSE);
+                }
+                if (InterlockedCompareExchange(&g_hidOutWait, 0, 0) != 0) {
+                    KeSetEvent(&g_hidOutEvent, 0, FALSE);
+                }
+            }
             return;
         }
         HidParkedInfo parked;

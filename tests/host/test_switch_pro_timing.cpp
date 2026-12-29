@@ -109,10 +109,27 @@ int main() {
             if (SwitchProMinimalInit::StepAt(i) == SWMIN_ARM_IN) arm = i;
             if (SwitchProMinimalInit::StepAt(i) == SWMIN_OPEN_OUT) out = i;
         }
-        // La entrada queda armada antes de abrir OUT (y del handshake).
-        if (arm < 0 || out != SWMIN_STEP_COUNT - 1 || arm > out ||
+        // La entrada queda armada antes de abrir OUT (y del handshake), con
+        // GET_REPORT_DESC conservado y espera por evento (kPollStepMs=0).
+        if (SwitchProMinimalInit::kPollStepMs != 0u ||
+            !SwitchProMinimalInit::IsTarget(0x057Eu, 0x2009u) ||
+            SwitchProMinimalInit::IsTarget(0x057Eu, 0x2006u) ||
+            SwitchProMinimalInit::IsTarget(0x054Cu, 0x2009u) ||
+            SwitchProMinimalInit::InitPollMs(0x057Eu, 0x2009u) != 0u ||
+            SwitchProMinimalInit::InitPollMs(0x057Eu, 0x2006u) != 5u ||
+            SwitchProMinimalInit::InitPollMs(0x054Cu, 0x0CE6u) != 5u ||
+            SWMIN_STEP_COUNT != 6 ||
+            arm < 0 || out != SWMIN_STEP_COUNT - 1 || arm > out ||
+            SwitchProMinimalInit::StepAt(-1) != SWMIN_STEP_COUNT ||
             SwitchProMinimalInit::StepAt(0) != SWMIN_OPEN_EP0 ||
-            SwitchProMinimalInit::StepAt(SWMIN_STEP_COUNT) != SWMIN_STEP_COUNT) ++failures;
+            SwitchProMinimalInit::StepAt(1) != SWMIN_SET_CONFIG ||
+            SwitchProMinimalInit::StepAt(2) != SWMIN_GET_REPORT_DESC ||
+            SwitchProMinimalInit::StepAt(3) != SWMIN_OPEN_IN ||
+            SwitchProMinimalInit::StepAt(4) != SWMIN_ARM_IN ||
+            SwitchProMinimalInit::StepAt(5) != SWMIN_OPEN_OUT ||
+            SwitchProMinimalInit::StepAt(SWMIN_STEP_COUNT) != SWMIN_STEP_COUNT ||
+            strcmp(SwitchProMinimalInit::StepName(SWMIN_GET_REPORT_DESC), "GET_REPORT_DESC") != 0 ||
+            strcmp(SwitchProMinimalInit::StepName(SWMIN_STEP_COUNT), "ninguno") != 0) ++failures;
     }
 
     printf("Switch Pro timing: %d failures\n", failures);

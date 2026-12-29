@@ -264,7 +264,8 @@ void UsbBt_Ep0Lock();
 void UsbBt_Ep0Unlock();
 void UsbdDpc_CloseEndpoint(void* dev, void* trb, bool isDefault);
 void UsbdDpc_RemoveComplete(void* dev);
-// pollMs: cadencia de espera del resultado.
+// pollMs: cadencia de espera del resultado (0 = espera por evento sin cuantizacion de Sleep;
+// si otro hilo ya usa el evento, cae de forma segura a Sleep(1)).
 long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs = 5u);
 long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp,
                           u32 pollMs = 5u);
