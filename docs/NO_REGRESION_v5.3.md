@@ -82,6 +82,6 @@ Ningún valor por defecto de la 5.3 ha cambiado.
 | `guitar_tilt_on` / `guitar_tilt_off` | 48 / 24 | 48 / 24 | 48 / 24 |
 | `mem_guard_kb` | 512 (un 128 guardado por una versión anterior también) | 512 | 512 / 1024 |
 
-Del Manager (el plugin solo las conserva): `ui_sounds` 1, `ui_volume` 60, `screen_aspect` auto, `text_size` normal, `keyboard` el de AnyLink, `dashboard`, `dashboard_path`, `hack_type` y `update_channel` automáticos. Un valor que no se entiende deja el de siempre.
+Del Manager (el plugin solo las conserva): `ui_sounds` 1, `ui_volume` 60, `screen_aspect` auto, `text_size` normal, `keyboard` el de AnyLink, `dashboard`, `dashboard_path`, `exit_dashboard`, `hack_type` y `update_channel` automáticos. Un valor que no se entiende deja el de siempre.
 
 Encendido por defecto que la 5.3 no tenía: mantener despiertos los mandos BLE, perfiles por juego (sin perfiles no hacen nada), arranque seguro automático, cierre de dispositivos antes de reiniciar desde el Manager, cambio de modo de los adaptadores Wi-Fi que arrancan como disco, aviso de actualizaciones y sonidos del Manager. Desde el 27/12, también los informes de más de 20 bytes de mandos de Xbox 360 por cable (solo kernel 17559), volver a ofrecer una vez lo que estaba puesto al encender y el inicio mínimo automático de `057E:2009` tras dos conexiones vacías.

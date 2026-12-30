@@ -1206,6 +1206,8 @@ enum ManagerText {
     MT_PL_E_FULL,
     MT_PL_E_READ,
     MT_PL_E_WRITE,
+    // Dashboard al que se sale
+    MT_CFG_EXIT_DASH,
     MT_COUNT
 };
 

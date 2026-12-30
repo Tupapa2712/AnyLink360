@@ -180,6 +180,41 @@ static int Heard(ManagerApp& a, bool InputState::*key, unsigned ms) {
     return g_sounds.empty() ? UISND_NONE : g_sounds.size() == 1u ? g_sounds[0] : 100;
 }
 
+// Dashboard al salir: automatico y solo los que estan.
+static void ExitDash() {
+    MSetLang(ML_ES);
+    g_ini.clear();
+    g_iniWrites = 0;
+    memset(&g_dashes, 0, sizeof(g_dashes));
+    ManagerApp* a = NewApp(kModes[5]);
+    a->ReadExitSetting();
+    CHECK(a->m_exitDash == DASH_AUTO);
+    OpenRow(*a, ManagerApp::CFG_EXIT_DASH);
+    Press(*a, &InputState::right);                      // no hay ninguno: se dice y no se escribe
+    CHECK(a->m_exitDash == DASH_AUTO && g_iniWrites == 0 && strcmp(a->m_toastText, MText(MT_UNAVAILABLE)) == 0);
+    strcpy(g_dashes.xex[DASH_AURORA], "Hdd1:\\Apps\\Aurora\\Aurora.xex");
+    strcpy(g_dashes.xex[DASH_OMNI360], "Hdd1:\\Apps\\Omni360\\Omni360.xex");
+    Press(*a, &InputState::left);
+    CHECK(a->m_exitDash == DASH_OMNI360 && g_iniWrites == 1 && g_ini["exit_dashboard"] == "omni360");
+    Frame(*a, 100u);
+    CHECK(Drawn(MText(MT_CFG_EXIT_DASH)) && Drawn("Omni 360"));
+    a->m_exitDash = DASH_AUTO;
+    a->ReadExitSetting();
+    CHECK(a->m_exitDash == DASH_OMNI360);
+    Press(*a, &InputState::pressA);
+    CHECK(a->m_exitDash == DASH_AUTO && g_ini["exit_dashboard"] == "auto");
+    g_iniFails = true;                                  // no se pudo guardar: vale para esta salida
+    Press(*a, &InputState::right);
+    CHECK(a->m_exitDash == DASH_AURORA && g_ini["exit_dashboard"] == "auto" && strcmp(a->m_toastText, MText(MT_FLAG_FAIL)) == 0);
+    g_iniFails = false;
+    g_ini["exit_dashboard"] = "other";                  // no se sabe que abrir
+    a->ReadExitSetting();
+    CHECK(a->m_exitDash == DASH_AUTO);
+    memset(&g_dashes, 0, sizeof(g_dashes));
+    g_ini.clear();
+    delete a;
+}
+
 static void Sounds() {
     MSetLang(ML_ES);
     g_ini.clear();
@@ -422,6 +457,7 @@ static int Checks(const char* shots, const char* only) {
     g_where = "";
     Fresh();
     Trial();
+    ExitDash();
     Sounds();
     ModeChange();
     Badges();

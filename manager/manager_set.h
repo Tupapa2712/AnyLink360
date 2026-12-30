@@ -83,5 +83,9 @@ void ManagerSet_DropTemps(const MsetInfo& in);
 
 // Imagenes a las carpetas que Aurora ya creo para el Manager. Devuelve cuantas cambio.
 int  ManagerSet_SyncDash();
+// El .xex de cada dashboard que hay en la consola, por DashKind; "" = no esta. Solo mira si
+// existen: es lo unico de aqui que se puede llamar desde el hilo que dibuja.
+struct DashPaths { char xex[DASH_COUNT][200]; };
+void ManagerSet_FindDashes(DashPaths& out);
 // Deja pasar el arranque del enlace (#59): true si lleva unos segundos con direccion.
 bool ManagerSet_WaitLink(unsigned long maxMs);

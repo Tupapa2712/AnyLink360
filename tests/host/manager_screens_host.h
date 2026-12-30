@@ -174,6 +174,8 @@ const BackupReply& BackupTask_Reply() { return g_backup; }
 void BackupTask_Close() {}
 void BackupTask_Shutdown() {}
 bool ManagerSet_HasPending(const char*) { return false; }
+DashPaths g_dashes;
+void ManagerSet_FindDashes(DashPaths& o) { o = g_dashes; }
 void ManagerSet_SignalText(unsigned int, char* o, size_t cap) { _snprintf(o, cap, "RGH/JTAG (Dashlaunch)"); }
 
 // El plugin: ordinales que la prueba registra.
