@@ -619,6 +619,45 @@ static void TestNet(const ChipCase& k, int chan) {
     r.rx.back()[3] |= 0x08;                                     // sin descifrar
     r.Run(8);
     ck(r.up.empty() && r.w->stats.rxBad == 2, "repetida, danada o sin descifrar: fuera");
+    // Block Ack: se acepta, se ordena y un BAR salta la que falta.
+    if (chan > 14) {
+        r.sent.clear();
+        r.up.clear();
+        const u32 starts = r.w->core.stats.baStarts;
+        const u8 ask[9] = { 3, 0, 7, 0x03, 0x10, 0, 0, 0, 0x50 };       // desde 0x500
+        r.Mgmt(0xD0, kMac, ask, sizeof(ask));
+        r.Run(4);
+        bool yes = false;
+        for (size_t i = 0; i < r.sent.size(); ++i) {
+            const Frame& d = r.sent[i].data;
+            yes = yes || (d.size() == 33 && d[0] == 0xD0 && d[24] == 3 && d[25] == 1 && d[26] == 7 && !d[27] && !d[28]);
+        }
+        ck(yes && r.w->core.stats.baStarts == starts + 1, "Block Ack aceptado");
+        static const u16 order[4] = { 0x500, 0x503, 0x501, 0x504 };
+        std::vector<Frame> made;
+        for (int i = 0; i < 5; ++i) {
+            r.Data(kMac, kPc, 0x0800, p, 60 + i, 1);
+            Frame x = r.rx.back();
+            r.rx.pop_back();
+            x[56 + 22] = (u8)((0x500 + i) << 4);
+            x[56 + 23] = (u8)((0x500 + i) >> 4);
+            made.push_back(x);
+        }
+        for (int i = 0; i < 4; ++i) r.rx.push_back(made[order[i] - 0x500]);
+        r.Run(4);
+        ck(r.up.size() == 2, "Block Ack: las adelantadas esperan");
+        Frame bar(20, 0);
+        bar[0] = 0x84; bar[16] = 0x04; bar[18] = 0x30; bar[19] = 0x50;
+        memcpy(&bar[4], kMac, 6);
+        memcpy(&bar[10], kAp, 6);
+        r.rx.push_back(Rig::Wrap(bar, false));
+        r.Run(4);
+        ck(r.up.size() == 4 && r.up[2].size() == 14 + 63 && r.up[3].size() == 14 + 64, "BAR del AP: salen en orden");
+        const u8 end[6] = { 3, 2, 0, 0x08, 1, 0 };
+        r.Mgmt(0xD0, kMac, end, sizeof(end));
+        r.Run(4);
+    }
+    r.up.clear();
     r.Data(kMac, kPc, 0x0800, p, 60, 1);
     Frame shifted = r.rx.back();
     r.rx.back() = Rig::Wrap(Frame(shifted.begin() + 56, shifted.begin() + 56 + (L16(&shifted[0]) & 0x3FFF) - 4), true, 2u << 24);

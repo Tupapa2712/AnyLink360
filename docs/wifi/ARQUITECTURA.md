@@ -74,7 +74,9 @@ de mandos o Bluetooth. `WifiCore` ocupa unos 55 KB.
   solo se acepta en claro el saludo dirigido a nosotros.
 - **PMKID:** si el del M1 no cuadra solo se anota: el punto de acceso de la captura real de las pruebas lo
   manda mal con la clave buena.
-- **Lo que no hace:** fragmentos (se descartan), Block Ack y agregación en softMAC, asociación HE en
+- **Block Ack al recibir** (solo si el driver da `rxBa`; hoy, rtw88): dos TID a la vez, 32 tramas y sin A-MSDU dentro. Una
+  trama perdida detiene a las siguientes 50 ms como mucho, o hasta el BAR. Con clave nueva se tira lo guardado.
+- **Lo que no hace:** fragmentos (se descartan), agregación al enviar, asociación HE en
   softMAC, seguir un cambio de canal (CSA), escanear conectado, roaming, prioridades WMM al enviar
   (todo va en TID 0).
 

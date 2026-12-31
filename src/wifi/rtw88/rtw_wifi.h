@@ -56,6 +56,7 @@ struct RtwWifi {
     u8   mac[6];
     WifiDriver drv;
     WifiCore core;
+    WifiRxBa rxBa[WIFI_BA_SESSIONS];
     WifiLink link;
     void (*netRx)(void* ctx, const u8* eth, u32 len);
     void (*netState)(void* ctx, u8 state, u8 reason);

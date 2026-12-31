@@ -157,6 +157,9 @@ u32 Wifi_BuildAuthOpen(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], u16
 // status y body: SAE. alg 0: sistema abierto; 3: SAE.
 u32 Wifi_BuildAuth(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], u16 alg, u16 step, u16 status,
                    const u8* body, u32 bodyLen, u16 seq);
+// Respuesta a una peticion de Block Ack: params y timeout ya negociados.
+u32 Wifi_BuildAddbaResp(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], u8 token, u16 status, u16 params,
+                        u16 timeout, u16 seq);
 u32 Wifi_BuildSaQuery(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], bool response, u16 id, u16 seq);
 u32 Wifi_BuildDeauth(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], u16 reason, u16 seq);
 

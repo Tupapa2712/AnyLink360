@@ -78,6 +78,8 @@ struct WifiConnectParams {
 struct WifiCoreStats {
     u32 rxData, rxDropped, rxReplays, rxDecryptErrors, rxFragments, rxDuplicates;
     u32 txData, txDropped, eapolRejected;
+    u32 baStarts;               // sesiones de Block Ack aceptadas
+    u32 rxHeld, rxGaps;         // guardadas por llegar antes de tiempo; huecos que no se llenaron
     u32 mgmtRejected;           // PMF: tramas de gestion sin proteger o que no se pudieron comprobar
 };
 
@@ -128,6 +130,7 @@ struct WifiCore {
     u32  deadlineMs;
     u8   tries;
     bool qos;
+    bool ht;                    // pactado con el AP
     bool joined;                // el driver tiene BSSID o conexion que soltar
 
     WifiSupplicant supp;

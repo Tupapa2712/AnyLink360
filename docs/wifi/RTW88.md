@@ -58,7 +58,10 @@ Límites de tiempo: control USB 0,5 s; bulk atascado 5 s; cancelación 1,5 s; tr
 - Solo USB, una estación y un punto de acceso. Fuera: PCI, SDIO, modo AP, WoWLAN, escaneo por firmware,
   beamforming y SAR. WPA3 y PMF, desde W8 ([ARQUITECTURA.md](ARQUITECTURA.md)).
 - Ahorro de energía apagado (IPS y LPS).
-- **Sin A-MPDU ni Block Ack:** la velocidad real quedará muy por debajo de la que anuncia el adaptador.
+- **Agregación solo al recibir:** se acepta el Block Ack que pide el punto de acceso y `wifi_core` ordena las tramas; el
+  chip las confirma solo. Al enviar no se agrupa: cada trama va por su cuenta. En consola, un RTS por cada 6 tramas
+  en vez de uno por trama. En 150 s de subidas por FTP, pausas incluidas: 291 MB con agregación y 214 MB sin ella,
+  aunque con mejor señal (-50 a -54 dBm frente a -57 y -58). La punta fue la misma: unos 30 Mbit/s.
 - 20 MHz en 2.4 GHz; hasta 80 MHz en 5 GHz.
 - Solo a 480 Mb/s: conectado a menor velocidad, se dice en el log y no se arranca.
 - Un solo adaptador a la vez.

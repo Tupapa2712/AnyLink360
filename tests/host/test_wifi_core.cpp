@@ -317,6 +317,224 @@ static void TestSameMpdu() {
     ck(a.f.up.size() == 4, "y corta la serie");
 }
 
+// --- Block Ack ---------------------------------------------------------------
+
+static WifiRxBa g_ba[WIFI_BA_SESSIONS];
+
+struct BaRig : Rig {
+    u64 pn;
+    explicit BaRig(u32 caps = SOFT | WIFI_CAP_HW_CCMP) : Rig(WIFI_HAL_SOFTMAC, caps), pn(0) {
+        memset(g_ba, 0xCD, sizeof(g_ba));
+        for (int i = 0; i < WIFI_BA_SESSIONS; ++i) { g_ba[i].on = false; }
+        c.drv.rxBa = g_ba;
+        ck(Join(), "conectado");
+        c.ht = true;
+        f.up.clear();
+        f.mgmt.clear();
+    }
+    Frame Make(u32 sn, u32 id, u32 tid = 0, u32 size = 60) {
+        Frame x;
+        Mac(x, 0x88, 0x42, kSta, kAp, kPc, (u16)(sn & 0xFFF));
+        Add8(x, tid); Add8(x, 0);
+        ++pn;
+        const u8 iv[8] = { (u8)pn, (u8)(pn >> 8), 0, 0x20, (u8)(pn >> 16), (u8)(pn >> 24), 0, 0 };
+        Add(x, iv, 8);
+        const u8 llc[8] = { 0xAA, 0xAA, 3, 0, 0, 0, 8, 0 };
+        Add(x, llc, 8);
+        Add(x, &id, 4);
+        x.resize(x.size() + size, 0x5A);
+        return x;
+    }
+    void Hw(const Frame& x) { Send(x, 0, 6, WIFI_RX_DECRYPTED); }
+    void Addba(u32 ssn, u32 tid = 0, u32 params = 0x1003, u8 token = 9) {
+        params |= tid << 2;
+        const u8 b[9] = { 3, 0, token, (u8)params, (u8)(params >> 8), 0x34, 0x12, (u8)(ssn << 4), (u8)(ssn >> 4) };
+        Send(Mgmt(0xD0, b, 9));
+    }
+    void Bar(u32 ssn, u32 tid = 0) {
+        const u32 ctl = 0x0004 | tid << 12;
+        Frame x;
+        Add8(x, 0x84); Add8(x, 0); Add8(x, 0); Add8(x, 0);
+        Add(x, kSta, 6); Add(x, kAp, 6);
+        Add8(x, ctl); Add8(x, ctl >> 8); Add8(x, ssn << 4); Add8(x, ssn >> 4);
+        Send(x);
+    }
+    u32 Id(size_t i) { u32 v; memcpy(&v, &f.up[i][14], 4); return v; }
+    bool Are(const char* ids) {     // cada letra, un identificador
+        if (f.up.size() != strlen(ids)) return false;
+        for (size_t i = 0; i < f.up.size(); ++i) if (Id(i) != (u32)ids[i]) return false;
+        return true;
+    }
+};
+
+static void TestBlockAck() {
+    BaRig r;
+    // Peticion y respuesta.
+    r.Addba(4094);
+    ck(r.f.mgmt.size() == 1 && r.f.mgmt[0].size() == 33, "Block Ack: contesta");
+    if (r.f.mgmt.size() != 1) return;
+    const u8* a = &r.f.mgmt[0][24];
+    ck(r.f.mgmt[0][0] == 0xD0 && a[0] == 3 && a[1] == 1 && a[2] == 9 && WbLe16(a + 3) == 0 && WbLe16(a + 5) == (0x0002 | 32 << 6) &&
+       WbLe16(a + 7) == 0x1234, "Block Ack: acepta 32 tramas, sin A-MSDU, con su testigo y su plazo");
+    // Orden, con la vuelta del contador en medio.
+    Frame A = r.Make(4094, 'a'), B = r.Make(4095, 'b'), C = r.Make(0, 'c'), D = r.Make(1, 'd'), E = r.Make(2, 'e');
+    r.Hw(A); r.Hw(C); r.Hw(D);
+    ck(r.Are("a") && r.c.stats.rxHeld == 2, "la que falta detiene a las siguientes");
+    r.Hw(C);
+    r.Hw(B);
+    ck(r.Are("abcd"), "llega la que faltaba: salen todas en orden");
+    r.Hw(B); r.Hw(D);
+    ck(r.Are("abcd") && r.c.stats.rxDuplicates == 3, "repetidas: fuera");
+    r.Hw(E);
+    ck(r.Are("abcde") && r.c.stats.rxReplays == 0, "sigue en orden y ningun PN se da por repetido");
+
+    // Una trama que no llega nunca: plazo, y peticion de Block Ack (BAR).
+    r.f.up.clear();
+    Frame lost = r.Make(3, 'x');
+    r.Hw(r.Make(4, 'f'));
+    r.Tick(40);
+    ck(r.Are(""), "espera un poco a la perdida");
+    r.Tick(20);
+    ck(r.Are("f") && r.c.stats.rxGaps == 1, "vencido el plazo, sigue sin ella");
+    r.Hw(lost);
+    ck(r.Are("f"), "si llega tarde, fuera");
+    r.Hw(r.Make(6, 'g'));
+    r.Bar(6, 1);
+    r.Bar(4);
+    ck(r.Are("f"), "BAR de otro TID o atrasado: nada");
+    r.Bar(6);
+    ck(r.Are("fg"), "BAR: el AP dio por perdida la anterior");
+    r.Hw(r.Make(7 + 40, 'h'));
+    r.Hw(r.Make(7 + 41, 'i'));
+    ck(r.Are("fg") && g_ba[0].head == 7 + 41 - 31, "un salto mayor que la ventana la mueve");
+    r.Tick(60);
+    ck(r.Are("fghi") && g_ba[0].held == 0, "y no se queda nada dentro");
+
+    // Fuera de la sesion: otro TID, en claro, sin descifrar, grupo. No mueven la ventana.
+    r.f.up.clear();
+    const u32 head = g_ba[0].head;
+    r.Hw(r.Make(700, 'j', 5));
+    ck(r.Are("j") && g_ba[0].head == head, "otro TID va aparte");
+    Frame bad = r.Make(head + 5, 'k');
+    r.Send(bad);
+    bad[1] &= (u8)~0x40;
+    r.Hw(bad);
+    ck(r.Are("j") && g_ba[0].head == head && g_ba[0].held == 0, "en claro o sin descifrar: no entra");
+    r.Hw(r.Make(head + 1, 'k', 0, 2000));
+    ck(g_ba[0].held == 0, "la que no cabe no se guarda");
+
+    // Sesiones: dos a la vez, una tercera no; retrasada no; repetir la peticion empieza de nuevo.
+    r.f.mgmt.clear();
+    r.Addba(10, 5);
+    r.Addba(10, 6);
+    r.Addba(10, 6, 0x1001);
+    ck(r.f.mgmt.size() == 3 && WbLe16(&r.f.mgmt[0][27]) == 0 && WbLe16(&r.f.mgmt[1][27]) == 37 && WbLe16(&r.f.mgmt[2][27]) == 38,
+       "dos sesiones; a la tercera y a la de confirmacion retrasada, que no");
+    r.f.up.clear();
+    r.Hw(r.Make(head + 1, 'l'));
+    r.Addba(200);
+    ck(r.Are("l") && g_ba[0].head == 200, "peticion repetida: entrega lo que habia y empieza de nuevo");
+    r.Hw(r.Make(198, 'm'));
+    r.Hw(r.Make(200, 'n'));
+    r.Hw(r.Make(199, 'o'));
+    ck(r.Are("lmn"), "lo enviado antes de empezar entra; despues, no");
+    r.Hw(r.Make(202, 'p'));
+    const u8 mine[6] = { 3, 2, 0, 0x00, 1, 0 }, theirs[6] = { 3, 2, 0, 0x08, 1, 0 };
+    r.Send(r.Mgmt(0xD0, mine, 6));
+    ck(g_ba[0].on, "DELBA del que recibe: no es de esta sesion");
+    r.Send(r.Mgmt(0xD0, theirs, 6));
+    ck(!g_ba[0].on && r.Are("lmnp"), "DELBA: entrega lo guardado y cierra");
+    r.Hw(r.Make(900, 'q'));
+    ck(r.Are("lmnpq"), "sin sesion, como siempre");
+
+    // Clave nueva con tramas guardadas: su PN no puede tapar los de la nueva.
+    r.Addba(1000);
+    r.f.up.clear();
+    r.pn = 0x500000;
+    r.Hw(r.Make(1001, 'r'));
+    WifiKey k;
+    memset(&k, 0, sizeof(k));
+    k.type = WIFI_KEY_PAIRWISE; k.len = 16;
+    ck(r.c.supp.ops.install_key(r.c.supp.ops.ctx, &k), "clave nueva");
+    r.pn = 0;
+    r.Hw(r.Make(1000, 's'));
+    r.Hw(r.Make(1002, 't'));
+    r.Tick(60);
+    ck(r.Are("st") && r.c.stats.rxReplays == 0, "clave nueva: lo guardado con la vieja se tira");
+    // El enlace se cierra: nada pasa a la conexion siguiente.
+    r.Hw(r.Make(1005, 'u'));
+    const u8 why[2] = { 3, 0 };
+    r.Send(r.Mgmt(0xC0, why, 2));
+    ck(r.c.state == WIFI_ST_IDLE && !g_ba[0].on && !g_ba[1].on && g_ba[0].held == 0, "al desconectar se cierran");
+    WifiCore_Shutdown(&r.c);
+    u8 any = 0;
+    for (u32 i = 0; i < sizeof(g_ba); ++i) any |= ((const u8*)g_ba)[i];
+    ck(any == 0, "apagado: sin restos de tramas");
+
+    BaRig n;
+    n.c.ht = false;
+    n.Addba(1);
+    n.c.ht = true;
+    n.c.drv.rxBa = NULL;
+    n.Addba(1);
+    ck(n.f.mgmt.empty(), "sin HT, o con un driver que no lo admite, no contesta");
+    n.c.drv.rxBa = g_ba;
+    static const u8 cut[9] = { 3, 0, 1, 2, 0x10, 0, 0, 0, 0 };
+    for (u32 i = 1; i < 9; ++i) n.Send(n.Mgmt(0xD0, cut, i));
+    ck(n.f.mgmt.empty(), "peticion cortada: nada");
+}
+
+// Un AP que agrupa, con perdidas, confirmaciones perdidas, reintentos y abandonos.
+static void TestBlockAckAir() {
+    BaRig r;
+    Rng rnd(0xBA5Eu);
+    const u32 N = 20000, first = 3000;
+    std::vector<Frame> air(N);
+    std::vector<u8> tries(N, 0), acked(N, 0), got(N, 0);
+    r.Addba(first);
+    for (u32 i = 0; i < N; ++i) air[i] = r.Make(first + i, i);
+    u32 ws = 0, given = 0, rounds = 0;
+    while (ws < N && ++rounds < 200000) {
+        for (u32 i = ws; i < N && i < ws + 32; ++i) {
+            if (acked[i]) continue;
+            ++tries[i];
+            if (rnd.Next() % 100 < 25) continue;                // no llega
+            got[i] = 1;
+            r.Hw(air[i]);
+            if (rnd.Next() % 100 >= 5) acked[i] = 1;            // o llega y el AP no se entera
+        }
+        bool gaveUp = false;
+        while (ws < N && (acked[ws] || tries[ws] >= 5)) { if (!acked[ws]) { ++given; gaveUp = true; } ++ws; }
+        if (gaveUp && rnd.Next() % 100 < 70) r.Bar(first + ws);
+        if (rounds % 5 == 0) r.Tick(10);
+    }
+    r.Tick(100);
+    u32 want = 0, bad = 0;
+    for (u32 i = 0; i < N; ++i) want += got[i];
+    for (size_t i = 1; i < r.f.up.size(); ++i) if (r.Id(i) <= r.Id(i - 1)) ++bad;
+    ck(ws == N && given > 5, "aire: hubo abandonos");
+    ck(bad == 0, "aire: nunca desordenadas ni repetidas");
+    ck(r.f.up.size() == want, "aire: todo lo recibido se entrega");
+    ck(r.c.stats.rxReplays == 0 && g_ba[0].held == 0, "aire: sin PN atrasados ni restos");
+    if (r.f.up.size() != want || bad) printf("  recibidas=%u entregadas=%u mal=%u abandonos=%u huecos=%u\n", want, (u32)r.f.up.size(), bad, given, r.c.stats.rxGaps);
+
+    // Basura: numeros, control y acciones al azar.
+    for (int i = 0; i < 60000; ++i) {
+        const u32 what = rnd.Next() % 100;
+        if (what < 80) r.Hw(r.Make(rnd.Next() % 8 ? g_ba[0].head + rnd.Next() % 40 : rnd.Next(), i, rnd.Next() % 3 ? 0 : rnd.Next() & 15, rnd.Next() % 1900));
+        else if (what < 86) r.Bar(rnd.Next(), rnd.Next() & 15);
+        else if (what < 90) r.Addba(rnd.Next(), rnd.Next() & 15, rnd.Next() & 0xFFC3);
+        else if (what < 92) { const u8 d[6] = { 3, 2, 0, (u8)rnd.Next(), 0, 0 }; r.Send(r.Mgmt(0xD0, d, 6)); }
+        else r.Tick(10);
+        u32 held = 0;
+        for (int s = 0; s < WIFI_BA_SESSIONS; ++s) for (u32 k = 0; k < WIFI_BA_WINDOW; ++k) if (g_ba[s].slot[k].len) ++held;
+        if (held != (u32)g_ba[0].held + g_ba[1].held || r.c.state != WIFI_ST_CONNECTED) { ++bad; break; }
+        if (r.f.up.size() > 1000) r.f.up.clear();
+        if (r.f.mgmt.size() > 1000) r.f.mgmt.clear();
+    }
+    ck(bad == 0, "basura: las cuentas cuadran");
+}
+
 static void TestConnectChecks() {
     Rig a(WIFI_HAL_SOFTMAC, SOFT);
     ck(a.Connect() == WIFI_ERR_NOT_FOUND, "sin escanear");
@@ -663,6 +881,8 @@ int main(int argc, char** argv) {
     TestScan();
     TestHwScan();
     TestSameMpdu();
+    TestBlockAck();
+    TestBlockAckAir();
     TestConnectChecks();
     TestSecure(0);
     TestSecure(WIFI_CAP_HW_CCMP);

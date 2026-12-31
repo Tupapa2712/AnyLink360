@@ -141,12 +141,6 @@ struct WifiHalOps {
     bool (*tx_eth)(void* drv, const u8* eth, u32 len, u32 flags);
 };
 
-struct WifiDriver {
-    const WifiHalOps* ops;
-    void* ctx;
-    WifiHalInfo info;
-};
-
 // Datos de una trama recibida por un softMAC.
 enum WifiRxFlags {
     WIFI_RX_DECRYPTED   = 1 << 0,   // el hardware descifro y comprobo el MIC (y lo quito)
@@ -161,6 +155,37 @@ struct WifiRxInfo {
     s8  rssi;           // dBm
     u32 flags;          // WifiRxFlags
     u64 pn;
+};
+
+// Block Ack al recibir: el AP manda varias tramas de una vez y las que fallan
+// llegan despues; wifi_core las guarda aqui para entregarlas en orden.
+static const u32 WIFI_BA_WINDOW   = 32u;        // potencia de 2
+static const u32 WIFI_BA_FRAME    = 1600u;      // sin A-MSDU: cabecera, CCMP y 1508
+static const int WIFI_BA_SESSIONS = 2;          // TID a la vez; a los demas se les dice que no
+
+struct WifiRxHeld {
+    u16 len;            // 0: hueco
+    u32 sinceMs;
+    WifiRxInfo rx;
+    u8  data[WIFI_BA_FRAME];
+};
+
+struct WifiRxBa {
+    bool on;
+    bool started;       // ya llego una trama de la sesion
+    u8   tid;
+    u8   held;
+    u16  head;          // la siguiente que toca entregar
+    WifiRxHeld slot[WIFI_BA_WINDOW];
+};
+
+struct WifiDriver {
+    const WifiHalOps* ops;
+    void* ctx;
+    WifiHalInfo info;
+    // WIFI_BA_SESSIONS, unos 100 KB. Solo de un softMAC cuyo chip confirma los A-MPDU
+    // sin que nadie se lo pida; NULL: no se acepta Block Ack.
+    WifiRxBa* rxBa;
 };
 
 // Un driver mal declarado no se usa: estilo unico, sus operaciones presentes y
