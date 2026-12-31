@@ -544,6 +544,16 @@ static void TestFailures() {
         b.Join(true);
         b.Send(b.Mgmt(0xC0, deauth, 2));
         ck(b.c.lastReason == WIFI_REASON_WRONG_KEY, "clave equivocada: el AP corta");
+        for (int lost = 0; lost < 3; ++lost) {                  // 0: llego; 1: no; 2: unas si y otras no
+            Rig x(WIFI_HAL_SOFTMAC, SOFT);
+            x.ap.pmk[0] ^= 1;
+            x.Join(true);
+            WifiCore_OnEapolSent(&x.c, lost == 0);
+            if (lost == 2) WifiCore_OnEapolSent(&x.c, true);
+            x.Send(x.Mgmt(0xC0, deauth, 2));
+            ck(x.c.lastReason == (lost == 1 ? WIFI_REASON_HANDSHAKE_TIMEOUT : WIFI_REASON_WRONG_KEY),
+               "el M2 no llego: no se culpa a la clave");
+        }
         Rig d(WIFI_HAL_SOFTMAC, SOFT);
         d.ap.rsne[20] ^= 0x80;
         ck(!d.Join(true) && d.c.lastReason == WIFI_REASON_HANDSHAKE_FAILED && d.f.mgmt.back()[24] == 17, "RSNE distinta en el M3: fuera, motivo 17");

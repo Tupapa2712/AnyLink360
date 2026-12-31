@@ -132,6 +132,8 @@ struct WifiCore {
 
     WifiSupplicant supp;
     u8   pendingFail;           // WifiReason que se aplica al volver del suplicante
+    u8   eapolAcked, eapolLost; // del saludo: respuestas que el AP confirmo recibir, y las que no
+    bool eapolBadMic;           // el AP paso al M3, pero no se pudo comprobar
     WifiSwKey ptk;
     WifiSwKey gtk[4];
     WifiSwKey igtk[2];          // indices 4 y 5
@@ -162,6 +164,9 @@ bool WifiCore_Init(WifiCore* c, const WifiDriver* drv, const WifiCoreHost* host,
                    const WifiRegDomain* reg, u32 nowMs);
 void WifiCore_Shutdown(WifiCore* c);        // suelta el enlace y borra claves
 void WifiCore_Tick(WifiCore* c, u32 nowMs);
+
+// El driver sabe si el AP confirmo una trama WIFI_TX_EAPOL. Opcional: sin avisos no se supone nada.
+void WifiCore_OnEapolSent(WifiCore* c, bool acked);
 
 // Solo sin conexion. hiddenSsid: nombre de una red oculta, o NULL.
 WifiResult WifiCore_StartScan(WifiCore* c, const u8* hiddenSsid, u8 hiddenLen, u32 nowMs);

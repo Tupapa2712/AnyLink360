@@ -321,6 +321,8 @@ void RtwWifi_StopNet(RtwWifi* w) {
 void RtwWifi_Tick(RtwWifi* w, u32 nowMs) {
     if (!w->running || rtw_io_dead(&w->dev)) return;
     rtw_run_works(&w->dev);
+    for (; w->dev.eapol_tx.acked != 0u; --w->dev.eapol_tx.acked) WifiCore_OnEapolSent(&w->core, true);
+    for (; w->dev.eapol_tx.lost != 0u; --w->dev.eapol_tx.lost) WifiCore_OnEapolSent(&w->core, false);
     WifiCore_Tick(&w->core, nowMs);
     WifiLink_Tick(&w->link, nowMs);
     PumpTx(w);

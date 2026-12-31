@@ -73,6 +73,15 @@ static void rtw_fw_ra_report_handle(struct rtw_dev *rtwdev, u8 *payload,
 	rtw_fw_ra_report_iter(rtwdev, ra_rpt, length);
 }
 
+/* Solo piden aviso las tramas EAPOL. Estado 0: el punto de acceso la confirmo. */
+static void rtw_fw_tx_report(struct rtw_dev *rtwdev, u8 status)
+{
+	if (status & 0xc0)
+		rtwdev->eapol_tx.lost++;
+	else
+		rtwdev->eapol_tx.acked++;
+}
+
 /* c2h apunta a la orden (id, seq y datos) y size es lo que ocupa entera. */
 void rtw_fw_c2h_cmd_handle(struct rtw_dev *rtwdev, u8 *buf, u32 size)
 {
@@ -84,6 +93,14 @@ void rtw_fw_c2h_cmd_handle(struct rtw_dev *rtwdev, u8 *buf, u32 size)
 	len = size - 2;
 
 	switch (c2h->id) {
+	case C2H_CCX_TX_RPT:
+		if (len >= 7)
+			rtw_fw_tx_report(rtwdev, c2h->payload[0]);
+		break;
+	case C2H_HALMAC:
+		if (len >= 10 && c2h->payload[0] == C2H_CCX_RPT)
+			rtw_fw_tx_report(rtwdev, c2h->payload[9]);
+		break;
 	case C2H_BT_MP_INFO:
 		rtw_coex_info_response(rtwdev, c2h->payload, len);
 		break;

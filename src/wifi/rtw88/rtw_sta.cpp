@@ -277,16 +277,26 @@ bool rtw_sta_tx(struct rtw_dev *rtwdev, const u8 *frame, u32 len, u32 flags)
 		pkt_info.en_hwseq = true;
 	} else {
 		pkt_info.seq = (frame[22] | (frame[23] << 8)) >> 4;
-		rtw_tx_pkt_info_update_data(rtwdev, &pkt_info);
-		if (flags & RTW_STA_TX_EAPOL)
+		if (flags & RTW_STA_TX_EAPOL) {
+			/* como la gestion: sin LDPC, STBC ni ancho de los datos,
+			 * que no existen a 1 Mb/s. El firmware avisa de si llego.
+			 */
 			rtw_tx_pkt_info_update_rate(rtwdev, &pkt_info);
+			pkt_info.sn = (++rtwdev->eapol_tx.sn << 2) & 0xfc;
+			pkt_info.report = true;
+		} else {
+			rtw_tx_pkt_info_update_data(rtwdev, &pkt_info);
+		}
 	}
 	if (flags & RTW_STA_TX_ENCRYPT)
 		pkt_info.sec_type = 0x03;	/* AES */
 	pkt_info.bmc = is_multicast_ether_addr(frame + 4);
 	pkt_info.tx_pkt_size = len;
 	pkt_info.offset = rtwdev->chip->tx_pkt_desc_sz;
-	pkt_info.qsel = data ? TX_DESC_QSEL_TID0 : TX_DESC_QSEL_MGMT;
+	if (!data)
+		pkt_info.qsel = TX_DESC_QSEL_MGMT;
+	else	/* TID0..TID7; las tramas sin QoS, como TID 0 */
+		pkt_info.qsel = (frame[0] & 0x80) && len > 24 ? frame[24] & 7 : TX_DESC_QSEL_TID0;
 	pkt_info.ls = true;
 
 	if (!rtw_usb_tx(rtwdev, &pkt_info, frame))

@@ -481,7 +481,14 @@ static void SuppEvent(void* ctx, u8 event, u8 cause) {
 static void RxEapol(WifiCore* c, const u8* data, u32 len, WifiEapolProtection prot) {
     if (!c->secure || (c->state != WIFI_ST_HANDSHAKE && c->state != WIFI_ST_CONNECTED)) return;
     c->pendingFail = WIFI_REASON_NONE;
+    const bool joining = c->state == WIFI_ST_HANDSHAKE;
     const WifiSuppRx r = WifiSupp_RxEapol(&c->supp, data, len, prot);
+    if (joining) {
+        if (r == WIFI_SUPP_RX_BAD_MIC) c->eapolBadMic = true;
+        Log(c, "Saludo: recibido %04X (%u bytes), resultado %u.",
+            len < 7u ? 0u : static_cast<unsigned>(WbBe16(data + 5)), static_cast<unsigned>(len),
+            static_cast<unsigned>(r));
+    }
     if (r != WIFI_SUPP_RX_OK && r != WIFI_SUPP_RX_RETRANSMISSION) ++c->stats.eapolRejected;
     if (c->pendingFail != WIFI_REASON_NONE) {
         Leave(c, c->pendingFail, static_cast<u16>(r == WIFI_SUPP_RX_RSNE_MISMATCH ? 17u : 1u), true);
@@ -519,15 +526,28 @@ static void Associated(WifiCore* c) {
     p.ownRsnxeLen = sae ? sizeof(kOwnRsnxe) : 0u;
     p.apRsnxe = c->bss.rsnxe;
     p.apRsnxeLen = c->bss.rsnxeLen;
+    c->eapolAcked = c->eapolLost = 0u;
+    c->eapolBadMic = false;
     c->deadlineMs = c->nowMs + HANDSHAKE_MS;
     SetState(c, WIFI_ST_HANDSHAKE, WIFI_REASON_NONE);
     if (!WifiSupp_Start(&c->supp, &ops, &p)) Leave(c, WIFI_REASON_HANDSHAKE_FAILED, 1u, true);
 }
 
+void WifiCore_OnEapolSent(WifiCore* c, bool acked) {
+    if (c->state != WIFI_ST_HANDSHAKE) return;
+    u8& n = acked ? c->eapolAcked : c->eapolLost;
+    if (n != 0xFFu) ++n;
+    Log(c, "Saludo: respuesta %s por el punto de acceso.", acked ? "recibida" : "NO recibida");
+}
+
 // Si el AP no contesta a nuestro M2, o corta en ese punto, la clave no es buena.
+// Salvo que se sepa que el M2 no le llego, o que lo dio por bueno (mando el M3).
 static u8 HandshakeReason(const WifiCore* c, u8 other) {
     const WifiSupplicant& s = c->supp;
-    return s.sentM2 && !s.ptkSet ? static_cast<u8>(WIFI_REASON_WRONG_KEY) : other;
+    if (!s.sentM2 || s.ptkSet) return other;
+    if (c->eapolBadMic) return WIFI_REASON_HANDSHAKE_FAILED;
+    if (c->eapolLost != 0u && c->eapolAcked == 0u) return WIFI_REASON_HANDSHAKE_TIMEOUT;
+    return WIFI_REASON_WRONG_KEY;
 }
 
 // --- Reloj -------------------------------------------------------------------
@@ -693,7 +713,11 @@ static bool SendDataFrame(WifiCore* c, const u8 da[6], const u8 sa[6], const u8*
     memcpy(f + 16, da, 6u);
     c->dataSeq = static_cast<u16>((c->dataSeq + 1u) & 0x0FFFu);
     WbPutLe16(f + 22, static_cast<u32>(c->dataSeq) << 4);
-    if (c->qos) f[24] = f[25] = 0u;     // TID 0: todo va con la misma prioridad
+    if (c->qos) {
+        // El saludo, con la prioridad mas alta, como hace Linux; lo demas, todo igual.
+        f[24] = static_cast<u8>((flags & WIFI_TX_EAPOL) != 0u ? 7u : 0u);
+        f[25] = 0u;
+    }
     u32 len = hdr + iv + n;
     if (encrypt && iv != 0u) {
         // El PN no se repite nunca con la misma clave; agotado, no se envia mas.
