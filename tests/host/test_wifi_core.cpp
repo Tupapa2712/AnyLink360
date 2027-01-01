@@ -554,6 +554,26 @@ static void TestFailures() {
             ck(x.c.lastReason == (lost == 1 ? WIFI_REASON_HANDSHAKE_TIMEOUT : WIFI_REASON_WRONG_KEY),
                "el M2 no llego: no se culpa a la clave");
         }
+        {
+            // Un M2 perdido se repite igual y sin esperar al AP, con tope y sin acumularse.
+            Rig x(WIFI_HAL_SOFTMAC, SOFT);
+            x.ap.pmk[0] ^= 1;
+            x.Join(true);
+            const size_t n = x.f.data.size();
+            const Frame first = x.f.data.back();
+            WifiCore_OnEapolSent(&x.c, false);
+            ck(x.f.data.size() == n + 1 && x.f.data.back().size() == first.size() && x.f.data.back()[22] != first[22] &&
+               memcmp(&x.f.data.back()[24], &first[24], first.size() - 24) == 0, "M2 perdido: se repite");
+            u8 m[600];
+            x.Eapol(m, x.ap.M1(m));
+            ck(x.f.data.size() == n + 2, "otro M1: otra respuesta");
+            WifiCore_OnEapolSent(&x.c, false);
+            ck(x.f.data.size() == n + 2, "con otra de camino no se repite");
+            WifiCore_OnEapolSent(&x.c, true);
+            ck(x.f.data.size() == n + 2, "recibida: no se repite");
+            for (int i = 0; i < 40; ++i) WifiCore_OnEapolSent(&x.c, false);
+            ck(x.f.data.size() == n + 13 && x.c.state == WIFI_ST_HANDSHAKE, "12 repeticiones como mucho");
+        }
         Rig d(WIFI_HAL_SOFTMAC, SOFT);
         d.ap.rsne[20] ^= 0x80;
         ck(!d.Join(true) && d.c.lastReason == WIFI_REASON_HANDSHAKE_FAILED && d.f.mgmt.back()[24] == 17, "RSNE distinta en el M3: fuera, motivo 17");

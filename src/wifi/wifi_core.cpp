@@ -11,6 +11,7 @@ static const u32 PASSIVE_DWELL_MS  = 120u;     // un beacon cada 102,4 ms
 static const u32 MGMT_TIMEOUT_MS   = 250u;
 static const u8  MGMT_TRIES        = 3u;
 static const u32 HANDSHAKE_MS      = 8000u;
+static const u8  EAPOL_RESENDS     = 12u;       // por saludo, ademas de las que pide el AP
 static const u32 FW_CONNECT_MS     = 10000u;
 static const u32 FW_SCAN_MS        = 15000u;
 static const u32 LOSS_MIN_MS       = 1500u;
@@ -428,7 +429,9 @@ static bool SuppSend(void* ctx, const u8* eapol, u32 len, bool encrypted) {
     if (!SoftMac(c)) {
         return c->drv.ops->tx_eth(c->drv.ctx, eth, 14u + len, WIFI_TX_EAPOL | (encrypted ? WIFI_TX_ENCRYPT : 0u));
     }
-    return SendDataFrame(c, eth, eth + 6, eth, 14u + len, encrypted, WIFI_TX_EAPOL);
+    if (!SendDataFrame(c, eth, eth + 6, eth, 14u + len, encrypted, WIFI_TX_EAPOL)) return false;
+    if (c->eapolPending != 0xFFu) ++c->eapolPending;
+    return true;
 }
 
 static bool SuppInstall(void* ctx, const WifiKey* key) {
@@ -526,7 +529,7 @@ static void Associated(WifiCore* c) {
     p.ownRsnxeLen = sae ? sizeof(kOwnRsnxe) : 0u;
     p.apRsnxe = c->bss.rsnxe;
     p.apRsnxeLen = c->bss.rsnxeLen;
-    c->eapolAcked = c->eapolLost = 0u;
+    c->eapolAcked = c->eapolLost = c->eapolPending = c->eapolResent = 0u;
     c->eapolBadMic = false;
     c->deadlineMs = c->nowMs + HANDSHAKE_MS;
     SetState(c, WIFI_ST_HANDSHAKE, WIFI_REASON_NONE);
@@ -537,7 +540,15 @@ void WifiCore_OnEapolSent(WifiCore* c, bool acked) {
     if (c->state != WIFI_ST_HANDSHAKE) return;
     u8& n = acked ? c->eapolAcked : c->eapolLost;
     if (n != 0xFFu) ++n;
-    Log(c, "Saludo: respuesta %s por el punto de acceso.", acked ? "recibida" : "NO recibida");
+    if (c->eapolPending != 0u) --c->eapolPending;
+    // El AP tarda 1 s en repetir el M1 y se rinde a los 4: el M2 perdido se repite ya,
+    // si no hay otro de camino. Es el mismo mensaje, con el contador del ultimo M1.
+    const WifiSupplicant& s = c->supp;
+    const bool again = !acked && c->eapolPending == 0u && s.sentM2 && s.state == WIFI_SUPP_WAIT_M3 &&
+                       c->eapolResent < EAPOL_RESENDS && SuppSend(c, s.tx, 4u + WbBe16(s.tx + 2), false);
+    if (again) ++c->eapolResent;
+    Log(c, "Saludo: respuesta %s por el punto de acceso%s.", acked ? "recibida" : "NO recibida",
+        again ? "; se repite" : "");
 }
 
 // Si el AP no contesta a nuestro M2, o corta en ese punto, la clave no es buena.

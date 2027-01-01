@@ -133,6 +133,7 @@ struct WifiCore {
     WifiSupplicant supp;
     u8   pendingFail;           // WifiReason que se aplica al volver del suplicante
     u8   eapolAcked, eapolLost; // del saludo: respuestas que el AP confirmo recibir, y las que no
+    u8   eapolPending, eapolResent; // sin aviso todavia; repetidas por perderse
     bool eapolBadMic;           // el AP paso al M3, pero no se pudo comprobar
     WifiSwKey ptk;
     WifiSwKey gtk[4];

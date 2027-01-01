@@ -568,8 +568,8 @@ static void TestNet(const ChipCase& k, int chan) {
         if (s.data.size() < 34 || (s.data[0] & 0x0C) != 0x08 || s.data[32] != 0x88 || s.data[33] != 0x8E) continue;
         ++eapol;
         prio = prio && (L32(&s.desc[4]) >> 8 & 0x1F) == 7 && s.data[24] == 7;
-        // w5: ancho en 5-6, LDPC en 7 y STBC en 8-9; w4: la velocidad mas baja de la banda
-        plain = plain && (L32(&s.desc[20]) >> 5 & 0x1F) == 0 && (L32(&s.desc[16]) & 0x7F) == (chan > 14 ? 4u : 0u) &&
+        // w5: ancho en 5-6, LDPC en 7 y STBC en 8-9; w4: 6 Mb/s
+        plain = plain && (L32(&s.desc[20]) >> 5 & 0x1F) == 0 && (L32(&s.desc[16]) & 0x7F) == 4u &&
                 (L32(&s.desc[12]) & (1u << 8)) && ChecksumOk(k, s.desc);
     }
     ck(eapol == 2 && r.reports == 2 && prio, "saludo: M2 y M4 en la cola de voz, con aviso");
@@ -688,8 +688,15 @@ static void TestHandshake(const ChipCase& k, bool lost) {
     r.wrongKey = true;
     r.eapolLost = lost;
     ck(!r.Open() && r.StartNet() && !r.Join() && r.w->core.state == WIFI_ST_HANDSHAKE &&
-       r.reports == 1, "el M3 no llega");
+       r.reports >= 1, "el M3 no llega");
     r.Run(9000);
+    int slow = 0, ofdm = 0;
+    for (size_t i = 0; i < r.sent.size(); ++i) {
+        const Sent& s = r.sent[i];
+        if ((L32(&s.desc[4]) >> 8 & 0x1F) != 7) continue;
+        ++((L32(&s.desc[16]) & 0x7F) == 4 ? ofdm : slow);
+    }
+    ck(r.reports == (lost ? 13 : 1) && ofdm == r.reports && slow == 0, "perdida: se repite, a 6 Mb/s");
     ck(r.w->core.state != WIFI_ST_CONNECTED &&
        (g_log.find("clave incorrecta") == std::string::npos) == lost &&
        (g_log.find("el saludo WPA2 no termino") != std::string::npos) == lost, "motivo segun si el M2 llego");

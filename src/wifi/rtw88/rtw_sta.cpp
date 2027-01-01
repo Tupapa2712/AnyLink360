@@ -278,10 +278,13 @@ bool rtw_sta_tx(struct rtw_dev *rtwdev, const u8 *frame, u32 len, u32 flags)
 	} else {
 		pkt_info.seq = (frame[22] | (frame[23] << 8)) >> 4;
 		if (flags & RTW_STA_TX_EAPOL) {
-			/* como la gestion: sin LDPC, STBC ni ancho de los datos,
-			 * que no existen a 1 Mb/s. El firmware avisa de si llego.
+			/* a 6 Mb/s (OFDM) en las dos bandas: a 1 Mb/s se pierde mucho.
+			 * Sin LDPC, STBC ni ancho de los datos, que no existen a esa
+			 * velocidad. El firmware avisa de si llego.
 			 */
 			rtw_tx_pkt_info_update_rate(rtwdev, &pkt_info);
+			pkt_info.rate_id = RTW_RATEID_G;
+			pkt_info.rate = DESC_RATE6M;
 			pkt_info.sn = (++rtwdev->eapol_tx.sn << 2) & 0xfc;
 			pkt_info.report = true;
 		} else {
