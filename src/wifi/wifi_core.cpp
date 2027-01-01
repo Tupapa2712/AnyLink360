@@ -9,7 +9,7 @@
 static const u32 ACTIVE_DWELL_MS   = 45u;
 static const u32 PASSIVE_DWELL_MS  = 120u;     // un beacon cada 102,4 ms
 static const u32 MGMT_TIMEOUT_MS   = 250u;
-static const u8  MGMT_TRIES        = 3u;
+static const u8  MGMT_TRIES        = 6u;        // en 2,4 GHz se pierden varias seguidas
 static const u32 HANDSHAKE_MS      = 8000u;
 static const u32 FW_CONNECT_MS     = 10000u;
 static const u32 FW_SCAN_MS        = 15000u;
@@ -21,6 +21,7 @@ static const u32 KEEPALIVE_MS      = 30000u;
 static const u32 BSS_MAX_AGE_MS    = 30000u;
 static const u32 ETHERTYPE_EAPOL   = 0x888Eu;
 static const u32 SAE_TIMEOUT_MS    = 1000u;     // el AP tambien calcula
+static const u8  SAE_TRIES         = 3u;
 static const u8  SAE_MAX_TOKENS    = 3u;
 static const u32 SA_QUERY_RETRY_MS = 206u;      // 201 TU
 static const u32 SA_QUERY_MAX_MS   = 1024u;     // 1000 TU
@@ -651,8 +652,11 @@ void WifiCore_Tick(WifiCore* c, u32 nowMs) {
                 break;
             }
             if (!Reached(nowMs, c->deadlineMs)) break;
-            if (c->tries >= MGMT_TRIES) Leave(c, AuthTimeoutReason(c), 3u, false);
-            else SendAuth(c);
+            if (c->tries >= (c->akm == WIFI_AKM_SAE ? SAE_TRIES : MGMT_TRIES)) {
+                Leave(c, AuthTimeoutReason(c), 3u, false);
+            } else {
+                SendAuth(c);
+            }
             break;
         case WIFI_ST_ASSOC:
             if (!Reached(nowMs, c->deadlineMs)) break;

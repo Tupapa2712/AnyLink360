@@ -261,6 +261,19 @@ void rtw_sta_clear_keys(struct rtw_dev *rtwdev)
 			rtw_sec_clear_cam(rtwdev, sec, i);
 }
 
+/* Conexion y nulls. En 2.4 GHz, a 6 Mb/s (OFDM): a 1 Mb/s se pierden muchas
+ * seguidas. Lo que va a todos (la busqueda) sigue a 1 Mb/s.
+ */
+static void rtw_sta_mgmt_rate(struct rtw_dev *rtwdev, const u8 *frame,
+			      struct rtw_tx_pkt_info *pkt_info)
+{
+	rtw_tx_pkt_info_update_rate(rtwdev, pkt_info);
+	if (is_multicast_ether_addr(frame + 4))
+		return;
+	pkt_info->rate_id = RTW_RATEID_G;
+	pkt_info->rate = DESC_RATE6M;
+}
+
 bool rtw_sta_tx(struct rtw_dev *rtwdev, const u8 *frame, u32 len, u32 flags)
 {
 	struct rtw_traffic_stats *stats = &rtwdev->stats;
@@ -272,7 +285,7 @@ bool rtw_sta_tx(struct rtw_dev *rtwdev, const u8 *frame, u32 len, u32 flags)
 
 	pkt_info.mac_id = rtwdev->vif.rtwvif.mac_id;
 	if (!data || (frame[0] & FC_NO_DATA)) {
-		rtw_tx_pkt_info_update_rate(rtwdev, &pkt_info);
+		rtw_sta_mgmt_rate(rtwdev, frame, &pkt_info);
 		pkt_info.dis_qselseq = true;
 		pkt_info.en_hwseq = true;
 	} else {
