@@ -239,6 +239,9 @@ BtStack::BtStack() {
     memset(&m_transport, 0, sizeof(m_transport));
     m_maxAclDataLen     = 256u;
     m_maxAclPackets     = 6u;
+    m_leAclMode         = HCI_LE_ACL_UNAVAILABLE;
+    m_maxLeAclDataLen   = 0u;
+    m_maxLeAclPackets   = 0u;
     memset(m_linkKeys, 0, sizeof(m_linkKeys));
     memset(m_savedMeta, 0, sizeof(m_savedMeta));
     m_linkKeyCursor     = 0u;
@@ -330,21 +333,45 @@ void BtStack::Reset() {
     m_bleScanActiveMs          = 0u;
 }
 
-void BtStack::SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets) {
+void BtStack::SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets,
+                                        HciLeAclMode leMode, u16 leDataLen, u16 lePackets) {
+    m_leAclMode = leMode;
+    m_maxLeAclDataLen = leDataLen > 640u ? 640u : leDataLen;
+    m_maxLeAclPackets = lePackets;
+    if (leMode == HCI_LE_ACL_SHARED) {
+        m_maxAclDataLen = maxAclDataLen > 640u ? 640u : maxAclDataLen;
+        m_maxAclPackets = totalAclPackets > 64u ? 64u : totalAclPackets;
+        return;
+    }
     // CSR8510 A10 anuncia 640 B x 4; usarlo completo permite 7 tramas SBC por
     // paquete A2DP (~18.7 ms), imprescindible para sostener tiempo real en 360.
-    if (maxAclDataLen >= 64u && maxAclDataLen <= 640u) {
-        m_maxAclDataLen = maxAclDataLen;
-    } else if (maxAclDataLen > 640u) {
-        m_maxAclDataLen = 640u;
-    } else if (maxAclDataLen > 0u) {
-        m_maxAclDataLen = 64u;
-    }
+    m_maxAclDataLen = maxAclDataLen == 0u ? 256u : maxAclDataLen;
+    if (m_maxAclDataLen < 64u) m_maxAclDataLen = 64u;
+    if (m_maxAclDataLen > 640u) m_maxAclDataLen = 640u;
     if (totalAclPackets >= 2u && totalAclPackets <= 64u) {
         m_maxAclPackets = totalAclPackets;
-    } else if (totalAclPackets == 1u) {
-        m_maxAclPackets = 2u;
+    } else {
+        m_maxAclPackets = totalAclPackets == 1u ? 2u : 6u;
     }
+}
+
+void BtStack::OnControllerReset() {
+    m_credits.ResetAll();
+    m_leCredits.ResetAll();
+    m_leAclHandle = 0xFFFFu;
+    m_aclResetNeeded = false;
+    m_creditRecoveryLogs = 0u;
+}
+
+AclCredits& BtStack::CreditsForHandle(u16 handle) {
+    return m_leAclMode == HCI_LE_ACL_DEDICATED && handle == m_leAclHandle
+        ? m_leCredits : m_credits;
+}
+
+void BtStack::OnAclTxDropped(u16 aclHandle, bool deliveryUncertain) {
+    if (deliveryUncertain && m_leAclMode != HCI_LE_ACL_UNAVAILABLE) return;
+    const u16 handle = static_cast<u16>(aclHandle & 0x0FFFu);
+    CreditsForHandle(handle).OnDropped(handle);
 }
 
 int BtStack::FindLinkKeySlot(const u8 bdAddr[6]) const {
@@ -498,6 +525,7 @@ void BtStack::SetInquiryActive(bool active) {
 
 bool BtStack::CanSendMediaPacket() const {
     if (!m_streamActive) return false;
+    if (m_maxAclPackets == 1u) return m_credits.total == 0u;
     // Con mandos BT activos en Multi-ACL, reservar 2 creditos ACL para
     // senalizacion L2CAP y vibracion/LED HID (evita inanicion o over-send).
     const u16 reserve = ((BtHid_GetDeviceCount() > 0u || m_hidPendingConnect) &&
@@ -874,38 +902,30 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         sizeof(L2capHeader) + payloadLen > 768u) {
         return false;
     }
-    // FIX-3 (crash con 2 dispositivos): gate de creditos GLOBAL para TODO paquete
-    // ACL. El dongle tiene un numero FIJO de buffers ACL compartidos por todos
-    // los enlaces (6 en el RTL8761BU). Antes solo el paquete de media pasaba por
-    // CanSendMediaPacket; las TX HID (rumble/LED, acks, senalizacion) podian
-    // exceder el limite tras una recuperacion de creditos y TUMBAR el firmware
-    // del dongle -> congelamiento de la consola. Ahora ningun ACL excede el pool.
-    // Se reservan de antemano TODOS los fragmentos del PDU para no dejar un
-    // L2CAP a medias si los creditos se agotan entre fragmentos (Multi-ACL).
-    {
-        u16 maxChunkProbe = m_maxAclDataLen;
-        if (maxChunkProbe < 64u) maxChunkProbe = 64u;
-        if (maxChunkProbe > 640u) maxChunkProbe = 640u;
-        const u16 pduLenProbe = static_cast<u16>(sizeof(L2capHeader) + payloadLen);
-        const u16 fragsNeeded = static_cast<u16>(
-            (pduLenProbe + maxChunkProbe - 1u) / maxChunkProbe);
-        if (m_credits.total + fragsNeeded >= m_maxAclPackets) {
-            return false;
-        }
+    const u16 handle = static_cast<u16>(aclHandle & 0x0FFFu);
+    AclCredits& credits = CreditsForHandle(handle);
+    const bool dedicated = &credits == &m_leCredits;
+    const bool strict = dedicated || m_leAclMode == HCI_LE_ACL_SHARED;
+    const u16 maxChunk = dedicated ? m_maxLeAclDataLen : m_maxAclDataLen;
+    const u16 maxPackets = dedicated ? m_maxLeAclPackets : m_maxAclPackets;
+    if (maxChunk == 0u || maxPackets == 0u) return false;
+
+    // Comprobar todos los fragmentos del PDU antes de ocupar creditos del pool.
+    const u16 pduLen = static_cast<u16>(sizeof(L2capHeader) + payloadLen);
+    const u16 fragsNeeded = static_cast<u16>((pduLen + maxChunk - 1u) / maxChunk);
+    const u16 reserve = strict ? 0u : 1u;
+    if (credits.total + fragsNeeded + reserve > maxPackets) return false;
+    if (strict && credits.Find(handle) < 0 && credits.FindFree() == AclCredits::kMaxLinks) {
+        return false;
     }
 
     u8 pdu[768];
-    const u16 pduLen = static_cast<u16>(sizeof(L2capHeader) + payloadLen);
     L2capHeader* l2 = reinterpret_cast<L2capHeader*>(pdu);
     l2->lenLe = BT_LE16(payloadLen);
     l2->cidLe = BT_LE16(remoteCid);
     if (payloadLen > 0u && payload != NULL) {
         memcpy(pdu + sizeof(L2capHeader), payload, payloadLen);
     }
-
-    u16 maxChunk = m_maxAclDataLen;
-    if (maxChunk < 64u) maxChunk = 64u;
-    if (maxChunk > 640u) maxChunk = 640u;
 
     u16 offset = 0;
     bool first = true;
@@ -920,7 +940,7 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         // PB = 0b10 (0x2000 First auto-flushable) o 0b01 (0x1000 Continuing fragment).
         // En canales LE fijos (ATT/LE signaling/SMP) el primer fragmento del
         // host debe usar 0b00; 0b10 no es valido en enlaces LE.
-        const bool leChannel = (remoteCid >= 0x0004u && remoteCid <= 0x0006u);
+        const bool leChannel = handle == m_leAclHandle || (remoteCid >= 0x0004u && remoteCid <= 0x0006u);
         const u16 pbBits = first ? (leChannel ? 0x0000u : 0x2000u) : 0x1000u;
         acl->handleFlagsLe = BT_LE16(static_cast<u16>((aclHandle & 0x0FFFu) | pbBits));
         acl->dataLenLe     = BT_LE16(chunkLen);
@@ -939,10 +959,7 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
             return false;
         }
         m_l2capTxErrLogCount = 0;
-        // Contabilizar TODOS los paquetes ACL (audio y HID): el dongle reporta
-        // "Number of Completed Packets" para todos los handles. Antes solo se
-        // contaba el audio y el credito se descuadraba con un mando conectado.
-        m_credits.OnSent(static_cast<u16>(aclHandle & 0x0FFFu));
+        credits.OnSent(handle);
         offset = static_cast<u16>(offset + chunkLen);
         first = false;
     }
@@ -1115,12 +1132,16 @@ void BtStack::CheckChannelsReady() {
 // se queda con las desconexiones de sus enlaces.
 void BtStack::AccountLinkEvent(const u8* evt, u16 len) {
     const u8 code = evt[0];
-    if (code == HCI_EVT_DISCONN_COMPLETE && len >= 5u && evt[2] == 0x00u) {
-        m_credits.LinkClosed(static_cast<u16>(BT_READ_LE16(&evt[3]) & 0x0FFFu));
+    if (code == HCI_EVT_DISCONN_COMPLETE && len >= 6u && evt[2] == 0x00u) {
+        const u16 handle = static_cast<u16>(BT_READ_LE16(&evt[3]) & 0x0FFFu);
+        CreditsForHandle(handle).LinkClosed(handle);
+        if (handle == m_leAclHandle) m_leAclHandle = 0xFFFFu;
     } else if (code == HCI_EVT_CONN_COMPLETE && len >= 5u && evt[2] == 0x00u) {
         m_credits.LinkOpened(static_cast<u16>(BT_READ_LE16(&evt[3]) & 0x0FFFu));
-    } else if (code == 0x3Eu && len >= 6u && (evt[2] == 0x01u || evt[2] == 0x0Au) && evt[3] == 0x00u) {
-        m_credits.LinkOpened(static_cast<u16>(BT_READ_LE16(&evt[4]) & 0x0FFFu));
+    } else if (code == 0x3Eu && len >= 21u && evt[3] == 0x00u &&
+               (evt[2] == 0x01u || (evt[2] == 0x0Au && len >= 33u))) {
+        m_leAclHandle = static_cast<u16>(BT_READ_LE16(&evt[4]) & 0x0FFFu);
+        CreditsForHandle(m_leAclHandle).LinkOpened(m_leAclHandle);
     } else if (code == HCI_EVT_NUM_COMPLETED_PACKETS && len >= 3u) {
         // En el cable van por pares: handle, cuenta, handle, cuenta... (igual que
         // hci_comp_pkts_info en Linux y btstack), no como dos arrays separados.
@@ -1128,8 +1149,8 @@ void BtStack::AccountLinkEvent(const u8* evt, u16 len) {
         for (u16 i = 0u; i < numHandles; ++i) {
             const u16 off = static_cast<u16>(3u + i * 4u);
             if (static_cast<u16>(off + 4u) > len) break;
-            m_credits.OnCompleted(static_cast<u16>(BT_READ_LE16(&evt[off]) & 0x0FFFu),
-                                  BT_READ_LE16(&evt[off + 2u]));
+            const u16 handle = static_cast<u16>(BT_READ_LE16(&evt[off]) & 0x0FFFu);
+            CreditsForHandle(handle).OnCompleted(handle, BT_READ_LE16(&evt[off + 2u]));
         }
     }
 }
@@ -2416,7 +2437,7 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
         }
 
         const u8* payload = data + sizeof(HciAclHeader);
-        m_credits.NoteRx(handle);
+        CreditsForHandle(handle).NoteRx(handle);
 
         if (m_bleEnabled && BleHogp_IsHandle(handle)) {
             BleHogp_OnAclPacket(handle, static_cast<u8>(pbFlag), payload, avail);
@@ -2616,12 +2637,19 @@ void BtStack::Tick(u32 elapsedMs) {
     // contador quedaba clavado en el maximo, el gate bloqueaba para siempre
     // toda transmision HID y los mandos dejaban de responder (parecia un
     // congelamiento). Antes este bloque estaba dentro de `if (m_streamActive)`.
-    // Se recupera enlace a enlace y solo el que lleva 1,2 s sin respuesta con
-    // indicios de aviso perdido (ver acl_credits.h).
+    // Con un pool LE negociado, un atasco exige HCI_Reset antes de liberar
+    // creditos. Una respuesta ACL o un timeout no confirma espacio en el pool.
     {
         u16 h = 0u;
-        const u16 got = m_credits.Tick(elapsedMs, h);
-        if (got > 0u && m_creditRecoveryLogs < 5u) {
+        const bool shared = m_leAclMode == HCI_LE_ACL_SHARED;
+        const u16 got = m_credits.Tick(elapsedMs, h, !shared);
+        const bool stalled = (shared && got != 0u) ||
+            (m_leAclMode == HCI_LE_ACL_DEDICATED && m_leCredits.Tick(elapsedMs, h, false) != 0u);
+        if (stalled && !m_aclResetNeeded) {
+            m_aclResetNeeded = true;
+            LogError("[BT-ACL] Creditos sin confirmar en h=0x%04X; se requiere HCI_Reset.",
+                     static_cast<unsigned>(h));
+        } else if (!shared && got > 0u && m_creditRecoveryLogs < 5u) {
             ++m_creditRecoveryLogs;
             LogInfo("[BT-ACL] Recuperacion de creditos ACL (inFlight=%u, stream=%d, h=0x%04X, quedan=%u)",
                     static_cast<unsigned>(got), m_streamActive ? 1 : 0,

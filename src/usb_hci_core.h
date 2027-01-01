@@ -65,6 +65,30 @@ struct HciUsbEvtReassembler {
 typedef void (*HciUsbAclEmitFn)(void* ctx, const u8* packet, u16 len);
 typedef void (*HciUsbEvtEmitFn)(void* ctx, const u8* evt, u16 len);
 
+struct HciAclBufferSize {
+    u16 len;
+    u16 count;
+};
+
+enum HciLeAclMode {
+    HCI_LE_ACL_UNAVAILABLE = 0,
+    HCI_LE_ACL_SHARED,
+    HCI_LE_ACL_DEDICATED
+};
+
+struct HciLeAclProbe {
+    HciLeAclMode mode;
+    HciAclBufferSize reported;
+    bool read;
+    const char* error;
+    int status;
+};
+
+typedef bool (*HciUsbCommandWaitFn)(u16 opcode, const u8* params, u8 paramLen,
+                                    u8* evt, u16 cap, u16* len, unsigned int timeoutMs);
+HciLeAclProbe HciUsb_ProbeLeAclBuffers(u8 hciVersion, u32 quirks,
+                                      HciAclBufferSize classic, HciUsbCommandWaitFn send);
+
 // True si VID/PID esta en la allowlist de dongles (tabla conocida + extra).
 void HciUsb_InitIfInfo(HciUsbIfInfo* info);
 bool HciUsb_IsAllowlistedAdapter(u16 vid, u16 pid);

@@ -4,6 +4,69 @@
 
 #include <string.h>
 
+HciLeAclProbe HciUsb_ProbeLeAclBuffers(u8 hciVersion, u32 quirks,
+                                      HciAclBufferSize classic, HciUsbCommandWaitFn send) {
+    HciLeAclProbe result = { HCI_LE_ACL_UNAVAILABLE, { 0u, 0u }, false, NULL, -1 };
+    if ((quirks & BT_QUIRK_DISABLE_BLE) != 0u) {
+        result.error = "BT_QUIRK_DISABLE_BLE";
+        return result;
+    }
+    if (hciVersion < 0x06u) {
+        result.error = "version HCI inferior a 4.0 o desconocida";
+        return result;
+    }
+
+    u8 evt[14];
+    u16 len = 0u;
+    if (!send(0x1003u, NULL, 0u, evt, sizeof(evt), &len, 1000u)) {
+        result.error = "sin respuesta a Read_Local_Supported_Features";
+        return result;
+    }
+    if (len >= 6u && evt[5] != 0u) {
+        result.error = "Read_Local_Supported_Features rechazado";
+        result.status = evt[5];
+        return result;
+    }
+    if (len < 14u || (evt[10] & 0x40u) == 0u) {
+        result.error = len < 14u ? "respuesta incompleta de Read_Local_Supported_Features"
+                                 : "Read_Local_Supported_Features no anuncia LE";
+        return result;
+    }
+    const bool hasBrEdr = (evt[10] & 0x20u) == 0u;
+
+    len = 0u;
+    if (!send(0x2002u, NULL, 0u, evt, sizeof(evt), &len, 1000u)) {
+        result.error = "sin respuesta a LE_Read_Buffer_Size";
+        return result;
+    }
+    if (len >= 6u && evt[5] != 0u) {
+        result.error = "LE_Read_Buffer_Size rechazado";
+        result.status = evt[5];
+        return result;
+    }
+    if (len < 9u) {
+        result.error = "respuesta incompleta de LE_Read_Buffer_Size";
+        return result;
+    }
+
+    result.read = true;
+    result.reported.len = static_cast<u16>(evt[6] | (static_cast<u16>(evt[7]) << 8));
+    result.reported.count = evt[8];
+    // Bluetooth Core, Vol 4, Part E, 4.1.1: zero LE buffers selects the BR/EDR pool.
+    if (result.reported.count == 0u) {
+        if (hasBrEdr && classic.len >= 27u && classic.count != 0u) {
+            result.mode = HCI_LE_ACL_SHARED;
+        } else {
+            result.error = "LE sin buffers dedicados y sin buffers BR/EDR validos";
+        }
+    } else if (result.reported.len >= 27u) {
+        result.mode = HCI_LE_ACL_DEDICATED;
+    } else {
+        result.error = "tamano de buffer ACL LE dedicado invalido";
+    }
+    return result;
+}
+
 namespace {
 
 struct HciAllowEntry {

@@ -19,3 +19,4 @@ int  BleLink_GetFoundCount();
 const BleAdvInfo* BleLink_GetFound(int index);
 bool BleLink_TakeHeard(int index);   // true una vez por anuncio nuevo de esa entrada
 void BleLink_Reset();
+void BleLink_OnControllerReset();

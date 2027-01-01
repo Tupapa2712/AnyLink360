@@ -36,6 +36,12 @@ void BleLink_Reset() {
     memset(g_found, 0, sizeof(g_found));
 }
 
+void BleLink_OnControllerReset() {
+    g_scanning = false;
+    g_extended = false;
+    BleLink_Reset();
+}
+
 static bool HciCmdAccepted(const u8* evt, u16 len) {
     // Command Complete (0x0E) o Command Status (0x0F): status en evt[5].
     if (!evt || len < 6u) return false;

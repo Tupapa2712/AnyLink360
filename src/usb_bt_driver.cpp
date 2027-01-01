@@ -524,6 +524,7 @@ struct DriverGlobalState {
     BtDiscoveredDevice pendingConnectTarget;
     volatile LONG      pendingConnectManual;
     BtStack            btStack;
+    bool               bleHciReady;
     AudioCapture*      audioCapture;
     SbcEncoder         sbcEncoder;
     bool               sbcConfiguredForStream;
@@ -756,7 +757,7 @@ static bool BtTryConsumeRecoverCycle(uint32_t& outCycle) {
 // Opt-in: por defecto NO se resetean puertos OHCI (protege Wi-Fi, HDD y
 // cualquier otro USB conectado). Solo se activa con bt_ohci_rescan=1.
 static volatile LONG g_audioLowLatency = 0;
-static bool          g_preInitBleEnabled = false;
+static volatile LONG g_bleEnabledRequested = 0;
 static u8            g_preInitAudioQuality = 1u;
 static u8            g_preInitColdCtrl = 0xFFu;
 static u8            g_preInitColdPort = 0xFFu;
@@ -964,8 +965,14 @@ static void PushHciEventFromDpc(const u8* data, u16 len) {
     if (BtRx_PushEvt(*g_btRx, data, len, BtWorkerStampFromDpc())) BtWorkerSignalFromDpc();
 }
 
+static void DiscardQueuedAclForHandle(u16 handle);
+
 static bool PopHciEvent(u8* outData, u16& outLen, u16 cap) {
-    return BtRx_PopEvt(*g_btRx, outData, outLen, cap, g_btLastPopStampUs);
+    if (!BtRx_PopEvt(*g_btRx, outData, outLen, cap, g_btLastPopStampUs)) return false;
+    if (outLen >= 6u && outData[0] == HCI_EVT_DISCONN_COMPLETE && outData[2] == 0u) {
+        DiscardQueuedAclForHandle(static_cast<u16>(BT_READ_LE16(&outData[3]) & 0x0FFFu));
+    }
+    return true;
 }
 
 static void FlushHciEvents() {
@@ -5520,6 +5527,20 @@ static void ResetAclTxQueues() {
     InterlockedExchange(&g_audioTxTail, LfLoad(&g_audioTxHead));
 }
 
+static void DiscardQueuedAclForHandle(u16 handle) {
+    // HCI libera los creditos al cerrar el enlace. No enviar esos paquetes
+    // despues de que el controlador pueda reutilizar el handle.
+    AclTxPacket* const queues[2] = { g_hidTxQ, g_audioTxQ };
+    const LONG heads[2] = { LfLoad(&g_hidTxHead), LfLoad(&g_audioTxHead) };
+    const LONG tails[2] = { g_hidTxTail, g_audioTxTail };
+    for (int q = 0; q < 2; ++q) {
+        for (LONG i = tails[q]; i != heads[q]; ++i) {
+            AclTxPacket& packet = queues[q][i & 7];
+            if (packet.len >= 4u && (BT_READ_LE16(packet.data) & 0x0FFFu) == handle) packet.len = 0u;
+        }
+    }
+}
+
 static bool EnqueueAcl(const u8* data, u16 len, bool audio) {
     if (!data || len == 0 || len > 660) return false;
     if (audio) {
@@ -5766,10 +5787,10 @@ static bool SubmitHciCommandByPolicy(u16 opcode, const u8* params, u8 paramLen, 
 }
 
 static void PumpAclTx() {
-    // Creditos de paquetes que USBD termino con error: no llegaron al adaptador.
+    // Un error asincrono de USB no prueba que el controlador no recibio el paquete.
     for (int i = 0; i < 2; ++i) {
         const LONG lost = InterlockedExchange(&g_drv.bulkOutLostHandle[i], 0);
-        if (lost != 0) g_drv.btStack.OnAclTxDropped(static_cast<u16>(lost - 1));
+        if (lost != 0) g_drv.btStack.OnAclTxDropped(static_cast<u16>(lost - 1), true);
     }
     if (InterlockedCompareExchange(&g_drv.bulkOutPending, 0, 0) != 0) return;
     if (!g_drv.device || g_drv.bulkOutHandle == 0 || !g_drv.p_QueueAsyncTransfer) return;
@@ -5797,7 +5818,7 @@ static void PumpAclTx() {
     } else {
         return;
     }
-    if (!SubmitAclPacketBulkOutInner(staged.data, staged.len, true)) {
+    if (staged.len != 0u && !SubmitAclPacketBulkOutInner(staged.data, staged.len, true)) {
         g_drv.btStack.OnAclTxDropped(BT_READ_LE16(staged.data));
     }
 }
@@ -6242,11 +6263,13 @@ static bool RunHciInitializationSequenceInner() {
             BtRecover_ShouldTryRealtekDropFw(isRealtekAdapter, kickRecoveryUsed, rtlDropFwUsed)) {
             rtlDropFwUsed = true;
             LogInfo("[BT-RECOVER] Realtek EP0 atascado tras warm reboot (ctrlSt=0x%08X); "
-                    "enviando LE_Set_Scan_Enable(0) + drop_fw 0xFC66...",
+                    "enviando drop_fw 0xFC66...",
                     static_cast<unsigned>(ctrlSt));
-            static const u8 kDisableLeScan[2] = { 0x00u, 0x00u };
-            SubmitHciCommandEp0(0x200Cu, kDisableLeScan, 2u, 600u);
-            Sleep(50u);
+            if ((ctx.quirks & BT_QUIRK_DISABLE_BLE) == 0u) {
+                static const u8 kDisableLeScan[2] = { 0x00u, 0x00u };
+                SubmitHciCommandEp0(0x200Cu, kDisableLeScan, 2u, 600u);
+                Sleep(50u);
+            }
             const bool dropOk = SubmitHciCommandEp0(0xFC66u, NULL, 0u, 600u);
             LogInfo("[BT-RECOVER] Realtek drop_fw (0xFC66) ep0=%d; esperando 250 ms para retorno a ROM...",
                     dropOk ? 1 : 0);
@@ -6670,14 +6693,11 @@ static bool RunHciInitializationSequenceInner() {
     // d1) HCI_Set_Event_Mask (0x0C01) - 8 bytes explícitos solicitados para CSR8510
     static const u8 kFullEventMask[8]  = { 0xFFu, 0xFFu, 0xFBu, 0xFFu, 0x07u, 0xF8u, 0xBFu, 0x3Du };
     static const u8 kBasicEventMask[8] = { 0xFFu, 0xFFu, 0xFBu, 0xFFu, 0x07u, 0xF8u, 0x00u, 0x00u };
-    bool maskOk = false;
-    if (SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_MASK, kFullEventMask, 8, evt, evtLen, 1200) &&
-        evtLen >= 6 && evt[5] == 0x00u) {
-        maskOk = true;
-    } else if (SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_MASK, kBasicEventMask, 8, evt, evtLen, 1200) &&
-               evtLen >= 6 && evt[5] == 0x00u) {
-        maskOk = true;
-    }
+    const bool leMetaEnabled = SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_MASK, kFullEventMask, 8, evt, evtLen, 1200) &&
+                               evtLen >= 6 && evt[5] == 0x00u;
+    const bool maskOk = leMetaEnabled ||
+        (SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_MASK, kBasicEventMask, 8, evt, evtLen, 1200) &&
+         evtLen >= 6 && evt[5] == 0x00u);
     LogInfo("[BT] HCI_Set_Event_Mask (0x0C01): %s.", maskOk ? "OK" : "fallback por defecto");
 
     // d2) HCI_Set_Event_Filter (0x0C05) = { 0x00 } (limpiar todos los filtros)
@@ -6716,16 +6736,21 @@ static bool RunHciInitializationSequenceInner() {
     LogInfo("[BT] HCI_Write_Simple_Pairing_Mode (0x0C56): %s.", sspOk ? "OK" : "PIN legacy");
 
     // d5) HCI_Read_Buffer_Size (0x1005) -> MTU ACL y créditos del controlador USB
+    HciAclBufferSize reportedAcl = { 0u, 0u };
     u16 ctrlAclLen = 256u;
     u16 ctrlAclNum = 6u;
+    evtLen = 0u;
     if (SendHciCommandAndWaitComplete(HCI_OP_READ_BUFFER_SIZE, NULL, 0, evt, evtLen, 1000) &&
         evtLen >= 13 && evt[5] == 0x00u) {
-        u16 reportedLen = BT_READ_LE16(&evt[6]);
-        u16 reportedNum = BT_READ_LE16(&evt[9]);
-        if (reportedLen >= 64u) ctrlAclLen = reportedLen;
-        if (reportedNum >= 2u)  ctrlAclNum = reportedNum;
-        LogInfo("[BT] HCI Buffer Size: ACL=%uB x %u pkts",
-                static_cast<unsigned>(ctrlAclLen), static_cast<unsigned>(ctrlAclNum));
+        reportedAcl.len = BT_READ_LE16(&evt[6]);
+        reportedAcl.count = BT_READ_LE16(&evt[9]);
+        if (reportedAcl.len >= 64u) ctrlAclLen = reportedAcl.len;
+        if (reportedAcl.count >= 2u) ctrlAclNum = reportedAcl.count;
+        LogInfo("[BT] HCI_Read_Buffer_Size: ACL=%uB x %u pkts (reportado).",
+                static_cast<unsigned>(reportedAcl.len), static_cast<unsigned>(reportedAcl.count));
+    } else {
+        LogInfo("[BT] HCI_Read_Buffer_Size fallido o incompleto (status=0x%02X); limites de reserva para BR/EDR.",
+                static_cast<unsigned>(evtLen >= 6u ? evt[5] : 0xFFu));
     }
     // Soporte para clones CSR 4.0 / Barrot (issue #31). El "adapter not ready" de
     // esos clones se debia al HCI_Reset sin respuesta (se corrige con el warmup
@@ -6771,43 +6796,43 @@ static bool RunHciInitializationSequenceInner() {
     transport.sendAclData = StackSendAclDataBridge;
     transport.sendHciCmdWait = BleStackSendHciCmdWait;
     g_drv.btStack.OnControllerReset(); // el HCI_Reset de arriba vacio sus buffers
+    BleLink_OnControllerReset();
+    BleHogp_Reset();
+    g_drv.btStack.SetBleEnabled(false);
     g_drv.btStack.Reset();
     g_drv.btStack.ResetHidState();
     ResetBtPads();
-    g_drv.btStack.SetControllerBufferLimits(ctrlAclLen, ctrlAclNum);
-    // BLE se activa solo cuando el HCI ya paso Reset y la carga de firmware.
-    // Antes se activaba en Initialize(); cualquier comando/scan BLE que
-    // llegara demasiado pronto podia interferir con el primer HCI_Reset de
-    // algunos dongles en arranque en frio.
-    g_drv.btStack.SetBleEnabled(g_preInitBleEnabled);
-    if ((g_drv.adapterInfo.quirks & BT_QUIRK_DISABLE_BLE) != 0u) {
-        g_drv.btStack.SetBleEnabled(false);
-        LogInfo("[BLE] Deshabilitado por quirk del chipset (%s).",
-                g_drv.adapterInfo.chipsetFamily[0] ? g_drv.adapterInfo.chipsetFamily : "generico");
+    // Consultar la capacidad despues de Reset/firmware, antes de permitir el escaneo.
+    HciLeAclProbe le = HciUsb_ProbeLeAclBuffers(g_drv.adapterInfo.hciVersion,
+        g_drv.adapterInfo.profile.quirks, reportedAcl, BleStackSendHciCmdWait);
+    if (le.read) {
+        LogInfo("[BLE] LE_Read_Buffer_Size: ACL=%uB x %u pkts (reportado).",
+                static_cast<unsigned>(le.reported.len), static_cast<unsigned>(le.reported.count));
     }
-    // BLE: no deshabilitarlo por VID/PID ni por "clon CSR". Se pregunta al
-    // controlador si anuncia LE y si tiene buffers utilizables. Asi los CSR
-    // que no lo soportan se desactivan solos, y adaptadores como el UB4A que
-    // si lo soportan conservan BLE (que sigue siendo opt-in en la config).
-    bool leSupported = false;
-    if (g_drv.btStack.IsBleEnabled() &&
-        g_drv.adapterInfo.hciVersion >= 0x06u &&
-        SendHciCommandAndWaitComplete(0x1003u, NULL, 0, evt, evtLen, 1000) &&
-        evtLen >= 14u && evt[5] == 0x00u && (evt[10] & 0x40u) != 0u) {
-        if (SendHciCommandAndWaitComplete(0x2002u, NULL, 0, evt, evtLen, 1000) &&
-            evtLen >= 9u && evt[5] == 0x00u) {
-            const u16 leMtu = BT_READ_LE16(&evt[6]);
-            const u8 leNum = evt[8];
-            leSupported = (leMtu >= 27u && leNum != 0u);
-            if (!leSupported) {
-                LogInfo("[BLE] El adaptador anuncia LE pero sin buffers utilizables (%u B x %u).",
-                        static_cast<unsigned>(leMtu), static_cast<unsigned>(leNum));
+    if (le.mode == HCI_LE_ACL_SHARED) {
+        // Conservar los topes del quirk/INI y tambien los valores validos de 27 B o 1 paquete.
+        if (reportedAcl.len < ctrlAclLen) ctrlAclLen = reportedAcl.len;
+        if (reportedAcl.count < ctrlAclNum) ctrlAclNum = reportedAcl.count;
+    }
+
+    g_drv.btStack.SetControllerBufferLimits(ctrlAclLen, ctrlAclNum, le.mode,
+                                             le.reported.len, le.reported.count);
+    LogInfo("[BT] ACL efectivo: %uB x %u pkts.", static_cast<unsigned>(g_drv.btStack.GetMaxAclDataLen()),
+            static_cast<unsigned>(g_drv.btStack.GetAclCreditsMax()));
+    if (le.mode != HCI_LE_ACL_UNAVAILABLE) {
+        LogInfo("[BLE] Modo ACL: %s.", le.mode == HCI_LE_ACL_SHARED ? "shared" : "dedicated");
+        if (!leMetaEnabled) {
+            u8 leMetaMask[sizeof(kBasicEventMask)];
+            memcpy(leMetaMask, kBasicEventMask, sizeof(leMetaMask));
+            leMetaMask[7] |= 0x20u;
+            if (!SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_MASK, leMetaMask, sizeof(leMetaMask),
+                                               evt, evtLen, 1200) ||
+                evtLen < 6u || evt[5] != 0u) {
+                le.error = "HCI_Set_Event_Mask no habilito LE Meta";
             }
-        } else {
-            LogInfo("[BLE] Sin respuesta a LE_Read_Buffer_Size; BLE no disponible.");
         }
     }
-    if (leSupported) {
+    if (!le.error) {
         // Mascara LE por defecto (bits 0-4) mas el bit 5 (subevento 0x06, Remote
         // Connection Parameter Request). El bit 9 no: quitaria el 0x01 normal.
         static const u8 kLeEventMask[8] = { 0x3Fu, 0, 0, 0, 0, 0, 0, 0 };
@@ -6817,11 +6842,18 @@ static bool RunHciInitializationSequenceInner() {
             LogInfo("[BLE] LE_Set_Event_Mask no aceptado; se sigue con la mascara por defecto.");
         }
     }
-    if (!leSupported && g_drv.btStack.IsBleEnabled()) {
-        g_drv.btStack.SetBleEnabled(false);
-        LogInfo("[BLE] BLE deshabilitado: el adaptador no reporta soporte LE utilizable.");
+    if (le.error) {
+        if (le.status >= 0) {
+            LogInfo("[BLE] Deshabilitado: %s (status=0x%02X).", le.error, static_cast<unsigned>(le.status));
+        } else {
+            LogInfo("[BLE] Deshabilitado: %s.", le.error);
+        }
     }
+    g_drv.bleHciReady = le.error == NULL;
     g_drv.btStack.BindTransport(transport);
+    if (g_drv.bleHciReady && LfLoad(&g_bleEnabledRequested) != 0) {
+        g_drv.btStack.SetBleEnabled(true);
+    }
 
     if (g_drv.bulkInHandle != 0) {
         RequestArmBulkInFromWorker();
@@ -7057,7 +7089,9 @@ static void BtCloseLinks(const char* why) {
         Sleep(5);
     }
     const bool left = g_drv.btStack.IsClosingAny();
-    SubmitHciCommandEp0(0x200Cu, kZero, 2u, 200u);      // LE_Set_Scan_Enable 0
+    if ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_DISABLE_BLE) == 0u) {
+        SubmitHciCommandEp0(0x200Cu, kZero, 2u, 200u);  // LE_Set_Scan_Enable 0
+    }
     const bool ok = SubmitHciCommandEp0(HCI_OP_RESET_CTRL, NULL, 0u, 250u);
     LogInfo("[DEV-RESET] Bluetooth cerrado (%s): enlaces=%u%s hci_reset=%d, %u ms.", why,
             static_cast<unsigned>(n), left ? " (alguno sin contestar)" : "", ok ? 1 : 0,
@@ -8009,23 +8043,9 @@ void UsbBtDriver::SetOhciRescanEnabled(bool enabled) {
 
 void UsbBtDriver::SetBleEnabled(bool enabled) {
 #ifdef _XBOX
-    g_preInitBleEnabled = enabled;
-    if (!g_drv.adapterInfo.hciReady) {
-        // Guardar la preferencia y aplicarla recien al terminar la secuencia
-        // HCI (Reset + firmware). No tocar el stack BLE antes.
-        LogInfo("[BLE] Experimental %s (se aplicara al completar HCI).",
-                enabled ? "ACTIVADO" : "desactivado");
-        return;
-    }
-    if (enabled && g_drv.adapterInfo.hciReady &&
-        ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_CSR_FAKE_CLONE) != 0 ||
-         g_drv.adapterInfo.hciVersion < 0x06u)) {
-        LogInfo("[BLE] Omitido para este adaptador (CSR clone o HCI < 4.0).");
-        enabled = false;
-    }
-    g_drv.btStack.SetBleEnabled(enabled);
-    LogInfo("[BLE] Experimental %s (solo escaneo LE; BR/EDR intacto).",
-            enabled ? "ACTIVADO" : "desactivado");
+    // El worker aplica la preferencia y es el unico que consume eventos HCI.
+    InterlockedExchange(&g_bleEnabledRequested, enabled ? 1 : 0);
+    BtWorkerSignalFromDpc();
 #else
     (void)enabled;
 #endif
@@ -8895,11 +8915,16 @@ void UsbBtDriver::WorkerThreadLoop() {
                         LogInfo("[BT-RECOVER] 120 s estables: contador de recuperaciones HCI reiniciado.");
                     }
                 }
-                if (InterlockedExchange(&g_drv.recoverRequested, 0) != 0) {
+                if (InterlockedExchange(&g_drv.recoverRequested, 0) != 0 || g_drv.btStack.NeedsAclReset()) {
                     RecoverHciOnce();
                     if (InterlockedCompareExchange(&g_drv.stage, 0, 0) != USB_STAGE_READY) {
                         continue;
                     }
+                }
+                const bool bleEnabled = g_drv.bleHciReady && LfLoad(&g_bleEnabledRequested) != 0;
+                if (bleEnabled != g_drv.btStack.IsBleEnabled()) {
+                    g_drv.btStack.SetBleEnabled(bleEnabled);
+                    LogInfo("[BLE] %s por configuracion.", bleEnabled ? "Activado" : "Desactivado");
                 }
                 if (InterlockedExchange(&g_drv.profileModeRequested, 0) != 0) {
                     LONG modeVal = InterlockedCompareExchange(&g_drv.pendingProfileMode, 0, 0);
@@ -9849,8 +9874,10 @@ void UsbBtDriver::Shutdown() {
             InterlockedCompareExchange(&g_drv.shuttingDown, 0, 0) == 0 &&
             InterlockedCompareExchange(&g_drv.removing, 0, 0) == 0 &&
             g_drv.device != NULL && g_drv.ctrlTrb.trb.endpoint != 0u) {
-            static const u8 kDisableLeScan[2] = { 0x00u, 0x00u };
-            SubmitHciCommandEp0(0x200Cu, kDisableLeScan, 2u, 200u);
+            if ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_DISABLE_BLE) == 0u) {
+                static const u8 kDisableLeScan[2] = { 0x00u, 0x00u };
+                SubmitHciCommandEp0(0x200Cu, kDisableLeScan, 2u, 200u);
+            }
             SubmitHciCommandEp0(HCI_OP_RESET_CTRL, NULL, 0u, 250u);
         }
         InterlockedExchange(&g_drv.shuttingDown, 1);

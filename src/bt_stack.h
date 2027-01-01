@@ -6,6 +6,7 @@
 #include "bt_hid.h"
 #include "bt_link_ctl.h"
 #include "usb_bt_driver.h"
+#include "usb_hci_core.h"
 
 // Opcodes HCI Fase 2.3 (host-order; enviados en wire como Little-Endian vía BT_LE16)
 static const u16 HCI_OP_CREATE_CONNECTION        = 0x0405u;
@@ -177,7 +178,9 @@ public:
     void Reset();
     void ResetHidState();
     void BindTransport(const BtStackTransport& transport);
-    void SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets);
+    void SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets,
+                                   HciLeAclMode leMode = HCI_LE_ACL_UNAVAILABLE,
+                                   u16 leDataLen = 0u, u16 lePackets = 0u);
     // Calidad de audio A2DP: 0 = ruta validada (SBC joint, bp38), 1 = HQ.
     void SetAudioQuality(u8 quality);
     // BLE experimental (opt-in): escaneo LE. No afecta a BR/EDR si está off.
@@ -254,9 +257,10 @@ public:
     u16         GetAudioAclHandle() const { return m_aclHandle; }
     u32         GetAclCompletedCount() const { return m_credits.completed; }
     // HCI_Reset hecho o adaptador retirado: ya no hay paquetes en vuelo.
-    void        OnControllerReset() { m_credits.ResetAll(); m_creditRecoveryLogs = 0u; }
-    // El paquete no salio por USB: su credito vuelve.
-    void        OnAclTxDropped(u16 aclHandle) { m_credits.OnDropped(static_cast<u16>(aclHandle & 0x0FFFu)); }
+    void        OnControllerReset();
+    bool        NeedsAclReset() const { return m_aclResetNeeded; }
+    // Devolver el credito cuando el paquete no llego al controlador.
+    void        OnAclTxDropped(u16 aclHandle, bool deliveryUncertain = false);
     // Se descarto algun evento HCI (cola llena): puede faltar un aviso de completados.
     void        OnHciEventsLost() { m_credits.lossHint = true; }
     u16         GetRtpSeqNum() const { return m_rtpSeqNum; }
@@ -313,6 +317,7 @@ private:
     void HandleAvdtpSignaling(const u8* data, u16 len);
     void CheckChannelsReady();
     void AccountLinkEvent(const u8* evt, u16 len);
+    AclCredits& CreditsForHandle(u16 handle);
     bool CtlOnEvent(const u8* evt, u16 len);
     void CtlRun();
     void CtlTick(u32 elapsedMs);
@@ -378,6 +383,12 @@ private:
     u16                m_maxAclPackets;
     u16                m_remoteMediaMtu;
     AclCredits         m_credits;
+    AclCredits         m_leCredits;
+    HciLeAclMode       m_leAclMode;
+    u16                m_leAclHandle;
+    u16                m_maxLeAclDataLen;
+    u16                m_maxLeAclPackets;
+    bool               m_aclResetNeeded;
     BtLinkCtl          m_ctl;
     u32                m_creditRecoveryLogs;
     u8                 m_l2capTxErrLogCount;

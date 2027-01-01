@@ -43,6 +43,12 @@ struct AclCredits {
         return -1;
     }
 
+    int FindFree() const {
+        int i = 0;
+        while (i < kMaxLinks && link[i].used) ++i;
+        return i;
+    }
+
     void Release(Link& l, u16 n) {
         if (n > l.inFlight) n = l.inFlight;
         l.inFlight = static_cast<u16>(l.inFlight - n);
@@ -53,7 +59,7 @@ struct AclCredits {
     void OnSent(u16 handle) {
         int i = Find(handle);
         if (i < 0) {
-            for (i = 0; i < kMaxLinks && link[i].used; ++i) {}
+            i = FindFree();
             if (i < kMaxLinks) memset(&link[i], 0, sizeof(link[i]));
             link[i].used = true;
             link[i].handle = (i < kMaxLinks) ? handle : 0xFFFFu;
@@ -99,8 +105,8 @@ struct AclCredits {
         if (i >= 0 && link[i].inFlight > 0u) link[i].rxAfterTx = true;
     }
 
-    // Devuelve cuantos creditos recupero (0 = nada) y de que enlace.
-    u16 Tick(u32 ms, u16& outHandle) {
+    // En modo estricto avisa del atasco sin dar por completados los paquetes.
+    u16 Tick(u32 ms, u16& outHandle, bool recover = true) {
         u16 got = 0u;
         for (int i = 0; i <= kMaxLinks; ++i) {
             Link& l = link[i];
@@ -109,11 +115,12 @@ struct AclCredits {
                 continue;
             }
             l.waitMs += ms;
-            const bool hint = lossy || lossHint || l.rxAfterTx;
+            const bool hint = recover && (lossy || lossHint || l.rxAfterTx);
             if (l.waitMs < static_cast<u32>(hint ? kHintMs : kNoHintMs)) continue;
+            outHandle = l.handle;
+            if (!recover) return l.inFlight;
             if (!hint) lossy = true;
             got = static_cast<u16>(got + l.inFlight);
-            outHandle = l.handle;
             recovered += l.inFlight;
             Release(l, l.inFlight);
         }

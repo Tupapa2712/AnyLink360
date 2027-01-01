@@ -22,13 +22,22 @@ struct Dongle {
     int held[8];
     int total;
     int overflow;   // enviado con todos los buffers ocupados: aqui cae un firmware real
+    u16 leHandle;
+    u16 leLimit;
+    u16 lastAclLen;
+    u16 lastPb;
     int Slot(u16 h) {
         for (int i = 0; i < 8; ++i) if (handle[i] == h) return i;
         for (int i = 0; i < 8; ++i) if (handle[i] == 0u) { handle[i] = h; return i; }
         return 0;
     }
     void Take(u16 h) {
-        if (total >= kBuffers) ++overflow;
+        const int leHeld = leLimit ? held[Slot(leHandle)] : 0;
+        if (leLimit && h == leHandle) {
+            if (leHeld >= leLimit) ++overflow;
+        } else if (total - leHeld >= kBuffers) {
+            ++overflow;
+        }
         ++held[Slot(h)];
         ++total;
     }
@@ -37,8 +46,11 @@ static Dongle g_dongle;
 
 static bool SendAcl(const u8* d, u16 len) {
     if (len < 4u) return false;
-    u16 h;
+    u16 h, aclLen;
     memcpy(&h, d, 2);
+    memcpy(&aclLen, d + 2, 2);
+    g_dongle.lastPb = static_cast<u16>((BT_LE16(h) >> 12) & 3u);
+    g_dongle.lastAclLen = BT_LE16(aclLen);
     g_dongle.Take(static_cast<u16>(BT_LE16(h) & 0x0FFFu));  // la macro da la vuelta tambien en PC
     return true;
 }
@@ -86,9 +98,9 @@ static void Disconnect(BtStack& s, u16 h) {
     const u8 e[6] = { 0x05u, 4u, 0x00u, static_cast<u8>(h), static_cast<u8>(h >> 8), 0x13u };
     s.OnHciEvent(e, sizeof(e));
 }
-static bool Send(BtStack& s, u16 h) {
+static bool Send(BtStack& s, u16 h, u16 cid = 0x0040u) {
     static const u8 data[20] = { 0 };
-    return s.SendL2capDataOnHandle(h, 0x0040u, data, sizeof(data));
+    return s.SendL2capDataOnHandle(h, cid, data, sizeof(data));
 }
 static int InFlight(const BtStack& s) { return kBuffers - s.GetAclCreditsAvailable(); }
 
@@ -175,6 +187,144 @@ static void TestSlowLinkIsNotForgotten() {
 }
 
 #ifndef X12A_OLD
+static u8 g_features[14];
+static u8 g_leSize[9];
+static u16 g_leSizeLen;
+static int g_probeCommands;
+
+static bool ProbeCmd(u16 op, const u8*, u8, u8* evt, u16 cap, u16* len, unsigned int) {
+    ++g_probeCommands;
+    const u8* reply = (op == 0x1003u) ? g_features : g_leSize;
+    const u16 replyLen = (op == 0x1003u) ? sizeof(g_features) : g_leSizeLen;
+    if (replyLen == 0u || cap < replyLen) return false;
+    memcpy(evt, reply, replyLen);
+    *len = replyLen;
+    return true;
+}
+
+static void TestLeBufferProbe() {
+    HciAclBufferSize classic = { 310u, 10u };
+    g_features[10] = 0x40u;
+    g_leSize[6] = 27u;
+    g_leSize[8] = 2u;
+    g_leSizeLen = sizeof(g_leSize);
+    HciLeAclProbe le = HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd);
+    CHECK(le.mode == HCI_LE_ACL_DEDICATED && le.read && !le.error);
+    CHECK(le.reported.len == 27u && le.reported.count == 2u);
+
+    g_leSize[6] = 0u;
+    g_leSize[8] = 0u;
+    le = HciUsb_ProbeLeAclBuffers(6u, BT_QUIRK_FIXUP_BUFFER_SIZE, classic, ProbeCmd);
+    CHECK(le.mode == HCI_LE_ACL_SHARED && le.read && !le.error && le.reported.count == 0u);
+    g_leSize[6] = 27u; // El contador selecciona el pool incluso si el MTU LE no es cero.
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_SHARED);
+
+    classic.len = 26u;
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+    classic.len = 27u;
+    classic.count = 0u;
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+    classic.count = 1u;
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_SHARED);
+
+    g_features[10] = 0u;
+    g_probeCommands = 0;
+    le = HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd);
+    CHECK(le.mode == HCI_LE_ACL_UNAVAILABLE && !le.read && le.error && g_probeCommands == 1);
+    g_features[10] = 0x40u;
+    g_probeCommands = 0;
+    le = HciUsb_ProbeLeAclBuffers(6u, BT_QUIRK_DISABLE_BLE, classic, ProbeCmd);
+    CHECK(le.mode == HCI_LE_ACL_UNAVAILABLE && le.error && g_probeCommands == 0);
+    CHECK(HciUsb_ProbeLeAclBuffers(5u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+    CHECK(g_probeCommands == 0);
+
+    g_leSize[5] = 1u;
+    g_leSizeLen = 6u;
+    le = HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd);
+    CHECK(le.mode == HCI_LE_ACL_UNAVAILABLE && le.status == 1 && !le.read);
+    g_leSize[5] = 0u;
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+    g_leSizeLen = 0u;
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+
+    g_leSizeLen = sizeof(g_leSize);
+    g_features[10] = 0x60u; // Controlador LE-only: no hay pool BR/EDR compartible.
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+    g_leSize[6] = 26u;
+    g_leSize[8] = 1u;
+    CHECK(HciUsb_ProbeLeAclBuffers(6u, 0u, classic, ProbeCmd).mode == HCI_LE_ACL_UNAVAILABLE);
+}
+
+static void OpenLe(BtStack& s, u16 h, bool enhanced = false) {
+    u8 e[33] = { 0x3Eu, 19u, 0x01u, 0u, static_cast<u8>(h), static_cast<u8>(h >> 8) };
+    if (enhanced) {
+        e[1] = 31u;
+        e[2] = 0x0Au;
+    }
+    s.OnHciEvent(e, static_cast<u16>(e[1] + 2u));
+}
+
+static void TestSharedLeCredits() {
+    static BtStack s;
+    Bind(s);
+    s.SetControllerBufferLimits(310u, kBuffers, HCI_LE_ACL_SHARED);
+    const u16 classic = 0x0010u, le = 0x0020u;
+    OpenLe(s, le);
+    for (u16 i = 0; i < kBuffers / 2; ++i) {
+        CHECK(Send(s, classic) && Send(s, le, 0x0004u));
+    }
+    CHECK(g_dongle.total == kBuffers && g_dongle.overflow == 0);
+    CHECK(!Send(s, classic) && !Send(s, le, 0x0006u));
+    s.OnHciEventsLost();
+    s.OnAclTxDropped(le, true);
+    s.Tick(1300u);
+    CHECK(s.GetAclCreditsAvailable() == 0u && !s.NeedsAclReset());
+    Complete(s, classic, 1u, le, 1u);
+    CHECK(s.GetAclCreditsAvailable() == 2u);
+    CHECK(Send(s, le, 0x0005u) && Send(s, classic));
+    Disconnect(s, le);
+    CHECK(s.GetAclCreditsAvailable() == kBuffers / 2 && g_dongle.total == kBuffers / 2);
+    s.Tick(22000u);
+    CHECK(s.NeedsAclReset());
+    CHECK(s.GetAclCreditsAvailable() == kBuffers / 2);
+    s.OnControllerReset();
+    CHECK(!s.NeedsAclReset() && s.GetAclCreditsAvailable() == kBuffers);
+}
+
+static void TestDedicatedLeCredits() {
+    static BtStack s;
+    Bind(s);
+    const u16 classic = 0x0010u, le = 0x0020u;
+    s.SetControllerBufferLimits(310u, kBuffers, HCI_LE_ACL_DEDICATED, 27u, 2u);
+    g_dongle.leHandle = le;
+    g_dongle.leLimit = 2u;
+    OpenLe(s, le, true);
+    for (u16 i = 1; i < kBuffers; ++i) CHECK(Send(s, classic));
+    CHECK(!Send(s, classic));
+    const u8 pdu[24] = { 0 };
+    CHECK(s.SendL2capDataOnHandle(le, 0x0004u, pdu, sizeof(pdu)));
+    CHECK(g_dongle.held[g_dongle.Slot(le)] == 2 && g_dongle.lastAclLen == 1u && g_dongle.lastPb == 1u);
+    CHECK(!Send(s, le, 0x0004u));
+    Complete(s, classic, 1u);
+    CHECK(!Send(s, le, 0x0004u) && Send(s, classic));
+    Complete(s, le, 1u);
+    CHECK(!s.SendL2capDataOnHandle(le, 0x0004u, pdu, sizeof(pdu))); // requiere dos creditos
+    CHECK(Send(s, le, 0x0006u) && g_dongle.lastPb == 0u);
+    CHECK(g_dongle.overflow == 0 && s.GetAclCreditsAvailable() == 1u);
+}
+
+static void TestOneSharedCredit() {
+    static BtStack s;
+    Bind(s);
+    s.SetControllerBufferLimits(27u, 1u, HCI_LE_ACL_SHARED);
+    OpenLe(s, 0x0020u);
+    CHECK(s.GetMaxAclDataLen() == 27u && s.GetAclCreditsMax() == 1u);
+    CHECK(Send(s, 0x0020u, 0x0004u));
+    CHECK(!Send(s, 0x0010u) && s.GetAclCreditsAvailable() == 0u);
+    Complete(s, 0x0020u, 1u);
+    CHECK(Send(s, 0x0010u));
+}
+
 static void TestLostEventStillRecovers() {
     static BtStack s;
     Bind(s);
@@ -234,6 +384,10 @@ int main(int, char**) {
     TestDisconnectFreesOnlyItsLink();
     TestSlowLinkIsNotForgotten();
 #ifndef X12A_OLD
+    TestLeBufferProbe();
+    TestSharedLeCredits();
+    TestDedicatedLeCredits();
+    TestOneSharedCredit();
     TestLostEventStillRecovers();
     TestRandomWalk();
 #endif
