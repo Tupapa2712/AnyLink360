@@ -4590,7 +4590,7 @@ enum CfgItemId {
         float targetSub = (m_screen == SCREEN_HUB) ? 0.0f : 1.0f;
         m_subLerp = DampF(m_subLerp, targetSub, dt, 11.0f);
 
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < static_cast<int>(sizeof(m_hubBarLerp) / sizeof(m_hubBarLerp[0])); ++i) {
             float t = (m_screen == SCREEN_HUB && m_hubIndex == i) ? 1.0f : 0.0f;
             m_hubBarLerp[i] = DampF(m_hubBarLerp[i], t, dt, 11.0f);
         }

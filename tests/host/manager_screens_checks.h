@@ -279,6 +279,26 @@ static void Sounds() {
     delete a;
 }
 
+// Menu principal: se resalta la entrada elegida, tambien la ultima, y ninguna otra.
+static void HubHighlight() {
+    for (int advanced = 0; advanced < 2; ++advanced) {
+        ManagerApp* a = NewApp(kModes[5]);
+        Base(*a);
+        Go(*a, SCREEN_HUB);
+        a->m_advancedMode = advanced != 0;
+        const int count = a->HubItemCount();
+        CHECK(count <= static_cast<int>(sizeof(a->m_hubBarLerp) / sizeof(a->m_hubBarLerp[0])));
+        a->m_hubIndex = 0;
+        for (int i = 0; i < count; ++i) {
+            for (int n = 0; n < 60; ++n) a->UpdateAnimations(1.0f / 60.0f);
+            CHECK(a->m_hubIndex == i);
+            for (int k = 0; k < count; ++k) CHECK(k == i ? a->m_hubBarLerp[k] > 0.95f : a->m_hubBarLerp[k] < 0.05f);
+            Press(*a, &InputState::down);
+        }
+        delete a;
+    }
+}
+
 // La consola cambia de modo de video con el Manager abierto.
 static void ModeChange() {
     ManagerApp* a = NewApp(kModes[5]);
@@ -461,6 +481,7 @@ static int Checks(const char* shots, const char* only) {
     Sounds();
     ModeChange();
     Badges();
+    HubHighlight();
     CloseForReboot();
     printf("test_manager_screens: %d comprobaciones, %d fallos\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
