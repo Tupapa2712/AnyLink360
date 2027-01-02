@@ -495,6 +495,19 @@ u32 Wifi_BuildSaQuery(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], bool
     return Finish(&o);
 }
 
+u32 Wifi_BuildAddbaResp(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], u8 token, u16 status, u16 params,
+                        u16 timeout, u16 seq) {
+    Out o;
+    MgmtHeader(&o, out, cap, WIFI_FC_ACTION, bssid, own, bssid, seq);
+    Put8(&o, 3u);
+    Put8(&o, 1u);
+    Put8(&o, token);
+    Put16(&o, status);
+    Put16(&o, params);
+    Put16(&o, timeout);
+    return Finish(&o);
+}
+
 u32 Wifi_BuildDeauth(u8* out, u32 cap, const u8 own[6], const u8 bssid[6], u16 reason, u16 seq) {
     Out o;
     MgmtHeader(&o, out, cap, WIFI_FC_DEAUTH, bssid, own, bssid, seq);

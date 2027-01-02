@@ -74,7 +74,9 @@ de mandos o Bluetooth. `WifiCore` ocupa unos 55 KB.
   solo se acepta en claro el saludo dirigido a nosotros.
 - **PMKID:** si el del M1 no cuadra solo se anota: el punto de acceso de la captura real de las pruebas lo
   manda mal con la clave buena.
-- **Lo que no hace:** fragmentos (se descartan), Block Ack y agregación en softMAC, asociación HE en
+- **Block Ack al recibir** (solo si el driver da `rxBa`; hoy, rtw88): dos TID a la vez, 32 tramas y sin A-MSDU dentro. Una
+  trama perdida detiene a las siguientes 50 ms como mucho, o hasta el BAR. Con clave nueva se tira lo guardado.
+- **Lo que no hace:** fragmentos (se descartan), agregación al enviar, asociación HE en
   softMAC, seguir un cambio de canal (CSA), escanear conectado, roaming, prioridades WMM al enviar
   (todo va en TID 0).
 
@@ -104,7 +106,7 @@ de mandos o Bluetooth. `WifiCore` ocupa unos 55 KB.
 
 `wifi_thread.cpp`, un hilo de sistema en la CPU 3, en PASSIVE_LEVEL. Se crea con `wifi=1`, cuando hay una
 fuente de red y ha terminado la protección de arranque del Bluetooth. Con enlace tiene
-prioridad 18, porque con menos el juego o el menú (13 a 17) solo le dejaban la CPU una vez por fotograma. La
+prioridad 20, porque con menos el juego o el menú (13 a 17) solo le dejaban la CPU una vez por fotograma. La
 consola recorta a 9 los hilos de sistema aunque se pida TIME_CRITICAL: hay que subir antes el tope del KTHREAD;
 sin enlace vuelve a la normal, porque al conectar calcula la clave. Cada vuelta, a los 10 ms o antes si algo lo
 despierta (2 ms si el reparto del USB rechazó una transferencia):
@@ -112,6 +114,13 @@ despierta (2 ms si el reparto del USB rechazó una transferencia):
 1. `source->tick`: el driver recoge lo que dejaron sus callbacks USB y llama a `WifiCore_Tick`.
 2. `NetBridge_PopTx` y `source->send`, hasta 32 tramas: lo que la consola quiere enviar.
 3. `NetBridge_Service`: decide si toca Wi-Fi, adopta clientes y avisa del enlace.
+
+**Por qué 20 y no 18.** En las CPU 2 a 5 el kernel reparte cada fotograma con dos máscaras de prioridades
+(`xw_plugin.c`, «the system window»): 1 ms tras el refresco corren 0-9, 18, 20, 21, 23...; el resto, 0, 1, 10-17, 19,
+20, 22, 23... La 18 solo está en la primera, así que el hilo paraba unos 15,6 ms por fotograma y la red
+no pasaba de 8 Mbit/s. La 20 está en las dos: en consola, lo que espera una recepción bajó de 9,2 ms a 0,009 y una subida
+por FTP pasó de 8 a unos 21 Mbit/s. En la CPU 1 no hay ventana y con 18 el hilo no volvió a correr. Con 20 pasa por
+delante del juego en la CPU 3: el hilo no debe esperar nunca dando vueltas.
 
 | Quién llama | A qué | En qué hilo |
 |---|---|---|

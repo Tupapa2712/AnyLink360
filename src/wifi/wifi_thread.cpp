@@ -89,17 +89,26 @@ void Switch(const WifiNetSource* to, u32 nowMs) {
     if (to->start) to->start(to->ctx, nowMs);
 }
 
+// Que prioridades corren en las CPU 2-5 (kernel 17559, xw_plugin.c "the system window"):
+// 1 ms tras cada refresco de pantalla, las de la primera mascara; el resto del fotograma,
+// las de la segunda. La 18 solo esta en la primera: el hilo paraba 15,6 ms por fotograma y
+// la red no pasaba de 8 Mbit/s. La 20 esta en las dos.
+static const u32 kRunInWindow = 0xEDB403FFu;
+static const u32 kRunOutside = 0xF6DBFC03u;
+static const u32 kUrgent = 20u;
+typedef char assert_urgent_always_runs[((kRunInWindow & kRunOutside) >> kUrgent) & 1u ? 1 : -1];
+
 // La consola recorta la prioridad de un hilo de sistema a 9 (base 5) y los del juego
 // van de 13 a 17: SetThreadPriority no basta. KTHREAD del kernel 17559, el unico en
-// el que se abre el puente: +C9h base, +CAh tope. 18 no decae y pasa a los del juego.
+// el que se abre el puente: +C9h base, +CAh tope. Desde 18 no decae.
 void SetUrgent(bool on) {
     static u8 s_ceiling = 0u;
     u8* kt;
     __asm { lwz kt, 0x100(r13) }
     if (on) {
         s_ceiling = kt[0xCA];
-        kt[0xCA] = 18u;
-        KeSetBasePriorityThread(kt, 18 - static_cast<LONG>(kt[0xC9]));
+        kt[0xCA] = static_cast<u8>(kUrgent);
+        KeSetBasePriorityThread(kt, static_cast<LONG>(kUrgent) - static_cast<LONG>(kt[0xC9]));
     } else {
         KeSetBasePriorityThread(kt, 0);
         kt[0xCA] = s_ceiling;

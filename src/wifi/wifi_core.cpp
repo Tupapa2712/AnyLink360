@@ -26,6 +26,9 @@ static const u32 SA_QUERY_RETRY_MS = 206u;      // 201 TU
 static const u32 SA_QUERY_MAX_MS   = 1024u;     // 1000 TU
 static const u32 SA_QUERY_PAUSE_MS = 10000u;
 static const u16 STATUS_CHALLENGE  = 15u;
+static const u32 BA_GAP_MS         = 50u;       // lo que se espera a una trama perdida
+static const u16 STATUS_REFUSED    = 37u;
+static const u16 STATUS_BAD_PARAMS = 38u;
 
 static bool Reached(u32 now, u32 when) { return static_cast<int>(now - when) >= 0; }
 static bool SoftMac(const WifiCore* c) { return c->drv.info.style == WIFI_HAL_SOFTMAC; }
@@ -93,7 +96,22 @@ static bool SendRobust(WifiCore* c, u32 len) {
            SendMgmt(c, len + 16u);
 }
 
+// Lo guardado se abrio con la clave anterior: su PN taparia los de la nueva.
+static void BaDropHeld(WifiCore* c) {
+    for (int i = 0; c->drv.rxBa && i < WIFI_BA_SESSIONS; ++i) {
+        WifiRxBa* b = &c->drv.rxBa[i];
+        for (u32 k = 0u; k < WIFI_BA_WINDOW; ++k) b->slot[k].len = 0u;
+        b->held = 0u;
+    }
+}
+
+static void BaReset(WifiCore* c) {
+    BaDropHeld(c);
+    for (int i = 0; c->drv.rxBa && i < WIFI_BA_SESSIONS; ++i) c->drv.rxBa[i].on = false;
+}
+
 static void ClearKeys(WifiCore* c) {
+    BaReset(c);
     WifiSupp_Stop(&c->supp);
     c->drv.ops->clear_keys(c->drv.ctx);
     Wifi_SecureZero(&c->ptk, sizeof(c->ptk));
@@ -146,6 +164,7 @@ bool WifiCore_Init(WifiCore* c, const WifiDriver* drv, const WifiCoreHost* host,
     c->host = *host;
     c->reg = *reg;
     c->nowMs = nowMs;
+    BaReset(c);
     WifiPmk_Init(&c->pmkCache);
     c->channelCount = WifiReg_ScanList(&c->reg, drv->info.caps, c->channels, WIFI_MAX_CHANNELS);
     Log(c, "Driver %s (%s), pais %s, %d canales.", drv->info.name,
@@ -158,6 +177,7 @@ void WifiCore_Shutdown(WifiCore* c) {
     if (c->state == WIFI_ST_OFF) return;
     WifiCore_Disconnect(c, c->nowMs);
     SetState(c, WIFI_ST_OFF, WIFI_REASON_USER);
+    if (c->drv.rxBa) Wifi_SecureZero(c->drv.rxBa, WIFI_BA_SESSIONS * sizeof(WifiRxBa));
     Wifi_SecureZero(c, sizeof(*c));
 }
 
@@ -456,6 +476,7 @@ static bool SuppInstall(void* ctx, const WifiKey* key) {
     if (key->type == WIFI_KEY_PAIRWISE) {
         c->txPn = 0u;
         c->mgmtRxPn = 0u;
+        BaDropHeld(c);
     }
     return true;
 }
@@ -547,8 +568,12 @@ static void StartSaQuery(WifiCore* c) {
     SendSaQuery(c, false, c->saId);
 }
 
+static void BaTick(WifiCore* c);
+
 static void TickConnected(WifiCore* c) {
     if (!SoftMac(c)) return;            // el firmware vigila el enlace
+    BaTick(c);
+    if (c->state != WIFI_ST_CONNECTED) return;
     if (c->saActive) {
         if (c->nowMs - c->saStartMs >= SA_QUERY_MAX_MS) {
             c->lastStatus = 0u;
@@ -803,7 +828,7 @@ static bool OpenProtected(WifiCore* c, u8* f, u32 hdr, u32* len, const WifiRxInf
     return true;
 }
 
-static void RxData(WifiCore* c, u8* f, u32 len, const WifiRxInfo* rx) {
+static void RxMpdu(WifiCore* c, u8* f, u32 len, const WifiRxInfo* rx) {
     // Las partes de un A-MSDU siguen la suerte de la primera.
     const bool again = (rx->flags & WIFI_RX_SAME_MPDU) != 0u;
     if (again && !c->rxMpduOk) { ++c->stats.rxDropped; return; }
@@ -857,6 +882,156 @@ static void RxData(WifiCore* c, u8* f, u32 len, const WifiRxInfo* rx) {
     const u8 *da, *sa, *msdu;
     while (Wifi_NextAmsdu(body, bodyLen, &pos, &da, &sa, &msdu, &msduLen)) {
         DeliverMsdu(c, da, sa, msdu, msduLen, prot, true);
+    }
+}
+
+// --- Block Ack: varias tramas en un solo envio del AP ------------------------
+//
+// El chip confirma cada una por su cuenta; aqui se acepta la peticion del AP y se
+// ponen en orden, porque las que fallan llegan despues. Entregar una trama puede
+// cerrar el enlace, y con el las sesiones: tras cada entrega se mira b->on.
+
+static u32 SeqAhead(u32 seq, u32 from) { return (seq - from) & 0x0FFFu; }
+
+static void BaRelease(WifiCore* c, WifiRxBa* b) {
+    WifiRxHeld* h = &b->slot[b->head % WIFI_BA_WINDOW];
+    b->head = static_cast<u16>((b->head + 1u) & 0x0FFFu);
+    if (h->len == 0u) return;
+    const u32 len = h->len;
+    h->len = 0u;
+    --b->held;
+    RxMpdu(c, h->data, len, &h->rx);
+}
+
+static void BaDrain(WifiCore* c, WifiRxBa* b) {
+    while (b->on && b->slot[b->head % WIFI_BA_WINDOW].len != 0u) BaRelease(c, b);
+}
+
+// Entrega lo anterior a seq, este o no, y lo que siga sin huecos.
+static void BaAdvance(WifiCore* c, WifiRxBa* b, u32 seq) {
+    while (b->on && b->held != 0u && b->head != seq) BaRelease(c, b);
+    if (!b->on) return;
+    b->head = static_cast<u16>(seq);
+    BaDrain(c, b);
+}
+
+// La primera guardada; solo con held != 0.
+static u32 BaFirst(const WifiRxBa* b) {
+    u32 seq = b->head;
+    while (b->slot[seq % WIFI_BA_WINDOW].len == 0u) seq = (seq + 1u) & 0x0FFFu;
+    return seq;
+}
+
+static void BaStop(WifiCore* c, WifiRxBa* b) {
+    while (b->on && b->held != 0u) BaAdvance(c, b, BaFirst(b));
+    b->on = false;
+}
+
+static WifiRxBa* BaFind(WifiCore* c, u32 tid) {
+    for (int i = 0; c->drv.rxBa && i < WIFI_BA_SESSIONS; ++i) {
+        if (c->drv.rxBa[i].on && c->drv.rxBa[i].tid == tid) return &c->drv.rxBa[i];
+    }
+    return NULL;
+}
+
+// NULL: no va numerada con la sesion, o se va a tirar y no debe moverla.
+static WifiRxBa* BaForFrame(WifiCore* c, const u8* f, u32 len, const WifiRxInfo* rx) {
+    if (!c->drv.rxBa || c->state != WIFI_ST_CONNECTED || len < 26u || (f[0] & 0xFCu) != 0x88u ||
+        (f[1] & 0x03u) != 0x02u || (rx->flags & WIFI_RX_SAME_MPDU) != 0u) return NULL;
+    if (memcmp(f + 4, c->drv.info.mac, 6u) != 0 || memcmp(f + 10, c->bss.bssid, 6u) != 0) return NULL;
+    const u8 ack = static_cast<u8>(f[24] & 0x60u);
+    if ((f[1] & 0x04u) != 0u || (f[22] & 0x0Fu) != 0u || (ack != 0u && ack != 0x60u)) return NULL;
+    if (c->secure && ((f[1] & 0x40u) == 0u || (HwCrypto(c) && (rx->flags & WIFI_RX_DECRYPTED) == 0u))) return NULL;
+    return BaFind(c, f[24] & 0x0Fu);
+}
+
+static void RxData(WifiCore* c, u8* f, u32 len, const WifiRxInfo* rx) {
+    WifiRxBa* b = BaForFrame(c, f, len, rx);
+    if (!b) { RxMpdu(c, f, len, rx); return; }
+    const u32 seq = static_cast<u32>(WbLe16(f + 22)) >> 4;
+    u32 ahead = SeqAhead(seq, b->head);
+    if (ahead >= 0x800u) {
+        // Enviada antes de empezar la sesion, o repetida.
+        if (!b->started) RxMpdu(c, f, len, rx);
+        else ++c->stats.rxDuplicates;
+        return;
+    }
+    b->started = true;
+    if (ahead >= WIFI_BA_WINDOW) {
+        ++c->stats.rxGaps;
+        BaAdvance(c, b, (seq - (WIFI_BA_WINDOW - 1u)) & 0x0FFFu);
+        if (!b->on) return;
+        ahead = SeqAhead(seq, b->head);
+    }
+    if (ahead == 0u) {
+        b->head = static_cast<u16>((b->head + 1u) & 0x0FFFu);
+        RxMpdu(c, f, len, rx);
+        BaDrain(c, b);
+        return;
+    }
+    WifiRxHeld* h = &b->slot[seq % WIFI_BA_WINDOW];
+    if (h->len != 0u) { ++c->stats.rxDuplicates; return; }
+    if (len > sizeof(h->data)) { ++c->stats.rxDropped; return; }    // sin A-MSDU no pasa
+    memcpy(h->data, f, len);
+    h->rx = *rx;
+    h->sinceMs = c->nowMs;
+    h->len = static_cast<u16>(len);
+    ++b->held;
+    ++c->stats.rxHeld;
+}
+
+static void BaTick(WifiCore* c) {
+    for (int i = 0; c->drv.rxBa && i < WIFI_BA_SESSIONS; ++i) {
+        WifiRxBa* b = &c->drv.rxBa[i];
+        while (b->on && b->held != 0u) {
+            const u32 seq = BaFirst(b);
+            if (c->nowMs - b->slot[seq % WIFI_BA_WINDOW].sinceMs < BA_GAP_MS) break;
+            ++c->stats.rxGaps;
+            BaAdvance(c, b, seq);
+        }
+    }
+}
+
+// El AP da por perdidas las anteriores a la que indica.
+static void RxBar(WifiCore* c, const u8* f, u32 len) {
+    if (f[0] != 0x84u || len < 20u || c->state != WIFI_ST_CONNECTED || memcmp(f + 4, c->drv.info.mac, 6u) != 0 ||
+        memcmp(f + 10, c->bss.bssid, 6u) != 0) return;
+    const u32 control = WbLe16(f + 16), seq = static_cast<u32>(WbLe16(f + 18)) >> 4;
+    if ((control & 0x0002u) != 0u) return;                          // varios TID: no se pacta
+    WifiRxBa* b = BaFind(c, control >> 12);
+    if (!b || SeqAhead(seq, b->head) >= 0x800u) return;
+    b->started = true;
+    BaAdvance(c, b, seq);
+}
+
+static void RxAddba(WifiCore* c, const u8* p) {
+    const u32 params = WbLe16(p + 3), tid = params >> 2 & 0x0Fu;
+    WifiRxBa* b = BaFind(c, tid);
+    if (b) BaStop(c, b);
+    if (c->state != WIFI_ST_CONNECTED) return;
+    for (int i = 0; !b && i < WIFI_BA_SESSIONS; ++i) if (!c->drv.rxBa[i].on) b = &c->drv.rxBa[i];
+    const u16 status = (params & 0x0002u) == 0u ? STATUS_BAD_PARAMS : !b || tid > 7u ? STATUS_REFUSED : 0u;
+    u32 window = params >> 6;
+    if (window == 0u || window > WIFI_BA_WINDOW) window = WIFI_BA_WINDOW;
+    // Sin A-MSDU dentro: no cabrian en los huecos.
+    const u16 answer = static_cast<u16>(0x0002u | tid << 2 | window << 6);
+    if (!SendRobust(c, Wifi_BuildAddbaResp(c->txBuf, sizeof(c->txBuf), c->drv.info.mac, c->bss.bssid, p[2], status,
+                                           answer, WbLe16(p + 5), NextMgmtSeq(c))) || status != 0u) return;
+    b->tid = static_cast<u8>(tid);
+    b->head = static_cast<u16>(WbLe16(p + 7) >> 4);
+    b->held = 0u;
+    b->started = false;
+    b->on = true;
+    ++c->stats.baStarts;
+}
+
+static void RxBlockAck(WifiCore* c, const u8* p, u32 len) {
+    if (!c->drv.rxBa || c->state != WIFI_ST_CONNECTED || !c->ht || len < 2u) return;
+    if (p[1] == 0u && len >= 9u) {
+        RxAddba(c, p);
+    } else if (p[1] == 2u && len >= 6u && (p[3] & 0x08u) != 0u) {   // DELBA de quien envia
+        WifiRxBa* b = BaFind(c, static_cast<u32>(p[3]) >> 4);
+        if (b) BaStop(c, b);
     }
 }
 
@@ -984,6 +1159,7 @@ static void RxAssocResp(WifiCore* c, const u8* b, u32 len) {
     bool basicOk;
     info.rateCount = Wifi_CommonRates(&c->bss, info.rates, &basicOk);
     c->qos = info.qos;
+    c->ht = info.ht;
     if (!c->drv.ops->set_assoc(c->drv.ctx, &info)) {
         Leave(c, WIFI_REASON_DRIVER, 3u, true);
         return;
@@ -1097,6 +1273,7 @@ static void RxMgmt(WifiCore* c, u8* f, u32 len, const WifiRxInfo* rx) {
             break;
         case WIFI_FC_ACTION:
             if (pmf && own && n >= 1u && b[0] == 8u) RxSaQuery(c, b, n);
+            else if (own && n >= 1u && b[0] == 3u) RxBlockAck(c, b, n);
             break;
         default:
             break;
@@ -1110,6 +1287,7 @@ void WifiCore_OnRxFrame(WifiCore* c, u8* frame, u32 len, const WifiRxInfo* rx, u
     const u8 type = static_cast<u8>(frame[0] & 0x0Cu);
     if (type == 0x00u) RxMgmt(c, frame, len, rx);
     else if (type == 0x08u) RxData(c, frame, len, rx);
+    else if (type == 0x04u) RxBar(c, frame, len);
 }
 
 // --- fullMAC -----------------------------------------------------------------

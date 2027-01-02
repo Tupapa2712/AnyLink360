@@ -280,6 +280,7 @@ bool RtwWifi_StartNet(RtwWifi* w, const WifiCoreHost* host, const WifiLinkHost* 
     memset(&v, 0, sizeof(v));
     v.ops = &kOps;
     v.ctx = w;
+    v.rxBa = w->rxBa;
     v.info.name = w->files->name;
     v.info.style = WIFI_HAL_SOFTMAC;
     v.info.caps = WIFI_CAP_2G | WIFI_CAP_5G | WIFI_CAP_HW_CCMP | WIFI_CAP_MFP;
@@ -330,6 +331,12 @@ static void OnFrame(void* p, struct rtw_rx_pkt_stat* st, u8* frame) {
     RtwWifi* w = Self(p);
     if (!rtw_sta_rx(&w->dev, st, frame)) {
         ++w->stats.rxBad;
+        // Peticion de Block Ack (BAR): mueve la ventana de recepcion.
+        if (frame[0] == 0x84u && !st->crc_err && !st->icv_err && st->pkt_len >= 20u + 4u) {
+            WifiRxInfo bar;
+            memset(&bar, 0, sizeof(bar));
+            WifiCore_OnRxFrame(&w->core, frame, st->pkt_len - 4u, &bar, rtw_now_ms());
+        }
         return;
     }
     ++w->stats.rxFrames;
