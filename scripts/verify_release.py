@@ -317,6 +317,11 @@ def main():
                         capture_output=True, text=True, errors="replace")
     check(st.returncode == 0, "el hash del build_id corresponde al fuente actual", st.stderr.strip()[:200])
 
+    # --- version en la pantalla de instalacion del Manager, en todos los idiomas ---
+    titles = re.findall(r'L"([^"]*)", // MT_INST_TITLE', (ROOT / "manager" / "i18n.cpp").read_text("utf-8"))
+    short = "v" + ".".join(VERSION.split(".")[:2])
+    check(len(titles) >= 9 and all(x.endswith(short) for x in titles), "titulo de instalacion del Manager con " + short, str(titles))
+
     # --- conjunto de archivos ---
     present = {p.name for p in dist.iterdir() if p.is_file()} if dist.is_dir() else set()
     present -= {OMNI_ZIP, SIGNATURE}

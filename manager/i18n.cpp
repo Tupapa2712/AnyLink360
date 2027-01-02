@@ -224,7 +224,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"LEFT STICK -> D-PAD ON", // MT_TOAST_LS_DPAD_ON
         L"LEFT STICK -> D-PAD OFF", // MT_TOAST_LS_DPAD_OFF
         L"SETUP WIZARD / FULL INSTALLER", // MT_INST_MENU_ITEM
-        L"SETUP WIZARD v6.1", // MT_INST_TITLE
+        L"SETUP WIZARD v6.2", // MT_INST_TITLE
         L"1/5  SELECT LANGUAGE", // MT_INST_STEP_LANG
         L"2/5  CONSOLE TYPE", // MT_INST_STEP_HACK
         L"3/5  SOURCE & OPTIONS", // MT_INST_STEP_OPTS
@@ -1399,7 +1399,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"STICK IZQ -> CRUCETA ON", // MT_TOAST_LS_DPAD_ON
         L"STICK IZQ -> CRUCETA OFF", // MT_TOAST_LS_DPAD_OFF
         L"INSTALADOR COMPLETO / ASISTENTE", // MT_INST_MENU_ITEM
-        L"INSTALADOR ANYLINK 360 v6.1", // MT_INST_TITLE
+        L"INSTALADOR ANYLINK 360 v6.2", // MT_INST_TITLE
         L"1/5  SELECCIONA TU IDIOMA", // MT_INST_STEP_LANG
         L"2/5  TIPO DE CONSOLA / HACK", // MT_INST_STEP_HACK
         L"3/5  ORIGEN Y OPCIONES", // MT_INST_STEP_OPTS
@@ -2574,7 +2574,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"ANALÓGICO ESQ -> D-PAD ON", // MT_TOAST_LS_DPAD_ON
         L"ANALÓGICO ESQ -> D-PAD OFF", // MT_TOAST_LS_DPAD_OFF
         L"INSTALADOR COMPLETO / ASSISTENTE", // MT_INST_MENU_ITEM
-        L"INSTALADOR ANYLINK 360 v6.1", // MT_INST_TITLE
+        L"INSTALADOR ANYLINK 360 v6.2", // MT_INST_TITLE
         L"1/5  SELECIONE O IDIOMA", // MT_INST_STEP_LANG
         L"2/5  TIPO DE CONSOLA / HACK", // MT_INST_STEP_HACK
         L"3/5  ORIGEM E OPÇÕES", // MT_INST_STEP_OPTS
@@ -3749,7 +3749,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"STICK GAUCHE -> CROIX ON", // MT_TOAST_LS_DPAD_ON
         L"STICK GAUCHE -> CROIX OFF", // MT_TOAST_LS_DPAD_OFF
         L"ASSISTANT / INSTALLATEUR COMPLET", // MT_INST_MENU_ITEM
-        L"INSTALLATEUR ANYLINK 360 v6.1", // MT_INST_TITLE
+        L"INSTALLATEUR ANYLINK 360 v6.2", // MT_INST_TITLE
         L"1/5  CHOISIR LA LANGUE", // MT_INST_STEP_LANG
         L"2/5  TYPE DE CONSOLE / HACK", // MT_INST_STEP_HACK
         L"3/5  SOURCE ET OPTIONS", // MT_INST_STEP_OPTS
@@ -4924,7 +4924,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"ЛЕВЫЙ СТИК -> КРЕСТОВИНА ВКЛ", // MT_TOAST_LS_DPAD_ON
         L"ЛЕВЫЙ СТИК -> КРЕСТОВИНА ВЫКЛ", // MT_TOAST_LS_DPAD_OFF
         L"МАСТЕР УСТАНОВКИ", // MT_INST_MENU_ITEM
-        L"МАСТЕР УСТАНОВКИ v6.1", // MT_INST_TITLE
+        L"МАСТЕР УСТАНОВКИ v6.2", // MT_INST_TITLE
         L"1/5  ВЫБЕРИТЕ ЯЗЫК", // MT_INST_STEP_LANG
         L"2/5  ТИП КОНСОЛИ", // MT_INST_STEP_HACK
         L"3/5  ИСТОЧНИК И ПАРАМЕТРЫ", // MT_INST_STEP_OPTS
@@ -6099,7 +6099,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"LEWY DRĄŻEK -> KRZYŻAK WŁ.", // MT_TOAST_LS_DPAD_ON
         L"LEWY DRĄŻEK -> KRZYŻAK WYŁ.", // MT_TOAST_LS_DPAD_OFF
         L"KREATOR / PEŁNY INSTALATOR", // MT_INST_MENU_ITEM
-        L"INSTALATOR ANYLINK 360 v6.1", // MT_INST_TITLE
+        L"INSTALATOR ANYLINK 360 v6.2", // MT_INST_TITLE
         L"1/5  WYBIERZ JĘZYK", // MT_INST_STEP_LANG
         L"2/5  TYP KONSOLI / HACK", // MT_INST_STEP_HACK
         L"3/5  ŹRÓDŁO I OPCJE", // MT_INST_STEP_OPTS
@@ -7274,7 +7274,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"LINKER STICK -> STEUERKREUZ AN", // MT_TOAST_LS_DPAD_ON
         L"LINKER STICK -> STEUERKREUZ AUS", // MT_TOAST_LS_DPAD_OFF
         L"EINRICHTUNG / VOLL-INSTALLER", // MT_INST_MENU_ITEM
-        L"ANYLINK 360 INSTALLER v6.1", // MT_INST_TITLE
+        L"ANYLINK 360 INSTALLER v6.2", // MT_INST_TITLE
         L"1/5  SPRACHE WÄHLEN", // MT_INST_STEP_LANG
         L"2/5  KONSOLENTYP / HACK", // MT_INST_STEP_HACK
         L"3/5  QUELLE UND OPTIONEN", // MT_INST_STEP_OPTS
@@ -8449,7 +8449,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"左摇杆 -> 十字键已开启", // MT_TOAST_LS_DPAD_ON
         L"左摇杆 -> 十字键已关闭", // MT_TOAST_LS_DPAD_OFF
         L"安装向导 / 完整安装", // MT_INST_MENU_ITEM
-        L"安装向导 v6.1", // MT_INST_TITLE
+        L"安装向导 v6.2", // MT_INST_TITLE
         L"1/5  选择语言", // MT_INST_STEP_LANG
         L"2/5  主机类型", // MT_INST_STEP_HACK
         L"3/5  来源与选项", // MT_INST_STEP_OPTS
@@ -9624,7 +9624,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"VENSTRE STICK -> D-PAD TIL", // MT_TOAST_LS_DPAD_ON
         L"VENSTRE STICK -> D-PAD FRA", // MT_TOAST_LS_DPAD_OFF
         L"OPSÆTNINGSGUIDE / FULD INSTALLATION", // MT_INST_MENU_ITEM
-        L"OPSÆTNINGSGUIDE v6.1", // MT_INST_TITLE
+        L"OPSÆTNINGSGUIDE v6.2", // MT_INST_TITLE
         L"1/5  VÆLG SPROG", // MT_INST_STEP_LANG
         L"2/5  KONSOLTYPE", // MT_INST_STEP_HACK
         L"3/5  KILDE & VALG", // MT_INST_STEP_OPTS

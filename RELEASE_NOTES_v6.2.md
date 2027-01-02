@@ -60,7 +60,6 @@
 - With a USB network adapter, Aurora's FTP may not start when you turn the console on. Close Aurora and open it again.
 - Bluetooth sound that is low or cuts out is not solved yet.
 - With Realtek Wi-Fi, very old routers that only use 802.11b will no longer connect.
-- The title of the Manager's install screen still says "v6.1". It is only the label.
 
 Everything else works as in 6.1.0: see the [6.1 notes](https://github.com/Tupapa2712/AnyLink360/blob/main/RELEASE_NOTES_v6.1.md) and the [6.0 notes](https://github.com/Tupapa2712/AnyLink360/blob/main/RELEASE_NOTES_v6.0.md).
 
