@@ -883,6 +883,10 @@ static volatile LONG g_btWorkerEventReady = 0;
 // Fin de una peticion EP0 del cargador de firmware (ChipsetBridgeVendorControl).
 static __declspec(align(16)) BtWorkerKevent g_btCtrlEvent;
 static volatile LONG g_btCtrlEventWanted = 0;
+// Fin de una peticion UsbdDpc_Open* con pollMs=0 (evento con propiedad exclusiva, #55).
+static __declspec(align(16)) BtWorkerKevent g_btUsbdReqEvent;
+static volatile LONG g_btUsbdReqEventReady = 0;
+static volatile LONG g_btUsbdReqEventBusy = 0;
 
 
 // Solo las usa el worker.
@@ -1071,6 +1075,7 @@ struct BtUsbdRequest {
     u8            epType;
     u8            epAddr;
     u8            epInterval;
+    u8            signalEvent;
     u16           epMaxPkt;
 };
 
@@ -1330,10 +1335,12 @@ static void ExecuteBtUsbdEntryOnDpc(const BtUsbdCallEntry& c) {
         }
     }
     if (request) {
+        const bool sig = (request->signalEvent != 0u);
         request->result = result;
         __lwsync();
         InterlockedExchange(&request->state, BT_USBD_REQUEST_DONE);
         InterlockedDecrement(&request->refs);
+        if (sig) KeSetEvent(&g_btUsbdReqEvent, 0, FALSE);
     }
 }
 
@@ -1487,6 +1494,7 @@ static NTSTATUS WaitBtUsbdCall(u32 op, void* node, void* trb, u32 tag, bool& pos
         }
     }
     if (!request) return STATUS_UNSUCCESSFUL;
+    request->signalEvent = 0u;
     InterlockedExchange(&request->state, BT_USBD_REQUEST_QUEUED);
     posted = PostBtUsbdCall(op, node, trb, tag, request);
     if (!posted) {
@@ -10536,9 +10544,20 @@ void UsbdDpc_RemoveComplete(void* dev) {
 #endif
 }
 
-long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs) {
-    if (outEp) *outEp = 0u;
 #ifdef _XBOX
+static bool EnsureBtUsbdReqEvent() {
+    if (InterlockedCompareExchange(&g_btUsbdReqEventReady, 0, 0) == 2) return true;
+    if (InterlockedCompareExchange(&g_btUsbdReqEventReady, 1, 0) == 0) {
+        KeInitializeEvent(&g_btUsbdReqEvent, 1u /* SynchronizationEvent */, FALSE);
+        __lwsync();
+        InterlockedExchange(&g_btUsbdReqEventReady, 2);
+        return true;
+    }
+    return false;
+}
+
+static long OpenEndpointOnDpc(u32 op, void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval,
+                              u32* outEp, u32 pollMs) {
     if (!dev || !outEp) return static_cast<long>(STATUS_UNSUCCESSFUL);
     BtUsbdRequest* request = NULL;
     for (u32 i = 0; i < ARRAYSIZE(g_btUsbdRequests); ++i) {
@@ -10548,10 +10567,18 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs) {
         }
     }
     if (!request) return static_cast<long>(STATUS_UNSUCCESSFUL);
+    const bool useEvent = (pollMs == 0u && EnsureBtUsbdReqEvent() &&
+                           InterlockedCompareExchange(&g_btUsbdReqEventBusy, 1, 0) == 0);
     request->epHandleOut = 0u;
-    request->result = STATUS_UNSUCCESSFUL;
+    request->epType      = epType;
+    request->epAddr      = epAddr;
+    request->epMaxPkt    = maxPkt;
+    request->epInterval  = interval;
+    request->signalEvent = useEvent ? 1u : 0u;
+    request->result      = STATUS_UNSUCCESSFUL;
     InterlockedExchange(&request->state, BT_USBD_REQUEST_QUEUED);
-    if (!PostBtUsbdCall(BT_USBD_OP_OPEN_DEFAULT_RAW, dev, NULL, BT_USBD_TAG_NONE, request)) {
+    if (!PostBtUsbdCall(op, dev, NULL, BT_USBD_TAG_NONE, request)) {
+        if (useEvent) InterlockedExchange(&g_btUsbdReqEventBusy, 0);
         InterlockedExchange(&request->refs, 0);
         return static_cast<long>(STATUS_UNSUCCESSFUL);
     }
@@ -10563,7 +10590,12 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs) {
                                                BT_USBD_REQUEST_QUEUED);
             if (state != BT_USBD_REQUEST_RUNNING) break;
         }
-        Sleep(pollMs);
+        if (useEvent) {
+            LONGLONG timeout = -200000LL; // 20 ms
+            KeWaitForSingleObject(&g_btUsbdReqEvent, 0u, 0u, FALSE, &timeout);
+        } else {
+            Sleep(pollMs ? pollMs : 1u);
+        }
     }
     NTSTATUS res = STATUS_UNSUCCESSFUL;
     if (state == BT_USBD_REQUEST_DONE) {
@@ -10571,8 +10603,16 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs) {
         res = request->result;
         *outEp = request->epHandleOut;
     }
+    if (useEvent) InterlockedExchange(&g_btUsbdReqEventBusy, 0);
     InterlockedDecrement(&request->refs);
     return static_cast<long>(res);
+}
+#endif
+
+long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp, u32 pollMs) {
+    if (outEp) *outEp = 0u;
+#ifdef _XBOX
+    return OpenEndpointOnDpc(BT_USBD_OP_OPEN_DEFAULT_RAW, dev, 0u, 0u, 0u, 0u, outEp, pollMs);
 #else
     (void)dev; (void)pollMs;
     return -1;
@@ -10583,44 +10623,8 @@ long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interv
                           u32 pollMs) {
     if (outEp) *outEp = 0u;
 #ifdef _XBOX
-    if (!dev || !outEp) return static_cast<long>(STATUS_UNSUCCESSFUL);
-    BtUsbdRequest* request = NULL;
-    for (u32 i = 0; i < ARRAYSIZE(g_btUsbdRequests); ++i) {
-        if (InterlockedCompareExchange(&g_btUsbdRequests[i].refs, 2, 0) == 0) {
-            request = &g_btUsbdRequests[i];
-            break;
-        }
-    }
-    if (!request) return static_cast<long>(STATUS_UNSUCCESSFUL);
-    request->epHandleOut = 0u;
-    request->epType      = epType;
-    request->epAddr      = epAddr;
-    request->epMaxPkt    = maxPkt;
-    request->epInterval  = interval;
-    request->result      = STATUS_UNSUCCESSFUL;
-    InterlockedExchange(&request->state, BT_USBD_REQUEST_QUEUED);
-    if (!PostBtUsbdCall(BT_USBD_OP_OPEN_EP_RAW, dev, NULL, BT_USBD_TAG_NONE, request)) {
-        InterlockedExchange(&request->refs, 0);
-        return static_cast<long>(STATUS_UNSUCCESSFUL);
-    }
-    const DWORD start = AnyLink_NowMs();
-    LONG state;
-    while ((state = InterlockedCompareExchange(&request->state, 0, 0)) != BT_USBD_REQUEST_DONE) {
-        if (AnyLink_NowMs() - start >= 1000u) {
-            state = InterlockedCompareExchange(&request->state, BT_USBD_REQUEST_DISCARDED,
-                                               BT_USBD_REQUEST_QUEUED);
-            if (state != BT_USBD_REQUEST_RUNNING) break;
-        }
-        Sleep(pollMs);
-    }
-    NTSTATUS res = STATUS_UNSUCCESSFUL;
-    if (state == BT_USBD_REQUEST_DONE) {
-        __lwsync();
-        res = request->result;
-        *outEp = request->epHandleOut;
-    }
-    InterlockedDecrement(&request->refs);
-    return static_cast<long>(res);
+    return OpenEndpointOnDpc(BT_USBD_OP_OPEN_EP_RAW, dev, epType, epAddr, maxPkt, interval,
+                             outEp, pollMs);
 #else
     (void)dev; (void)pollMs; (void)epType; (void)epAddr; (void)maxPkt; (void)interval;
     return -1;

@@ -166,11 +166,22 @@ struct SwitchProMinimalInit {
     static const uint8_t  kEpOut = 0x01u;
     static const uint8_t  kMaxPacket = 64u;
     static const uint8_t  kInterval = 8u;
-    static const uint32_t kPollStepMs = 1u;
+    // 0 = espera por evento (sin cuantizacion de ~15 ms de Sleep(1) en Xbox 360).
+    static const uint32_t kPollStepMs = 0u;
     static const uint32_t kDescTimeoutMs = 100u;
 
+    static bool IsTarget(uint16_t vid, uint16_t pid) {
+        return vid == 0x057Eu && pid == 0x2009u;
+    }
+
     static bool Applies(uint16_t vid, uint16_t pid, bool enabled) {
-        return enabled && vid == 0x057Eu && pid == 0x2009u;
+        return enabled && IsTarget(vid, pid);
+    }
+
+    // Cadencia de espera en la init normal: 057E:2009 usa evento (0 ms) para armar
+    // Interrupt IN en pocos ms tambien con hid_switch_minimal_init=0 (#55).
+    static uint32_t InitPollMs(uint16_t vid, uint16_t pid) {
+        return IsTarget(vid, pid) ? kPollStepMs : 5u;
     }
 
     // Tres intentos (2 a 4 fallos) antes del freno de HidReconnectLoopPolicy; luego vuelve a la normal.
@@ -181,7 +192,9 @@ struct SwitchProMinimalInit {
             SWMIN_OPEN_EP0, SWMIN_SET_CONFIG, SWMIN_GET_REPORT_DESC,
             SWMIN_OPEN_IN, SWMIN_ARM_IN, SWMIN_OPEN_OUT
         };
-        return (index >= 0 && index < SWMIN_STEP_COUNT) ? kOrder[index] : SWMIN_STEP_COUNT;
+        return (index >= 0 && index < SWMIN_STEP_COUNT)
+            ? static_cast<int>(kOrder[index])
+            : static_cast<int>(SWMIN_STEP_COUNT);
     }
 
     static const char* StepName(int step) {
