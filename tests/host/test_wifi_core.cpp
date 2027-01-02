@@ -700,11 +700,11 @@ static void TestFailures() {
         Rig a(WIFI_HAL_SOFTMAC, SOFT);
         a.Send(Beacon(kAp, "casa", 0, 6, NULL, 0));
         a.Connect("casa", NULL);
-        a.Tick(1000);
-        ck(a.f.mgmt.size() == 3 && a.c.lastReason == WIFI_REASON_AUTH_TIMEOUT, "autenticacion: 3 intentos");
+        a.Tick(2000);
+        ck(a.f.mgmt.size() == 6 && a.c.lastReason == WIFI_REASON_AUTH_TIMEOUT, "autenticacion: 6 intentos");
         a.Connect("casa", NULL);
         a.AuthOk();
-        a.Tick(1000);
+        a.Tick(2000);
         ck(a.c.lastReason == WIFI_REASON_ASSOC_TIMEOUT, "asociacion sin respuesta");
         a.Connect("casa", NULL);
         a.AuthOk();

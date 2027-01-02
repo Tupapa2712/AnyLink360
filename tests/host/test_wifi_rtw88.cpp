@@ -103,6 +103,7 @@ struct Rig {
     u8 bulkOuts;
     int radio;                  // canal escrito en el registro 0x18 de la radio
     u64 nextBeacon;
+    u32 deafMs;                 // lo que tarda el AP en oir la autenticacion
     int apChan;
     bool apVht;
     u32 pn[2];
@@ -122,6 +123,7 @@ struct Rig {
         bulkOuts = k.outs;
         radio = 0; nextBeacon = 0; apChan = 6; apVht = false;
         pn[0] = pn[1] = 0; seq = 1;
+        deafMs = 0;
         reg[0x100] = 0xEA;                                      // apagado
         const u32 cfg1 = (1u << 23) | (2u << 12) |
                          (k.chip == RTW_CHIP_TYPE_8822B || k.chip == RTW_CHIP_TYPE_8822C ? 1u << 27 : 0);
@@ -388,7 +390,7 @@ struct Rig {
     }
     bool Join() {
         if (!Until(WIFI_ST_AUTH, 20000)) return false;
-        Run(10);
+        Run(10 + deafMs);
         if (!Last(0xB0)) return false;
         const u8 au[6] = { 0, 0, 2, 0, 0, 0 };
         Mgmt(0xB0, kMac, au, 6);
@@ -766,6 +768,32 @@ static void TestCoex(const ChipCase& k) {
     RtwWifi_Close(r.w);
 }
 
+// Lo que va al punto de acceso para conectar sale a 6 Mb/s en las dos bandas, tambien al repetirlo.
+static void TestJoinRate(const ChipCase& k, int chan, u32 lost) {
+    Rig r(k);
+    r.apChan = chan;
+    r.apVht = chan > 14;
+    r.deafMs = 250 * lost + 20;
+    ck(!r.Open() && r.StartNet() && r.Join(), "conecta aunque se pierda alguna");
+    u32 auths = 0, assocs = 0, probes = 0;
+    bool fast = true, scan = true;
+    for (size_t i = 0; i < r.sent.size(); ++i) {
+        const Sent& s = r.sent[i];
+        const u32 q = L32(&s.desc[4]) >> 8 & 0x1F, id = L32(&s.desc[4]) >> 16 & 0x1F, rate = L32(&s.desc[16]) & 0x7F;
+        if (q != 0x12 || s.data.size() < 24) continue;
+        if (s.data[4] == 0xFF) {
+            ++probes;
+            scan = scan && ((rate == 0 && id == RTW_RATEID_B_20M) || (rate == 4 && id == RTW_RATEID_G));
+            continue;
+        }
+        if (s.data[0] == 0xB0) ++auths; else if (s.data[0] == 0x00) ++assocs;
+        fast = fast && rate == 4 && id == RTW_RATEID_G;
+    }
+    ck(auths == lost + 1 && assocs == 1 && fast, "conexion: a 6 Mb/s");
+    ck(probes != 0 && scan, "busqueda: como antes");
+    RtwWifi_Close(r.w);
+}
+
 // --- Fallos ---------------------------------------------------------------------------
 static void TestFailures(const ChipCase& k) {
     const int before = g_allocs;
@@ -857,6 +885,9 @@ int main() {
         TestHandshake(kChips[i], true);
         if (kChips[i].combo) TestCoex(kChips[i]);
         TestFailures(kChips[i]);
+        TestJoinRate(kChips[i], 6, 0);
+        TestJoinRate(kChips[i], 6, 3);
+        TestJoinRate(kChips[i], 36, 1);
     }
     printf("test_wifi_rtw88: %d comprobaciones, %d fallos\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
