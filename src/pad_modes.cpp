@@ -383,10 +383,6 @@ const char* PadModes_ProfileName(u32 profile) {
     return (profile >= 1u && profile <= kProfileCount) ? kProfiles[profile - 1u].name : "";
 }
 
-u32 PadModes_ProfileTitle(u32 profile) {
-    return (profile >= 1u && profile <= kProfileCount) ? kProfiles[profile - 1u].titleId : 0u;
-}
-
 bool PadModes_ApplyWii(const NativePad& n, WiiMotion& m, u32 now, HidPadState& st) {
     const u32 active = PadModes_ActiveProfile();
     const Profile* p = active ? &kProfiles[active - 1u] : NULL;

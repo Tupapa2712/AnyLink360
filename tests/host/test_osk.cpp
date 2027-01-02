@@ -55,7 +55,7 @@ static bool HasChar(int page, wchar_t c) {
 }
 
 static void TestLayouts() {
-    static const wchar_t* const kOwn[ML_COUNT] = { L"qwerty", L"ñ", L"ç", L"azerty", L"йцукенгшщзхъфывапролджэячсмитьбюё", L"ąćęłńóśźż", L"qwertzäöüß", L"qwerty" };
+    static const wchar_t* const kOwn[ML_COUNT] = { L"qwerty", L"ñ", L"ç", L"azerty", L"йцукенгшщзхъфывапролджэячсмитьбюё", L"ąćęłńóśźż", L"qwertzäöüß", L"qwerty", L"qwertyæøå" };
     static const wchar_t* const kAscii = L"0123456789!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
     for (int l = 0; l < ML_COUNT; ++l) {
         for (int pass = 0; pass < 2; ++pass) {

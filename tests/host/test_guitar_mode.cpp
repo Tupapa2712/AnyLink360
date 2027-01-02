@@ -63,6 +63,19 @@ int main() {
     ck((p.buttons & 0x000Fu) == 0u, "guitar mode suppresses LS-to-DPad conversion");
     ck(p.leftX == 0 && p.leftY == 0, "guitar mode wins over LS-to-DPad on left stick");
 
+    // #35: el panel tactil de DS4/DualSense (boton fisico 14) como boton Guia.
+    Remap_Reset();
+    Remap_Set(REMAP_GUIDE, 14u);
+    p = MakePad();
+    p.rawButtons = 1u << 13;
+    Remap_Apply(p);
+    ck((p.buttons & 0x0400u) != 0u, "touchpad click works as Guide");
+    p = MakePad();
+    p.rawButtons = 0u;
+    Remap_Apply(p);
+    ck((p.buttons & 0x0400u) == 0u, "touchpad released frees Guide");
+    Remap_Reset();
+
     printf("test_guitar_mode: checks=%d fails=%d\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

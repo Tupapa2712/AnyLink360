@@ -59,6 +59,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="src\anylink_ipc.h" />
+    <ClInclude Include="src\clock_sync.h" />
     <ClInclude Include="src\audio_capture.h" />
     <ClInclude Include="src\audio_pipeline.h" />
     <ClInclude Include="src\bt_chipset_db.h" />
@@ -175,6 +176,9 @@
     <ClCompile Include="src\ampjack\core\dongle.c;src\ampjack\core\gip.c;src\ampjack\core\mt76.c;src\ampjack\core\sha256.c;src\ampjack\micro-ecc\uECC.c;src\wifi\wifi_p256.cpp;src\ampjack\xbox360\eq_360.c;src\ampjack\xbox360\file_360.c;src\ampjack\xbox360\game_360.c;src\ampjack\xbox360\hud_360.c;src\ampjack\xbox360\hud_panel.c;src\ampjack\xbox360\micdsp_360.c;src\ampjack\xbox360\mictest_360.c;src\ampjack\xbox360\panel_360.c;src\ampjack\xbox360\platform_360.c;src\ampjack\xbox360\rumble_360.c;src\ampjack\xbox360\settings_360.c;src\ampjack\xbox360\side_360.c;src\ampjack\xbox360\surround_360.c;src\ampjack\xbox360\team_360.c;src\ampjack\xbox360\voice_360.c;src\ampjack\xbox360\xa_plugin.c;src\ampjack\xbox360\xw_plugin.c">
       <CompileAs>CompileAsCpp</CompileAs>
       <ForcedIncludeFiles>aj_msvc_compat.h</ForcedIncludeFiles>
+      <Optimization>MinSpace</Optimization>
+    </ClCompile>
+    <ClCompile Include="src\clock_sync.cpp">
       <Optimization>MinSpace</Optimization>
     </ClCompile>
   </ItemGroup>

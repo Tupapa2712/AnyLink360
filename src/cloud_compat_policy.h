@@ -33,6 +33,7 @@ static inline bool CloudCompat_NextActive(bool active, unsigned int titleId) {
 // termina en cualquier dashboard: los conocidos y los vistos en esta consola.
 
 static const char* const kCloudModules[3] = { "GsNetIso.xex", "GodStixTools.xex", "NexusLink.xex" };
+static const unsigned int kGodStixNovaTitleId = 0x95126000u;
 
 static inline bool CloudCompat_IsKnownDashboard(unsigned int titleId) {
     return CloudCompat_IsDashboardTitle(titleId) ||
@@ -51,7 +52,9 @@ static inline bool CloudCompat_IsCommercial(unsigned int titleId) {
 
 // Puede ser el dashboard de esta consola: ni un juego, ni el emulador de Xbox, ni la nube.
 static inline bool CloudCompat_CanLearn(unsigned int titleId) {
-    return titleId != 0u && titleId != 0xFFFE07D2u && !CloudCompat_IsGodStixEntry(titleId) &&
+    return titleId != 0u && titleId != 0xFFFE07D2u &&
+           titleId != kGodStixNovaTitleId &&
+           !CloudCompat_IsGodStixEntry(titleId) &&
            !CloudCompat_IsCommercial(titleId);
 }
 
@@ -82,7 +85,7 @@ static inline bool CloudSession_OnTitle(CloudSession& s, bool legacy, bool cloud
         else if (titleId != 0u && titleId == s.from) why = CLOUD_WHY_FROM;
         s.active = why == CLOUD_WHY_NONE;
     } else {
-        if (titleId == 0x05AB81F0u || titleId == 0xFFFE4E50u) why = CLOUD_WHY_STORE;
+        if (titleId == 0x05AB81F0u || titleId == kGodStixNovaTitleId || titleId == 0xFFFE4E50u) why = CLOUD_WHY_STORE;
         else if (titleId == 0xFFFF011Du && cloudModule) why = CLOUD_WHY_MODULE;
         s.active = why != CLOUD_WHY_NONE;
         if (s.active) s.from = CloudCompat_CanLearn(prevTitleId) ? prevTitleId : 0u;

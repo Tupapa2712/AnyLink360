@@ -64,7 +64,6 @@ void Remap_Reset();
 void Remap_Set(u8 target, u8 physicalButton);
 u8   Remap_Get(u8 target);
 void Remap_GetAll(u8* outTargets);
-void Remap_SetAll(const u8* targets);
 void Remap_Apply(HidPadState& pad);
 // El usuario cambio algun boton o eje, o invirtio A y B.
 bool Remap_IsCustom();
@@ -88,7 +87,6 @@ bool Remap_GetLsToDpad();
 void Remap_SetGuitarMode(bool enabled);
 bool Remap_GetGuitarMode();
 
-const char* Remap_TargetName(u8 target);
 
 bool Remap_Load(const char* appsDir);
 bool Remap_Save(const char* appsDir);

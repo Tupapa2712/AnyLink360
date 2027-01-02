@@ -1,948 +1,617 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GENERADO por scripts/gen_lang.py a partir de lang_texts.h. No editar.
-static const char kLangEN[] =
-    "AnyLink 360 loaded\000"
-    "AnyLink 360 safe mode\000"
-    "AnyLink 360: USB Bluetooth error (see log)\000"
-    "AnyLink 360: USB audio connected\000"
-    "AnyLink 360: USB audio disconnected\000"
-    "AnyLink 360: USB/HID plugin conflict (see Manager)\000"
-    "AnyLink 360: %.34s connected\000"
-    "AnyLink 360: %.34s disconnected\000"
-    "AnyLink 360: HID error: %s\000"
-    "AnyLink 360: HID slots full (max %u)\000"
-    "AnyLink 360: Bluetooth device disconnected\000"
-    "AnyLink 360: Bluetooth controller limit reached\000"
-    "AnyLink 360: Bluetooth ACL OK\000"
-    "AnyLink 360: Bluetooth error (see log)\000"
-    "AnyLink 360: Bluetooth audio channel closed\000"
-    "AnyLink 360: Bluetooth A2DP audio active\000"
-    "AnyLink 360: HFP/SCO not supported, returning to A2DP\000"
-    "AnyLink 360: AVDTP/Bluetooth timeout\000"
-    "AnyLink 360: protected error (see log)\000"
-    "AnyLink 360: disconnecting BT controllers\000"
-    "AnyLink 360: factory values restored\000"
-    "AnyLink 360: BT adapter ready\000"
-    "AnyLink 360: error starting BT scan\000"
-    "AnyLink 360: Bluetooth scan timeout\000"
-    "AnyLink 360: scan complete (%d found)\000"
-    "AnyLink 360: missing firmware in Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: Bluetooth adapter detected\000"
-    "AnyLink 360: Bluetooth adapter disconnected\000"
-    "AnyLink 360: safe mode (boot.lock). Reboot for normal start\000"
-    "AnyLink 360: Bluetooth dongle not detected. Plug it in again\000"
-    "Sound\000"
-    "Microphone\000"
-    "Bluetooth status unavailable.\000"
-    "No saved devices.\000"
-    "Disconnect\000"
-    "Connect\000"
-    "Switch\000"
-    "Device %d/%d\012%s\012%s\012Status: %s\012Type: %s\000"
-    "Connected\000"
-    "Disconnected\000"
-    "Audio\000"
-    "Sound Volume\000"
-    "Up +10\000"
-    "Down -10\000"
-    "Mute\000"
-    "ON\000"
-    "Microphone: %u%%  %s\000"
-    "BT: %s\012Sound: BT %u%% / USB %u%%\012Microphone: %u%%%s\000"
-    "connected\000"
-    "ready\000"
-    "no adapter\000"
-    "Disconnect BT Pads\000"
-    "Audio / Mic\000"
-    "Open Manager\000"
-    "AnyLink 360 Manager not found on HDD/USB.\000"
-    "AnyLink: Cloud mode (no AmpJack and no Bluetooth audio)\000"
-    "the USB port did not accept it\000"
-    "its data could not be read\000"
-    "it has no buttons to read\000"
-    "AnyLink 360: AmpJack GIP audio active\000"
-    "AnyLink 360: Xbox Wireless Adapter ready\000"
-    "AnyLink 360: Xbox Wireless Adapter firmware missing\000"
-    "Copy xone_dongle_02fe.bin to Apps\134AnyLink 360\134firmware\000"
-    "Copy xone_dongle_02e6.bin to Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: Xbox controller connected\000"
-    "AnyLink 360: All 4 controller slots are full\000"
-    "AnyLink 360: Headset microphone muted\000"
-    "AnyLink 360: Headset microphone unmuted\000"
-    "AnyLink 360: failed boots, minimal start (%d). See Manager\000"
-    "AnyLink 360: the XeUnshackle USB patch is not active\000"
-    "AnyLink 360: automatic mapping for %.23s\000"
-    "AnyLink 360: game profile %.30s\000"
-    "AnyLink 360: update undone. Restart the console\000"
-    "AnyLink 360: not enough memory for USB audio, retrying\000"
-    "AnyLink 360: not enough memory for Wi-Fi, retrying\000"
-    "AnyLink 360: low memory, USB Ethernet off. Replug it later\000"
-    "AnyLink 360: not enough memory for phone link, retrying\000"
-    "AnyLink 360: another plugin uses the Guide, panel off\000"
-    "AnyLink 360: another plugin runs the pads, AnyLink pads off\000"
-    "Quick panel\000"
-    "Output\000"
-    "Mic volume\000"
-    "Level now\000"
-    "Input\000"
-    "More settings in Manager\000"
-    "Connecting\000"
-    "Disconnecting\000"
-    "Failed\000"
-    "Press the button on the controller\000"
-    "Pair new device\000"
-    "Searching\000"
-    "Search again\000"
-    "Remove\000"
-    "Disconnect it\077\000"
-    "Remove it\077 The pairing is erased\000"
-    "Yes\000"
-    "No\000"
-    "Off\000"
-    "Exit\000"
-    "Back\000"
-    "Reconnect\000"
-    "Network\000"
-    "Signal\000"
-    "Adjust\000"
-    "None\000"
-    "Auto\000"
-    "Restart devices\000"
-    "All\000"
-    "USB audio\000"
-    "USB controllers\000"
-    "Restart\077 Your pad may drop\000"
-    "Wait\000"
-    "Ready\000"
-    "Shared, skipped\000"
-    "Unplug it 10 s\000"
-    "Not in cloud gaming\000"
-    "Update in progress\000";
-static const char kLangES[] =
-    "AnyLink 360 cargado\000"
-    "AnyLink 360 en modo seguro\000"
-    "AnyLink 360: error USB Bluetooth (ver log)\000"
-    "AnyLink 360: audio USB conectado\000"
-    "AnyLink 360: audio USB desconectado\000"
-    "AnyLink 360: conflicto de plugins USB/HID (ver Manager)\000"
-    "AnyLink 360: %.34s conectado\000"
-    "AnyLink 360: %.34s desconectado\000"
-    "AnyLink 360: error HID: %s\000"
-    "AnyLink 360: slots HID llenos (m\303\241x. %u)\000"
-    "AnyLink 360: dispositivo Bluetooth desconectado\000"
-    "AnyLink 360: l\303\255mite de mandos BT alcanzado\000"
-    "AnyLink 360: ACL Bluetooth OK\000"
-    "AnyLink 360: error Bluetooth (ver log)\000"
-    "AnyLink 360: canal de audio BT cerrado\000"
-    "AnyLink 360: audio Bluetooth A2DP activo\000"
-    "AnyLink 360: HFP/SCO no compatible, volviendo a A2DP\000"
-    "AnyLink 360: tiempo agotado AVDTP/Bluetooth\000"
-    "AnyLink 360: error protegido (ver log)\000"
-    "AnyLink 360: desconectando mandos BT\000"
-    "AnyLink 360: valores de f\303\241brica restaurados\000"
-    "AnyLink 360: adaptador BT listo\000"
-    "AnyLink 360: error al iniciar la b\303\272squeda BT\000"
-    "AnyLink 360: tiempo de b\303\272squeda Bluetooth agotado\000"
-    "AnyLink 360: b\303\272squeda completa (%d encontrados)\000"
-    "AnyLink 360: falta firmware en Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: adaptador Bluetooth detectado\000"
-    "AnyLink 360: adaptador Bluetooth desconectado\000"
-    "AnyLink 360: modo seguro (boot.lock). Reinicia para salir\000"
-    "AnyLink 360: no se ve el dongle Bluetooth. Recon\303\251ctalo\000"
-    "Sonido\000"
-    "Micr\303\263fono\000"
-    "Estado Bluetooth no disponible.\000"
-    "No hay dispositivos guardados.\000"
-    "Desconectar\000"
-    "Conectar\000"
-    "Cambiar\000"
-    "Dispositivo %d/%d\012%s\012%s\012Estado: %s\012Tipo: %s\000"
-    "Conectado\000"
-    "Desconectado\000"
-    "Audio\000"
-    "Volumen de sonido\000"
-    "Subir +10\000"
-    "Bajar -10\000"
-    "Silenciar\000"
-    "ON\000"
-    "Micr\303\263fono: %u%%  %s\000"
-    "BT: %s\012Sonido: BT %u%% / USB %u%%\012Micr\303\263fono: %u%%%s\000"
-    "conectado\000"
-    "listo\000"
-    "sin adaptador\000"
-    "Desconectar mandos BT\000"
-    "Sonido / Mic\000"
-    "Abrir Manager\000"
-    "No se encontr\303\263 AnyLink 360 Manager en HDD/USB.\000"
-    "AnyLink: modo Cloud (sin AmpJack y sin audio Bluetooth)\000"
-    "el puerto USB no lo acept\303\263\000"
-    "no se pudieron leer sus datos\000"
-    "no tiene botones que leer\000"
-    "AnyLink 360: audio GIP de AmpJack activo\000"
-    "AnyLink 360: Xbox Wireless Adapter listo\000"
-    "AnyLink 360: falta el firmware del Xbox Wireless Adapter\000"
-    "Copia xone_dongle_02fe.bin en Apps\134AnyLink 360\134firmware\000"
-    "Copia xone_dongle_02e6.bin en Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: mando Xbox conectado\000"
-    "AnyLink 360: los 4 puestos de mando est\303\241n ocupados\000"
-    "AnyLink 360: micr\303\263fono del auricular silenciado\000"
-    "AnyLink 360: micr\303\263fono del auricular activado\000"
-    "AnyLink 360: fallos, arranque m\303\255nimo (%d). Ver Manager\000"
-    "AnyLink 360: el parche USB de XeUnshackle no est\303\241 activo\000"
-    "AnyLink 360: mapeo autom\303\241tico para %.23s\000"
-    "AnyLink 360: perfil de juego %.30s\000"
-    "AnyLink 360: actualizaci\303\263n deshecha. Reinicia la consola\000"
-    "AnyLink 360: falta memoria para el audio USB, se reintentar\303\241\000"
-    "AnyLink 360: falta memoria para el Wi-Fi, se reintentar\303\241\000"
-    "AnyLink 360: falta memoria. Reconecta luego el Ethernet USB\000"
-    "AnyLink 360: falta memoria para la red del m\303\263vil, reintento\000"
-    "AnyLink 360: otro plugin usa la Gu\303\255a, panel apagado\000"
-    "AnyLink 360: otro plugin lleva los mandos, AnyLink no\000"
-    "Panel r\303\241pido\000"
-    "Salida\000"
-    "Ganancia\000"
-    "Nivel actual\000"
-    "Entrada\000"
-    "M\303\241s ajustes en el Manager\000"
-    "Conectando\000"
-    "Desconectando\000"
-    "Fall\303\263\000"
-    "Pulsa el bot\303\263n del mando\000"
-    "Emparejar nuevo\000"
-    "Buscando\000"
-    "Buscar otra vez\000"
-    "Quitar\000"
-    "\302\277Desconectarlo\077\000"
-    "\302\277Quitarlo\077 Borra el emparejamiento\000"
-    "S\303\255\000"
-    "No\000"
-    "No\000"
-    "Salir\000"
-    "Volver\000"
-    "Reconectar\000"
-    "Red\000"
-    "Se\303\261al\000"
-    "Ajustar\000"
-    "Ninguna\000"
-    "Auto\000"
-    "Reiniciar dispositivos\000"
-    "Todos\000"
-    "Audio USB\000"
-    "Mandos USB\000"
-    "\302\277Reiniciar\077 Tu mando puede cortarse\000"
-    "Espera\000"
-    "Listo\000"
-    "Compartido, no\000"
-    "Qu\303\255talo 10 s\000"
-    "No en juego en la nube\000"
-    "Actualizaci\303\263n en marcha\000";
-static const char kLangPT[] =
-    "AnyLink 360 carregado\000"
-    "AnyLink 360 em modo seguro\000"
-    "AnyLink 360: erro USB Bluetooth (ver log)\000"
-    "AnyLink 360: \303\241udio USB ligado\000"
-    "AnyLink 360: \303\241udio USB desligado\000"
-    "AnyLink 360: conflito de plugins USB/HID (ver Manager)\000"
-    "AnyLink 360: %.34s ligado\000"
-    "AnyLink 360: %.34s desligado\000"
-    "AnyLink 360: erro HID: %s\000"
-    "AnyLink 360: slots HID cheios (m\303\241x. %u)\000"
-    "AnyLink 360: dispositivo Bluetooth desligado\000"
-    "AnyLink 360: limite de comandos BT atingido\000"
-    "AnyLink 360: ACL Bluetooth OK\000"
-    "AnyLink 360: erro Bluetooth (ver log)\000"
-    "AnyLink 360: canal de \303\241udio BT fechado\000"
-    "AnyLink 360: \303\241udio Bluetooth A2DP ativo\000"
-    "AnyLink 360: HFP/SCO n\303\243o suportado, a voltar a A2DP\000"
-    "AnyLink 360: tempo esgotado AVDTP/Bluetooth\000"
-    "AnyLink 360: erro protegido (ver log)\000"
-    "AnyLink 360: a desligar comandos BT\000"
-    "AnyLink 360: valores de f\303\241brica restaurados\000"
-    "AnyLink 360: adaptador BT pronto\000"
-    "AnyLink 360: erro ao iniciar a procura BT\000"
-    "AnyLink 360: tempo de procura Bluetooth esgotado\000"
-    "AnyLink 360: procura conclu\303\255da (%d encontrados)\000"
-    "AnyLink 360: falta firmware em Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: adaptador Bluetooth detetado\000"
-    "AnyLink 360: adaptador Bluetooth desligado\000"
-    "AnyLink 360: modo seguro (boot.lock). Reinicie para sair\000"
-    "AnyLink 360: dongle Bluetooth n\303\243o detetado. Volte a lig\303\241-lo\000"
-    "Som\000"
-    "Microfone\000"
-    "Estado do Bluetooth indispon\303\255vel.\000"
-    "Nenhum dispositivo guardado.\000"
-    "Desligar\000"
-    "Ligar\000"
-    "Mudar\000"
-    "Dispositivo %d/%d\012%s\012%s\012Estado: %s\012Tipo: %s\000"
-    "Ligado\000"
-    "Desligado\000"
-    "\303\201udio\000"
-    "Volume do som\000"
-    "Aumentar +10\000"
-    "Diminuir -10\000"
-    "Silenciar\000"
-    "ON\000"
-    "Microfone: %u%%  %s\000"
-    "BT: %s\012Som: BT %u%% / USB %u%%\012Microfone: %u%%%s\000"
-    "ligado\000"
-    "pronto\000"
-    "sem adaptador\000"
-    "Desligar comandos BT\000"
-    "Som / Mic\000"
-    "Abrir Manager\000"
-    "AnyLink 360 Manager n\303\243o encontrado em HDD/USB.\000"
-    "AnyLink: modo Cloud (sem AmpJack e sem \303\241udio Bluetooth)\000"
-    "a porta USB n\303\243o o aceitou\000"
-    "n\303\243o foi poss\303\255vel ler os seus dados\000"
-    "n\303\243o tem bot\303\265es para ler\000"
-    "AnyLink 360: \303\241udio GIP do AmpJack ativo\000"
-    "AnyLink 360: Xbox Wireless Adapter pronto\000"
-    "AnyLink 360: falta o firmware do Xbox Wireless Adapter\000"
-    "Copie xone_dongle_02fe.bin para Apps\134AnyLink 360\134firmware\000"
-    "Copie xone_dongle_02e6.bin para Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: comando Xbox ligado\000"
-    "AnyLink 360: os 4 lugares de comando est\303\243o ocupados\000"
-    "AnyLink 360: microfone do auscultador silenciado\000"
-    "AnyLink 360: microfone do auscultador ativado\000"
-    "AnyLink 360: falhas, in\303\255cio m\303\255nimo (%d). Ver Manager\000"
-    "AnyLink 360: o patch USB do XeUnshackle n\303\243o est\303\241 ativo\000"
-    "AnyLink 360: mapeamento autom\303\241tico: %.23s\000"
-    "AnyLink 360: perfil de jogo %.30s\000"
-    "AnyLink 360: atualiza\303\247\303\243o anulada. Reinicie a consola\000"
-    "AnyLink 360: falta mem\303\263ria para o \303\241udio USB, a repetir\000"
-    "AnyLink 360: falta mem\303\263ria para o Wi-Fi, a repetir\000"
-    "AnyLink 360: falta mem\303\263ria. Ligue depois a Ethernet USB\000"
-    "AnyLink 360: falta mem\303\263ria (rede do telem\303\263vel), a repetir\000"
-    "AnyLink 360: outro plugin usa o Guia, painel desligado\000"
-    "AnyLink 360: outro plugin gere os comandos, AnyLink n\303\243o\000"
-    "Painel r\303\241pido\000"
-    "Sa\303\255da\000"
-    "Ganho\000"
-    "N\303\255vel atual\000"
-    "Entrada\000"
-    "Mais op\303\247\303\265es no Manager\000"
-    "Ligando\000"
-    "Desligando\000"
-    "Falhou\000"
-    "Prima o bot\303\243o do comando\000"
-    "Emparelhar novo\000"
-    "A procurar\000"
-    "Procurar de novo\000"
-    "Remover\000"
-    "Desligar\077\000"
-    "Remover\077 Apaga o emparelhamento\000"
-    "Sim\000"
-    "N\303\243o\000"
-    "N\303\243o\000"
-    "Sair\000"
-    "Voltar\000"
-    "Religar\000"
-    "Rede\000"
-    "Sinal\000"
-    "Ajustar\000"
-    "Nenhuma\000"
-    "Auto\000"
-    "Reiniciar dispositivos\000"
-    "Todos\000"
-    "\303\201udio USB\000"
-    "Comandos USB\000"
-    "Reiniciar\077 O comando pode cair\000"
-    "Espera\000"
-    "Pronto\000"
-    "Partilhado, n\303\243o\000"
-    "Retira-o 10 s\000"
-    "N\303\243o em jogo na nuvem\000"
-    "Atualiza\303\247\303\243o em curso\000";
-static const char kLangFR[] =
-    "AnyLink 360 charg\303\251\000"
-    "AnyLink 360 en mode sans \303\251chec\000"
-    "AnyLink 360 : erreur USB Bluetooth (voir log)\000"
-    "AnyLink 360 : audio USB connect\303\251\000"
-    "AnyLink 360 : audio USB d\303\251connect\303\251\000"
-    "AnyLink 360 : conflit de plugins USB/HID (voir Manager)\000"
-    "AnyLink 360 : %.34s connect\303\251\000"
-    "AnyLink 360 : %.34s d\303\251connect\303\251\000"
-    "AnyLink 360 : erreur HID : %s\000"
-    "AnyLink 360 : slots HID pleins (max %u)\000"
-    "AnyLink 360 : p\303\251riph\303\251rique Bluetooth d\303\251connect\303\251\000"
-    "AnyLink 360 : limite de manettes BT atteinte\000"
-    "AnyLink 360 : ACL Bluetooth OK\000"
-    "AnyLink 360 : erreur Bluetooth (voir log)\000"
-    "AnyLink 360 : canal audio BT ferm\303\251\000"
-    "AnyLink 360 : audio Bluetooth A2DP actif\000"
-    "AnyLink 360 : HFP/SCO non pris en charge, retour \303\240 A2DP\000"
-    "AnyLink 360 : d\303\251lai AVDTP/Bluetooth d\303\251pass\303\251\000"
-    "AnyLink 360 : erreur prot\303\251g\303\251e (voir log)\000"
-    "AnyLink 360 : d\303\251connexion des manettes BT\000"
-    "AnyLink 360 : valeurs d'usine restaur\303\251es\000"
-    "AnyLink 360 : adaptateur BT pr\303\252t\000"
-    "AnyLink 360 : erreur au d\303\251marrage de la recherche BT\000"
-    "AnyLink 360 : d\303\251lai de recherche Bluetooth d\303\251pass\303\251\000"
-    "AnyLink 360 : recherche termin\303\251e (%d trouv\303\251s)\000"
-    "AnyLink 360 : firmware absent de Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360 : adaptateur Bluetooth d\303\251tect\303\251\000"
-    "AnyLink 360 : adaptateur Bluetooth d\303\251connect\303\251\000"
-    "AnyLink 360 : mode sans \303\251chec (boot.lock). Red\303\251marrez\000"
-    "AnyLink 360 : dongle Bluetooth non d\303\251tect\303\251. Rebranchez-le\000"
-    "Son\000"
-    "Microphone\000"
-    "\303\211tat Bluetooth indisponible.\000"
-    "Aucun appareil enregistr\303\251.\000"
-    "D\303\251connecter\000"
-    "Connecter\000"
-    "Changer\000"
-    "Appareil %d/%d\012%s\012%s\012\303\211tat : %s\012Type : %s\000"
-    "Connect\303\251\000"
-    "D\303\251connect\303\251\000"
-    "Audio\000"
-    "Volume du son\000"
-    "Augmenter +10\000"
-    "Baisser -10\000"
-    "Muet\000"
-    "ON\000"
-    "Microphone : %u%%  %s\000"
-    "BT : %s\012Son : BT %u%% / USB %u%%\012Microphone : %u%%%s\000"
-    "connect\303\251\000"
-    "pr\303\252t\000"
-    "pas d'adaptateur\000"
-    "D\303\251connecter manettes BT\000"
-    "Son / Micro\000"
-    "Ouvrir Manager\000"
-    "AnyLink 360 Manager introuvable sur HDD/USB.\000"
-    "AnyLink : mode Cloud (sans AmpJack et sans audio Bluetooth)\000"
-    "le port USB l'a refus\303\251\000"
-    "ses donn\303\251es sont illisibles\000"
-    "il n'a aucun bouton \303\240 lire\000"
-    "AnyLink 360 : audio GIP AmpJack actif\000"
-    "AnyLink 360 : Xbox Wireless Adapter pr\303\252t\000"
-    "AnyLink 360 : firmware du Xbox Wireless Adapter manquant\000"
-    "Copiez xone_dongle_02fe.bin dans Apps\134AnyLink 360\134firmware\000"
-    "Copiez xone_dongle_02e6.bin dans Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360 : manette Xbox connect\303\251e\000"
-    "AnyLink 360 : les 4 places de manette sont occup\303\251es\000"
-    "AnyLink 360 : micro du casque coup\303\251\000"
-    "AnyLink 360 : micro du casque activ\303\251\000"
-    "AnyLink 360 : \303\251checs, d\303\251marrage minimal (%d). Voir Manager\000"
-    "AnyLink 360 : le patch USB de XeUnshackle n'est pas actif\000"
-    "AnyLink 360 : mappage automatique : %.23s\000"
-    "AnyLink 360 : profil de jeu %.30s\000"
-    "AnyLink 360 : mise \303\240 jour annul\303\251e. Red\303\251marrez la console\000"
-    "AnyLink 360 : m\303\251moire insuffisante (audio USB), nouvel essai\000"
-    "AnyLink 360 : m\303\251moire insuffisante (Wi-Fi), nouvel essai\000"
-    "AnyLink 360 : m\303\251moire faible. Rebranchez l'Ethernet USB\000"
-    "AnyLink 360 : m\303\251moire insuffisante (t\303\251l\303\251phone), nouvel essai\000"
-    "AnyLink 360 : un autre plugin g\303\250re le Guide, panneau \303\251teint\000"
-    "AnyLink 360 : un autre plugin g\303\250re les manettes, pas AnyLink\000"
-    "Panneau rapide\000"
-    "Sortie\000"
-    "Gain\000"
-    "Niveau actuel\000"
-    "Entr\303\251e\000"
-    "Plus d'options : Manager\000"
-    "Connexion\000"
-    "D\303\251connexion\000"
-    "\303\211chec\000"
-    "Appuyez sur le bouton de la manette\000"
-    "Associer un appareil\000"
-    "Recherche\000"
-    "Chercher encore\000"
-    "Supprimer\000"
-    "D\303\251connecter \077\000"
-    "Supprimer \077 Association effac\303\251e\000"
-    "Oui\000"
-    "Non\000"
-    "Non\000"
-    "Sortir\000"
-    "Retour\000"
-    "Reconnecter\000"
-    "R\303\251seau\000"
-    "Signal\000"
-    "R\303\251gler\000"
-    "Aucun\000"
-    "Auto\000"
-    "Red\303\251marrer p\303\251riph\303\251riques\000"
-    "Tous\000"
-    "Audio USB\000"
-    "Manettes USB\000"
-    "Red\303\251marrer \077 La manette peut couper\000"
-    "Patientez\000"
-    "Pr\303\252t\000"
-    "Partag\303\251, ignor\303\251\000"
-    "D\303\251branchez 10 s\000"
-    "Pas en jeu cloud\000"
-    "Mise \303\240 jour en cours\000";
-static const char kLangRU[] =
-    "AnyLink 360 \320\267\320\260\320\263\321\200\321\203\320\266\320\265\320\275\000"
-    "AnyLink 360: \320\261\320\265\320\267\320\276\320\277\320\260\321\201\320\275\321\213\320\271 \321\200\320\265\320\266\320\270\320\274\000"
-    "AnyLink 360: \320\276\321\210\320\270\320\261\320\272\320\260 USB Bluetooth (\321\201\320\274. \320\273\320\276\320\263)\000"
-    "AnyLink 360: USB-\320\260\321\203\320\264\320\270\320\276 \320\277\320\276\320\264\320\272\320\273\321\216\321\207\320\265\320\275\320\276\000"
-    "AnyLink 360: USB-\320\260\321\203\320\264\320\270\320\276 \320\276\321\202\320\272\320\273\321\216\321\207\320\265\320\275\320\276\000"
-    "AnyLink 360: \320\272\320\276\320\275\321\204\320\273\320\270\320\272\321\202 \320\277\320\273\320\260\320\263\320\270\320\275\320\276\320\262 USB/HID (\321\201\320\274. Manager)\000"
-    "AnyLink 360: %.34s \320\277\320\276\320\264\320\272\320\273\321\216\321\207\320\265\320\275\000"
-    "AnyLink 360: %.34s \320\276\321\202\320\272\320\273\321\216\321\207\320\265\320\275\000"
-    "AnyLink 360: \320\276\321\210\320\270\320\261\320\272\320\260 HID: %s\000"
-    "AnyLink 360: \321\201\320\273\320\276\321\202\321\213 HID \320\267\320\260\320\275\321\217\321\202\321\213 (\320\274\320\260\320\272\321\201. %u)\000"
-    "AnyLink 360: \321\203\321\201\321\202\321\200\320\276\320\271\321\201\321\202\320\262\320\276 Bluetooth \320\276\321\202\320\272\320\273\321\216\321\207\320\265\320\275\320\276\000"
-    "AnyLink 360: \320\264\320\276\321\201\321\202\320\270\320\263\320\275\321\203\321\202 \320\273\320\270\320\274\320\270\321\202 \320\263\320\265\320\271\320\274\320\277\320\260\320\264\320\276\320\262 BT\000"
-    "AnyLink 360: ACL Bluetooth OK\000"
-    "AnyLink 360: \320\276\321\210\320\270\320\261\320\272\320\260 Bluetooth (\321\201\320\274. \320\273\320\276\320\263)\000"
-    "AnyLink 360: \320\272\320\260\320\275\320\260\320\273 \320\260\321\203\320\264\320\270\320\276 BT \320\267\320\260\320\272\321\200\321\213\321\202\000"
-    "AnyLink 360: \320\260\321\203\320\264\320\270\320\276 BT A2DP \321\200\320\260\320\261\320\276\321\202\320\260\320\265\321\202\000"
-    "AnyLink 360: HFP/SCO \320\275\320\265 \320\277\320\276\320\264\320\264\320\265\321\200\320\266\320\270\320\262\320\260\320\265\321\202\321\201\321\217, \320\262\320\276\320\267\320\262\321\200\320\260\321\202 \320\272 A2DP\000"
-    "AnyLink 360: \320\262\321\200\320\265\320\274\321\217 \320\276\320\266\320\270\320\264\320\260\320\275\320\270\321\217 AVDTP/Bluetooth \320\270\321\201\321\202\320\265\320\272\320\273\320\276\000"
-    "AnyLink 360: \320\267\320\260\321\211\320\270\321\211\320\265\320\275\320\275\320\260\321\217 \320\276\321\210\320\270\320\261\320\272\320\260 (\321\201\320\274. \320\273\320\276\320\263)\000"
-    "AnyLink 360: \320\276\321\202\320\272\320\273\321\216\321\207\320\265\320\275\320\270\320\265 \320\263\320\265\320\271\320\274\320\277\320\260\320\264\320\276\320\262 BT\000"
-    "AnyLink 360: \320\267\320\260\320\262\320\276\320\264\321\201\320\272\320\270\320\265 \320\275\320\260\321\201\321\202\321\200\320\276\320\271\320\272\320\270 \320\262\320\276\321\201\321\201\321\202\320\260\320\275\320\276\320\262\320\273\320\265\320\275\321\213\000"
-    "AnyLink 360: \320\260\320\264\320\260\320\277\321\202\320\265\321\200 BT \320\263\320\276\321\202\320\276\320\262\000"
-    "AnyLink 360: \320\276\321\210\320\270\320\261\320\272\320\260 \320\267\320\260\320\277\321\203\321\201\320\272\320\260 \320\277\320\276\320\270\321\201\320\272\320\260 BT\000"
-    "AnyLink 360: \320\262\321\200\320\265\320\274\321\217 \320\277\320\276\320\270\321\201\320\272\320\260 Bluetooth \320\270\321\201\321\202\320\265\320\272\320\273\320\276\000"
-    "AnyLink 360: \320\277\320\276\320\270\321\201\320\272 \320\267\320\260\320\262\320\265\321\200\321\210\320\265\320\275 (\320\275\320\260\320\271\320\264\320\265\320\275\320\276: %d)\000"
-    "AnyLink 360: \320\275\320\265\321\202 \320\277\321\200\320\276\321\210\320\270\320\262\320\272\320\270 \320\262 Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: \320\260\320\264\320\260\320\277\321\202\320\265\321\200 Bluetooth \320\276\320\261\320\275\320\260\321\200\321\203\320\266\320\265\320\275\000"
-    "AnyLink 360: \320\260\320\264\320\260\320\277\321\202\320\265\321\200 Bluetooth \320\276\321\202\320\272\320\273\321\216\321\207\320\265\320\275\000"
-    "AnyLink 360: \320\261\320\265\320\267\320\276\320\277\320\260\321\201\320\275\321\213\320\271 \321\200\320\265\320\266\320\270\320\274 (boot.lock). \320\237\320\265\321\200\320\265\320\267\320\260\320\263\321\200\321\203\320\267\320\270\321\202\320\265\000"
-    "AnyLink 360: \320\260\320\264\320\260\320\277\321\202\320\265\321\200 Bluetooth \320\275\320\265 \320\275\320\260\320\271\320\264\320\265\320\275. \320\237\320\265\321\200\320\265\320\277\320\276\320\264\320\272\320\273\321\216\321\207\320\270\321\202\320\265\000"
-    "\320\227\320\262\321\203\320\272\000"
-    "\320\234\320\270\320\272\321\200\320\276\321\204\320\276\320\275\000"
-    "\320\241\320\276\321\201\321\202\320\276\321\217\320\275\320\270\320\265 Bluetooth \320\275\320\265\320\264\320\276\321\201\321\202\321\203\320\277\320\275\320\276.\000"
-    "\320\235\320\265\321\202 \321\201\320\276\321\205\321\200\320\260\320\275\320\265\320\275\320\275\321\213\321\205 \321\203\321\201\321\202\321\200\320\276\320\271\321\201\321\202\320\262.\000"
-    "\320\236\321\202\320\272\320\273\321\216\321\207\320\270\321\202\321\214\000"
-    "\320\237\320\276\320\264\320\272\320\273\321\216\321\207\320\270\321\202\321\214\000"
-    "\320\241\320\274\320\265\320\275\320\270\321\202\321\214\000"
-    "\320\243\321\201\321\202\321\200\320\276\320\271\321\201\321\202\320\262\320\276 %d/%d\012%s\012%s\012\320\241\320\276\321\201\321\202\320\276\321\217\320\275\320\270\320\265: %s\012\320\242\320\270\320\277: %s\000"
-    "\320\237\320\276\320\264\320\272\320\273\321\216\321\207\320\265\320\275\320\276\000"
-    "\320\236\321\202\320\272\320\273\321\216\321\207\320\265\320\275\320\276\000"
-    "\320\220\321\203\320\264\320\270\320\276\000"
-    "\320\223\321\200\320\276\320\274\320\272\320\276\321\201\321\202\321\214 \320\267\320\262\321\203\320\272\320\260\000"
-    "\320\223\321\200\320\276\320\274\321\207\320\265 +10\000"
-    "\320\242\320\270\321\210\320\265 -10\000"
-    "\320\221\320\265\320\267 \320\267\320\262\321\203\320\272\320\260\000"
-    "\320\222\320\232\320\233\000"
-    "\320\234\320\270\320\272\321\200\320\276\321\204\320\276\320\275: %u%%  %s\000"
-    "BT: %s\012\320\227\320\262\321\203\320\272: BT %u%% / USB %u%%\012\320\234\320\270\320\272\321\200\320\276\321\204\320\276\320\275: %u%%%s\000"
-    "\320\277\320\276\320\264\320\272\320\273\321\216\321\207\320\265\320\275\320\276\000"
-    "\320\263\320\276\321\202\320\276\320\262\000"
-    "\320\275\320\265\321\202 \320\260\320\264\320\260\320\277\321\202\320\265\321\200\320\260\000"
-    "\320\236\321\202\320\272\320\273\321\216\321\207\320\270\321\202\321\214 \320\263\320\265\320\271\320\274\320\277\320\260\320\264\321\213 BT\000"
-    "\320\227\320\262\321\203\320\272 / \320\234\320\270\320\272.\000"
-    "\320\236\321\202\320\272\321\200\321\213\321\202\321\214 Manager\000"
-    "AnyLink 360 Manager \320\275\320\265 \320\275\320\260\320\271\320\264\320\265\320\275 \320\275\320\260 HDD/USB.\000"
-    "AnyLink: \321\200\320\265\320\266\320\270\320\274 Cloud (\320\261\320\265\320\267 AmpJack \320\270 \320\261\320\265\320\267 \320\260\321\203\320\264\320\270\320\276 Bluetooth)\000"
-    "\320\277\320\276\321\200\321\202 USB \320\275\320\265 \320\277\321\200\320\270\320\275\321\217\320\273 \320\265\320\263\320\276\000"
-    "\320\275\320\265 \321\203\320\264\320\260\320\273\320\276\321\201\321\214 \320\277\321\200\320\276\321\207\320\270\321\202\320\260\321\202\321\214 \320\265\320\263\320\276 \320\264\320\260\320\275\320\275\321\213\320\265\000"
-    "\321\203 \320\275\320\265\320\263\320\276 \320\275\320\265\321\202 \320\272\320\275\320\276\320\277\320\276\320\272 \320\264\320\273\321\217 \321\207\321\202\320\265\320\275\320\270\321\217\000"
-    "AnyLink 360: \320\260\321\203\320\264\320\270\320\276 AmpJack GIP \321\200\320\260\320\261\320\276\321\202\320\260\320\265\321\202\000"
-    "AnyLink 360: Xbox Wireless Adapter \320\263\320\276\321\202\320\276\320\262\000"
-    "AnyLink 360: \320\275\320\265\321\202 \320\277\321\200\320\276\321\210\320\270\320\262\320\272\320\270 Xbox Wireless Adapter\000"
-    "\320\241\320\272\320\276\320\277\320\270\321\200\321\203\320\271\321\202\320\265 xone_dongle_02fe.bin \320\262 Apps\134AnyLink 360\134firmware\000"
-    "\320\241\320\272\320\276\320\277\320\270\321\200\321\203\320\271\321\202\320\265 xone_dongle_02e6.bin \320\262 Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: \320\263\320\265\320\271\320\274\320\277\320\260\320\264 Xbox \320\277\320\276\320\264\320\272\320\273\321\216\321\207\320\265\320\275\000"
-    "AnyLink 360: \320\262\321\201\320\265 4 \320\274\320\265\321\201\321\202\320\260 \320\264\320\273\321\217 \320\263\320\265\320\271\320\274\320\277\320\260\320\264\320\276\320\262 \320\267\320\260\320\275\321\217\321\202\321\213\000"
-    "AnyLink 360: \320\274\320\270\320\272\321\200\320\276\321\204\320\276\320\275 \320\263\320\260\321\200\320\275\320\270\321\202\321\203\321\200\321\213 \320\262\321\213\320\272\320\273\321\216\321\207\320\265\320\275\000"
-    "AnyLink 360: \320\274\320\270\320\272\321\200\320\276\321\204\320\276\320\275 \320\263\320\260\321\200\320\275\320\270\321\202\321\203\321\200\321\213 \320\262\320\272\320\273\321\216\321\207\320\265\320\275\000"
-    "AnyLink 360: \321\201\320\261\320\276\320\270, \320\274\320\270\320\275\320\270\320\274\320\260\320\273\321\214\320\275\321\213\320\271 \320\267\320\260\320\277\321\203\321\201\320\272 (%d). \320\241\320\274. Manager\000"
-    "AnyLink 360: USB-\320\277\320\260\321\202\321\207 XeUnshackle \320\275\320\265 \320\260\320\272\321\202\320\270\320\262\320\265\320\275\000"
-    "AnyLink 360: \320\260\320\262\321\202\320\276\321\200\320\260\321\201\320\272\320\273\320\260\320\264\320\272\320\260 \320\264\320\273\321\217 %.23s\000"
-    "AnyLink 360: \320\277\321\200\320\276\321\204\320\270\320\273\321\214 \320\270\320\263\321\200\321\213 %.30s\000"
-    "AnyLink 360: \320\276\320\261\320\275\320\276\320\262\320\273\320\265\320\275\320\270\320\265 \320\276\321\202\320\274\320\265\320\275\320\265\320\275\320\276. \320\237\320\265\321\200\320\265\320\267\320\260\320\277\321\203\321\201\321\202\320\270\321\202\320\265 \320\272\320\276\320\275\321\201\320\276\320\273\321\214\000"
-    "AnyLink 360: \320\275\320\265 \321\205\320\262\320\260\321\202\320\260\320\265\321\202 \320\277\320\260\320\274\321\217\321\202\320\270 \320\264\320\273\321\217 USB-\320\267\320\262\321\203\320\272\320\260, \320\261\321\203\320\264\320\265\321\202 \320\277\320\276\320\262\321\202\320\276\321\200\000"
-    "AnyLink 360: \320\275\320\265 \321\205\320\262\320\260\321\202\320\260\320\265\321\202 \320\277\320\260\320\274\321\217\321\202\320\270 \320\264\320\273\321\217 Wi-Fi, \320\261\321\203\320\264\320\265\321\202 \320\277\320\276\320\262\321\202\320\276\321\200\000"
-    "AnyLink 360: \320\274\320\260\320\273\320\276 \320\277\320\260\320\274\321\217\321\202\320\270. \320\237\320\276\320\264\320\272\320\273\321\216\321\207\320\270\321\202\320\265 USB Ethernet \320\277\320\276\320\267\320\266\320\265\000"
-    "AnyLink 360: \320\274\320\260\320\273\320\276 \320\277\320\260\320\274\321\217\321\202\320\270 \320\264\320\273\321\217 \321\201\320\265\321\202\320\270 \321\202\320\265\320\273\320\265\321\204\320\276\320\275\320\260, \320\261\321\203\320\264\320\265\321\202 \320\277\320\276\320\262\321\202\320\276\321\200\000"
-    "AnyLink 360: Guide \320\267\320\260\320\275\321\217\321\202 \320\264\321\200\321\203\320\263\320\270\320\274 \320\277\320\273\320\260\320\263\320\270\320\275\320\276\320\274, \320\277\320\260\320\275\320\265\320\273\321\214 \320\276\321\202\320\272\320\273.\000"
-    "AnyLink 360: \320\263\320\265\320\271\320\274\320\277\320\260\320\264\320\260\320\274\320\270 \321\203\320\277\321\200\320\260\320\262\320\273\321\217\320\265\321\202 \320\264\321\200\321\203\320\263\320\276\320\271 \320\277\320\273\320\260\320\263\320\270\320\275\000"
-    "\320\237\320\260\320\275\320\265\320\273\321\214\000"
-    "\320\222\321\213\321\205\320\276\320\264 \320\267\320\262\321\203\320\272\320\260\000"
-    "\320\243\321\201\320\270\320\273\320\265\320\275\320\270\320\265\000"
-    "\320\243\321\200\320\276\320\262\320\265\320\275\321\214\000"
-    "\320\222\321\205\320\276\320\264\000"
-    "\320\225\321\211\320\265 \320\275\320\260\321\201\321\202\321\200\320\276\320\271\320\272\320\270 \320\262 Manager\000"
-    "\320\237\320\276\320\264\320\272\320\273\321\216\321\207\320\265\320\275\320\270\320\265\000"
-    "\320\236\321\202\320\272\320\273\321\216\321\207\320\265\320\275\320\270\320\265\000"
-    "\320\236\321\210\320\270\320\261\320\272\320\260\000"
-    "\320\235\320\260\320\266\320\274\320\270\321\202\320\265 \320\272\320\275\320\276\320\277\320\272\321\203 \320\275\320\260 \320\263\320\265\320\271\320\274\320\277\320\260\320\264\320\265\000"
-    "\320\235\320\276\320\262\320\276\320\265 \321\203\321\201\321\202\321\200\320\276\320\271\321\201\321\202\320\262\320\276\000"
-    "\320\237\320\276\320\270\321\201\320\272\000"
-    "\320\230\321\201\320\272\320\260\321\202\321\214 \321\201\320\275\320\276\320\262\320\260\000"
-    "\320\243\320\264\320\260\320\273\320\270\321\202\321\214\000"
-    "\320\236\321\202\320\272\320\273\321\216\321\207\320\270\321\202\321\214\077\000"
-    "\320\243\320\264\320\260\320\273\320\270\321\202\321\214\077 \320\241\320\276\320\277\321\200\321\217\320\266\320\265\320\275\320\270\320\265 \320\261\321\203\320\264\320\265\321\202 \321\201\321\202\320\265\321\200\321\202\320\276\000"
-    "\320\224\320\260\000"
-    "\320\235\320\265\321\202\000"
-    "\320\222\321\213\320\272\320\273\000"
-    "\320\222\321\213\321\205\320\276\320\264\000"
-    "\320\235\320\260\320\267\320\260\320\264\000"
-    "\320\237\320\276\320\264\320\272\320\273\321\216\321\207\320\270\321\202\321\214\000"
-    "\320\241\320\265\321\202\321\214\000"
-    "\320\241\320\270\320\263\320\275\320\260\320\273\000"
-    "\320\230\320\267\320\274\320\265\320\275\320\270\321\202\321\214\000"
-    "\320\235\320\265\321\202\000"
-    "\320\220\320\262\321\202\320\276\000"
-    "\320\237\320\265\321\200\320\265\320\267\320\260\320\277\321\203\321\201\320\272 \321\203\321\201\321\202\321\200\320\276\320\271\321\201\321\202\320\262\000"
-    "\320\222\321\201\320\265\000"
-    "USB-\320\267\320\262\321\203\320\272\000"
-    "USB-\320\263\320\265\320\271\320\274\320\277\320\260\320\264\321\213\000"
-    "\320\237\320\265\321\200\320\265\320\267\320\260\320\277\321\203\321\201\321\202\320\270\321\202\321\214\077 \320\223\320\265\320\271\320\274\320\277\320\260\320\264 \320\276\321\202\320\272\320\273\321\216\321\207\320\270\321\202\321\201\321\217\000"
-    "\320\226\320\264\320\270\321\202\320\265\000"
-    "\320\223\320\276\321\202\320\276\320\262\320\276\000"
-    "\320\236\320\261\321\211\320\270\320\271, \320\277\321\200\320\276\320\277\321\203\321\201\320\272\000"
-    "\320\222\321\213\320\275\321\214\321\202\320\265 \320\275\320\260 10 \321\201\000"
-    "\320\235\320\265 \320\262 \320\276\320\261\320\273\320\260\321\207\320\275\320\276\320\271 \320\270\320\263\321\200\320\265\000"
-    "\320\230\320\264\321\221\321\202 \320\276\320\261\320\275\320\276\320\262\320\273\320\265\320\275\320\270\320\265\000";
-static const char kLangPL[] =
-    "AnyLink 360 za\305\202adowany\000"
-    "AnyLink 360: tryb bezpieczny\000"
-    "AnyLink 360: b\305\202\304\205d USB Bluetooth (patrz log)\000"
-    "AnyLink 360: audio USB pod\305\202\304\205czone\000"
-    "AnyLink 360: audio USB od\305\202\304\205czone\000"
-    "AnyLink 360: konflikt plugin\303\263w USB/HID (patrz Manager)\000"
-    "AnyLink 360: %.34s pod\305\202\304\205czony\000"
-    "AnyLink 360: %.34s od\305\202\304\205czony\000"
-    "AnyLink 360: b\305\202\304\205d HID: %s\000"
-    "AnyLink 360: sloty HID pe\305\202ne (maks. %u)\000"
-    "AnyLink 360: urz\304\205dzenie Bluetooth od\305\202\304\205czone\000"
-    "AnyLink 360: osi\304\205gni\304\231to limit kontroler\303\263w BT\000"
-    "AnyLink 360: ACL Bluetooth OK\000"
-    "AnyLink 360: b\305\202\304\205d Bluetooth (patrz log)\000"
-    "AnyLink 360: kana\305\202 audio BT zamkni\304\231ty\000"
-    "AnyLink 360: audio Bluetooth A2DP aktywne\000"
-    "AnyLink 360: HFP/SCO nieobs\305\202ugiwane, powr\303\263t do A2DP\000"
-    "AnyLink 360: przekroczono limit czasu AVDTP/Bluetooth\000"
-    "AnyLink 360: b\305\202\304\205d chroniony (patrz log)\000"
-    "AnyLink 360: od\305\202\304\205czanie kontroler\303\263w BT\000"
-    "AnyLink 360: przywr\303\263cono ustawienia fabryczne\000"
-    "AnyLink 360: adapter BT gotowy\000"
-    "AnyLink 360: b\305\202\304\205d uruchamiania wyszukiwania BT\000"
-    "AnyLink 360: przekroczono czas wyszukiwania Bluetooth\000"
-    "AnyLink 360: wyszukiwanie zako\305\204czone (znaleziono: %d)\000"
-    "AnyLink 360: brak firmware w Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: wykryto adapter Bluetooth\000"
-    "AnyLink 360: adapter Bluetooth od\305\202\304\205czony\000"
-    "AnyLink 360: tryb bezpieczny (boot.lock). Zrestartuj\000"
-    "AnyLink 360: nie wykryto adaptera Bluetooth. Pod\305\202\304\205cz zn\303\263w\000"
-    "D\305\272wi\304\231k\000"
-    "Mikrofon\000"
-    "Stan Bluetooth niedost\304\231pny.\000"
-    "Brak zapisanych urz\304\205dze\305\204.\000"
-    "Roz\305\202\304\205cz\000"
-    "Po\305\202\304\205cz\000"
-    "Zmie\305\204\000"
-    "Urz\304\205dzenie %d/%d\012%s\012%s\012Stan: %s\012Typ: %s\000"
-    "Po\305\202\304\205czono\000"
-    "Roz\305\202\304\205czono\000"
-    "Audio\000"
-    "G\305\202o\305\233no\305\233\304\207 d\305\272wi\304\231ku\000"
-    "G\305\202o\305\233niej +10\000"
-    "Ciszej -10\000"
-    "Wycisz\000"
-    "W\305\201.\000"
-    "Mikrofon: %u%%  %s\000"
-    "BT: %s\012D\305\272wi\304\231k: BT %u%% / USB %u%%\012Mikrofon: %u%%%s\000"
-    "po\305\202\304\205czono\000"
-    "gotowy\000"
-    "brak adaptera\000"
-    "Roz\305\202\304\205cz pady BT\000"
-    "D\305\272wi\304\231k / Mik.\000"
-    "Otw\303\263rz Manager\000"
-    "Nie znaleziono AnyLink 360 Manager na HDD/USB.\000"
-    "AnyLink: tryb Cloud (bez AmpJack i bez audio Bluetooth)\000"
-    "port USB go nie przyj\304\205\305\202\000"
-    "nie uda\305\202o si\304\231 odczyta\304\207 jego danych\000"
-    "nie ma przycisk\303\263w do odczytu\000"
-    "AnyLink 360: audio GIP AmpJack aktywne\000"
-    "AnyLink 360: Xbox Wireless Adapter gotowy\000"
-    "AnyLink 360: brak firmware Xbox Wireless Adapter\000"
-    "Skopiuj xone_dongle_02fe.bin do Apps\134AnyLink 360\134firmware\000"
-    "Skopiuj xone_dongle_02e6.bin do Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: pad Xbox pod\305\202\304\205czony\000"
-    "AnyLink 360: wszystkie 4 miejsca na pady s\304\205 zaj\304\231te\000"
-    "AnyLink 360: mikrofon s\305\202uchawek wyciszony\000"
-    "AnyLink 360: mikrofon s\305\202uchawek w\305\202\304\205czony\000"
-    "AnyLink 360: b\305\202\304\231dy, minimalny start (%d). Patrz Manager\000"
-    "AnyLink 360: \305\202atka USB XeUnshackle nie jest aktywna\000"
-    "AnyLink 360: mapowanie automatyczne: %.23s\000"
-    "AnyLink 360: profil gry %.30s\000"
-    "AnyLink 360: aktualizacja cofni\304\231ta. Zrestartuj konsol\304\231\000"
-    "AnyLink 360: za ma\305\202o pami\304\231ci na d\305\272wi\304\231k USB, ponowna pr\303\263ba\000"
-    "AnyLink 360: za ma\305\202o pami\304\231ci na Wi-Fi, ponowna pr\303\263ba\000"
-    "AnyLink 360: ma\305\202o pami\304\231ci. Pod\305\202\304\205cz Ethernet USB p\303\263\305\272niej\000"
-    "AnyLink 360: za ma\305\202o pami\304\231ci na sie\304\207 telefonu, ponawiam\000"
-    "AnyLink 360: inny plugin u\305\274ywa Guide, panel wy\305\202\304\205czony\000"
-    "AnyLink 360: inny plugin obs\305\202uguje pady, AnyLink nie\000"
-    "Szybki panel\000"
-    "Wyj\305\233cie\000"
-    "Czu\305\202o\305\233\304\207\000"
-    "Poziom teraz\000"
-    "Wej\305\233cie\000"
-    "Wi\304\231cej opcji w Managerze\000"
-    "\305\201\304\205czenie\000"
-    "Roz\305\202\304\205czanie\000"
-    "B\305\202\304\205d\000"
-    "Naci\305\233nij przycisk na padzie\000"
-    "Sparuj nowe\000"
-    "Szukanie\000"
-    "Szukaj ponownie\000"
-    "Usu\305\204\000"
-    "Roz\305\202\304\205czy\304\207\077\000"
-    "Usun\304\205\304\207\077 Kasuje sparowanie\000"
-    "Tak\000"
-    "Nie\000"
-    "Wy\305\202.\000"
-    "Wyjd\305\272\000"
-    "Wstecz\000"
-    "Po\305\202\304\205cz\000"
-    "Sie\304\207\000"
-    "Sygna\305\202\000"
-    "Zmie\305\204\000"
-    "Brak\000"
-    "Auto\000"
-    "Uruchom ponownie USB\000"
-    "Wszystkie\000"
-    "Audio USB\000"
-    "Pady USB\000"
-    "Restart\077 Pad mo\305\274e si\304\231 roz\305\202\304\205czy\304\207\000"
-    "Czekaj\000"
-    "Gotowe\000"
-    "Wsp\303\263lny, nie\000"
-    "Od\305\202\304\205cz na 10 s\000"
-    "Nie w grze w chmurze\000"
-    "Trwa aktualizacja\000";
-static const char kLangDE[] =
-    "AnyLink 360 geladen\000"
-    "AnyLink 360 im abgesicherten Modus\000"
-    "AnyLink 360: USB-Bluetooth-Fehler (siehe Log)\000"
-    "AnyLink 360: USB-Audio verbunden\000"
-    "AnyLink 360: USB-Audio getrennt\000"
-    "AnyLink 360: USB/HID-Plugin-Konflikt (siehe Manager)\000"
-    "AnyLink 360: %.34s verbunden\000"
-    "AnyLink 360: %.34s getrennt\000"
-    "AnyLink 360: HID-Fehler: %s\000"
-    "AnyLink 360: HID-Slots voll (max. %u)\000"
-    "AnyLink 360: Bluetooth-Ger\303\244t getrennt\000"
-    "AnyLink 360: Limit der BT-Controller erreicht\000"
-    "AnyLink 360: Bluetooth ACL OK\000"
-    "AnyLink 360: Bluetooth-Fehler (siehe Log)\000"
-    "AnyLink 360: BT-Audiokanal geschlossen\000"
-    "AnyLink 360: Bluetooth-A2DP-Audio aktiv\000"
-    "AnyLink 360: HFP/SCO nicht unterst\303\274tzt, zur\303\274ck zu A2DP\000"
-    "AnyLink 360: AVDTP/Bluetooth-Zeit\303\274berschreitung\000"
-    "AnyLink 360: abgefangener Fehler (siehe Log)\000"
-    "AnyLink 360: BT-Controller werden getrennt\000"
-    "AnyLink 360: Werkseinstellungen wiederhergestellt\000"
-    "AnyLink 360: BT-Adapter bereit\000"
-    "AnyLink 360: Fehler beim Starten der BT-Suche\000"
-    "AnyLink 360: Zeit\303\274berschreitung bei der Bluetooth-Suche\000"
-    "AnyLink 360: Suche abgeschlossen (%d gefunden)\000"
-    "AnyLink 360: Firmware fehlt in Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: Bluetooth-Adapter erkannt\000"
-    "AnyLink 360: Bluetooth-Adapter getrennt\000"
-    "AnyLink 360: abgesichert (boot.lock). Bitte neu starten\000"
-    "AnyLink 360: Bluetooth-Dongle fehlt. Neu einstecken\000"
-    "Ton\000"
-    "Mikrofon\000"
-    "Bluetooth-Status nicht verf\303\274gbar.\000"
-    "Keine gespeicherten Ger\303\244te.\000"
-    "Trennen\000"
-    "Verbinden\000"
-    "Wechseln\000"
-    "Ger\303\244t %d/%d\012%s\012%s\012Status: %s\012Typ: %s\000"
-    "Verbunden\000"
-    "Getrennt\000"
-    "Audio\000"
-    "Lautst\303\244rke\000"
-    "Lauter +10\000"
-    "Leiser -10\000"
-    "Stumm\000"
-    "AN\000"
-    "Mikrofon: %u%%  %s\000"
-    "BT: %s\012Ton: BT %u%% / USB %u%%\012Mikrofon: %u%%%s\000"
-    "verbunden\000"
-    "bereit\000"
-    "kein Adapter\000"
-    "BT-Controller trennen\000"
-    "Ton / Mikro\000"
-    "Manager \303\266ffnen\000"
-    "AnyLink 360 Manager auf HDD/USB nicht gefunden.\000"
-    "AnyLink: Cloud-Modus (ohne AmpJack und ohne Bluetooth-Audio)\000"
-    "der USB-Anschluss hat es abgelehnt\000"
-    "seine Daten sind nicht lesbar\000"
-    "es hat keine lesbaren Tasten\000"
-    "AnyLink 360: AmpJack-GIP-Audio aktiv\000"
-    "AnyLink 360: Xbox Wireless Adapter bereit\000"
-    "AnyLink 360: Firmware des Xbox Wireless Adapter fehlt\000"
-    "Kopiere xone_dongle_02fe.bin nach Apps\134AnyLink 360\134firmware\000"
-    "Kopiere xone_dongle_02e6.bin nach Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360: Xbox-Controller verbunden\000"
-    "AnyLink 360: alle 4 Controller-Pl\303\244tze sind belegt\000"
-    "AnyLink 360: Headset-Mikrofon stummgeschaltet\000"
-    "AnyLink 360: Headset-Mikrofon eingeschaltet\000"
-    "AnyLink 360: Fehler, Minimalstart (%d). Siehe Manager\000"
-    "AnyLink 360: Der USB-Patch von XeUnshackle ist nicht aktiv\000"
-    "AnyLink 360: autom. Belegung f\303\274r %.23s\000"
-    "AnyLink 360: Spielprofil %.30s\000"
-    "AnyLink 360: Update zur\303\274ckgenommen. Konsole neu starten\000"
-    "AnyLink 360: zu wenig Speicher f\303\274r USB-Audio, neuer Versuch\000"
-    "AnyLink 360: zu wenig Speicher f\303\274r WLAN, neuer Versuch\000"
-    "AnyLink 360: wenig Speicher. USB-Ethernet sp\303\244ter einstecken\000"
-    "AnyLink 360: wenig Speicher f\303\274r Handy-Netz, neuer Versuch\000"
-    "AnyLink 360: anderes Plugin nutzt den Guide, Panel aus\000"
-    "AnyLink 360: anderes Plugin steuert die Pads, AnyLink nicht\000"
-    "Schnellpanel\000"
-    "Ausgabe\000"
-    "Pegel\000"
-    "Pegel jetzt\000"
-    "Eingang\000"
-    "Mehr Optionen im Manager\000"
-    "Verbinde\000"
-    "Trenne\000"
-    "Fehler\000"
-    "Taste am Controller dr\303\274cken\000"
-    "Neues Ger\303\244t koppeln\000"
-    "Suche l\303\244uft\000"
-    "Erneut suchen\000"
-    "Entfernen\000"
-    "Trennen\077\000"
-    "Entfernen\077 Kopplung wird gel\303\266scht\000"
-    "Ja\000"
-    "Nein\000"
-    "Aus\000"
-    "Ende\000"
-    "Zur\303\274ck\000"
-    "Verbinden\000"
-    "Netz\000"
-    "Signal\000"
-    "\303\204ndern\000"
-    "Keine\000"
-    "Auto\000"
-    "Ger\303\244te neu starten\000"
-    "Alle\000"
-    "USB-Audio\000"
-    "USB-Controller\000"
-    "Neu starten\077 Pad kann abfallen\000"
-    "Warten\000"
-    "Bereit\000"
-    "Geteilt, nicht\000"
-    "10 s abziehen\000"
-    "Nicht beim Cloud-Spiel\000"
-    "Update l\303\244uft\000";
-static const char kLangZH[] =
-    "AnyLink 360 \345\267\262\345\212\240\350\275\275\000"
-    "AnyLink 360 \345\256\211\345\205\250\346\250\241\345\274\217\000"
-    "AnyLink 360\357\274\232USB \350\223\235\347\211\231\351\224\231\350\257\257\357\274\210\350\257\267\347\234\213\346\227\245\345\277\227\357\274\211\000"
-    "AnyLink 360\357\274\232USB \351\237\263\351\242\221\345\267\262\350\277\236\346\216\245\000"
-    "AnyLink 360\357\274\232USB \351\237\263\351\242\221\345\267\262\346\226\255\345\274\200\000"
-    "AnyLink 360\357\274\232USB/HID \346\217\222\344\273\266\345\206\262\347\252\201\357\274\210\350\257\267\347\234\213 Manager\357\274\211\000"
-    "AnyLink 360\357\274\232%.34s \345\267\262\350\277\236\346\216\245\000"
-    "AnyLink 360\357\274\232%.34s \345\267\262\346\226\255\345\274\200\000"
-    "AnyLink 360\357\274\232HID \351\224\231\350\257\257\357\274\232%s\000"
-    "AnyLink 360\357\274\232HID \350\256\276\345\244\207\345\267\262\346\273\241\357\274\210\346\234\200\345\244\232 %u\357\274\211\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\350\256\276\345\244\207\345\267\262\346\226\255\345\274\200\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\346\211\213\346\237\204\346\225\260\351\207\217\345\267\262\346\273\241\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231 ACL \346\255\243\345\270\270\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\351\224\231\350\257\257\357\274\210\350\257\267\347\234\213\346\227\245\345\277\227\357\274\211\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\351\237\263\351\242\221\345\267\262\345\205\263\351\227\255\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231 A2DP \351\237\263\351\242\221\345\267\262\346\211\223\345\274\200\000"
-    "AnyLink 360\357\274\232\344\270\215\346\224\257\346\214\201 HFP/SCO\357\274\214\350\277\224\345\233\236 A2DP\000"
-    "AnyLink 360\357\274\232AVDTP/\350\223\235\347\211\231\350\266\205\346\227\266\000"
-    "AnyLink 360\357\274\232\347\250\213\345\272\217\351\224\231\350\257\257\357\274\210\350\257\267\347\234\213\346\227\245\345\277\227\357\274\211\000"
-    "AnyLink 360\357\274\232\346\255\243\345\234\250\346\226\255\345\274\200\350\223\235\347\211\231\346\211\213\346\237\204\000"
-    "AnyLink 360\357\274\232\345\267\262\346\201\242\345\244\215\345\207\272\345\216\202\350\256\276\347\275\256\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\351\200\202\351\205\215\345\231\250\345\267\262\345\260\261\347\273\252\000"
-    "AnyLink 360\357\274\232\346\227\240\346\263\225\345\274\200\345\247\213\350\223\235\347\211\231\346\220\234\347\264\242\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\346\220\234\347\264\242\350\266\205\346\227\266\000"
-    "AnyLink 360\357\274\232\346\220\234\347\264\242\345\256\214\346\210\220\357\274\210\346\211\276\345\210\260 %d \344\270\252\357\274\211\000"
-    "AnyLink 360\357\274\232Apps\134AnyLink 360\134firmware \344\270\255\347\274\272\345\260\221\345\233\272\344\273\266\000"
-    "AnyLink 360\357\274\232\345\267\262\346\243\200\346\265\213\345\210\260\350\223\235\347\211\231\351\200\202\351\205\215\345\231\250\000"
-    "AnyLink 360\357\274\232\350\223\235\347\211\231\351\200\202\351\205\215\345\231\250\345\267\262\346\226\255\345\274\200\000"
-    "AnyLink 360\357\274\232\345\256\211\345\205\250\346\250\241\345\274\217\357\274\210boot.lock\357\274\211\343\200\202\351\207\215\346\226\260\345\274\200\346\234\272\345\220\216\346\201\242\345\244\215\346\255\243\345\270\270\000"
-    "AnyLink 360\357\274\232\346\234\252\346\243\200\346\265\213\345\210\260\350\223\235\347\211\231\351\200\202\351\205\215\345\231\250\343\200\202\350\257\267\351\207\215\346\226\260\346\217\222\345\205\245\000"
-    "\345\243\260\351\237\263\000"
-    "\351\272\246\345\205\213\351\243\216\000"
-    "\346\227\240\346\263\225\350\257\273\345\217\226\350\223\235\347\211\231\343\200\202\000"
-    "\346\262\241\346\234\211\345\267\262\344\277\235\345\255\230\347\232\204\350\256\276\345\244\207\343\200\202\000"
-    "\346\226\255\345\274\200\000"
-    "\350\277\236\346\216\245\000"
-    "\345\210\207\346\215\242\000"
-    "\350\256\276\345\244\207 %d/%d\012%s\012%s\012\350\277\236\346\216\245\357\274\232%s\012\347\261\273\345\236\213\357\274\232%s\000"
-    "\345\267\262\350\277\236\346\216\245\000"
-    "\346\234\252\350\277\236\346\216\245\000"
-    "\351\237\263\351\242\221\000"
-    "\351\237\263\351\207\217\000"
-    "\350\260\203\351\253\230 +10\000"
-    "\350\260\203\344\275\216 -10\000"
-    "\351\235\231\351\237\263\000"
-    "\345\274\200\000"
-    "\351\272\246\345\205\213\351\243\216\357\274\232%u%%  %s\000"
-    "\350\223\235\347\211\231\357\274\232%s\012\345\243\260\351\237\263\357\274\232\350\223\235\347\211\231 %u%% / USB %u%%\012\351\272\246\345\205\213\351\243\216\357\274\232%u%%%s\000"
-    "\345\267\262\350\277\236\346\216\245\000"
-    "\345\260\261\347\273\252\000"
-    "\346\227\240\351\200\202\351\205\215\345\231\250\000"
-    "\346\226\255\345\274\200\350\223\235\347\211\231\346\211\213\346\237\204\000"
-    "\351\237\263\351\242\221 / \351\272\246\345\205\213\351\243\216\000"
-    "\346\211\223\345\274\200 Manager\000"
-    "\345\234\250\347\241\254\347\233\230/USB \344\270\212\346\234\252\346\211\276\345\210\260 AnyLink 360 Manager\343\200\202\000"
-    "AnyLink\357\274\232\344\272\221\346\270\270\346\210\217\346\250\241\345\274\217\357\274\210\346\227\240 AmpJack \345\222\214\350\223\235\347\211\231\351\237\263\351\242\221\357\274\211\000"
-    "USB \347\253\257\345\217\243\344\270\215\346\216\245\345\217\227\350\257\245\350\256\276\345\244\207\000"
-    "\346\227\240\346\263\225\350\257\273\345\217\226\345\205\266\346\225\260\346\215\256\000"
-    "\346\262\241\346\234\211\345\217\257\350\257\273\345\217\226\347\232\204\346\214\211\351\224\256\000"
-    "AnyLink 360\357\274\232AmpJack GIP \351\237\263\351\242\221\345\267\262\346\211\223\345\274\200\000"
-    "AnyLink 360\357\274\232Xbox \346\227\240\347\272\277\351\200\202\351\205\215\345\231\250\345\267\262\345\260\261\347\273\252\000"
-    "AnyLink 360\357\274\232\347\274\272\345\260\221 Xbox \346\227\240\347\272\277\351\200\202\351\205\215\345\231\250\345\233\272\344\273\266\000"
-    "\350\257\267\345\260\206 xone_dongle_02fe.bin \345\244\215\345\210\266\345\210\260 Apps\134AnyLink 360\134firmware\000"
-    "\350\257\267\345\260\206 xone_dongle_02e6.bin \345\244\215\345\210\266\345\210\260 Apps\134AnyLink 360\134firmware\000"
-    "AnyLink 360\357\274\232Xbox \346\211\213\346\237\204\345\267\262\350\277\236\346\216\245\000"
-    "AnyLink 360\357\274\2324 \344\270\252\346\211\213\346\237\204\344\275\215\347\275\256\345\267\262\346\273\241\000"
-    "AnyLink 360\357\274\232\350\200\263\346\234\272\351\272\246\345\205\213\351\243\216\345\267\262\351\235\231\351\237\263\000"
-    "AnyLink 360\357\274\232\350\200\263\346\234\272\351\272\246\345\205\213\351\243\216\345\267\262\346\211\223\345\274\200\000"
-    "AnyLink 360\357\274\232\345\274\200\346\234\272\345\244\261\350\264\245\357\274\214\346\234\200\347\256\200\346\250\241\345\274\217\357\274\210%d\357\274\211\343\200\202\350\257\267\347\234\213 Manager\000"
-    "AnyLink 360\357\274\232XeUnshackle \347\232\204 USB \350\241\245\344\270\201\346\234\252\346\211\223\345\274\200\000"
-    "AnyLink 360\357\274\232%.23s \345\267\262\350\207\252\345\212\250\346\230\240\345\260\204\000"
-    "AnyLink 360\357\274\232\346\270\270\346\210\217\351\205\215\347\275\256 %.30s\000"
-    "AnyLink 360\357\274\232\346\233\264\346\226\260\345\267\262\345\217\226\346\266\210\343\200\202\350\257\267\351\207\215\346\226\260\345\274\200\346\234\272\000"
-    "AnyLink 360\357\274\232USB \351\237\263\351\242\221\347\263\273\347\273\237\350\265\204\346\272\220\344\270\215\350\266\263\357\274\214\346\255\243\345\234\250\351\207\215\350\257\225\000"
-    "AnyLink 360\357\274\232Wi-Fi \347\263\273\347\273\237\350\265\204\346\272\220\344\270\215\350\266\263\357\274\214\346\255\243\345\234\250\351\207\215\350\257\225\000"
-    "AnyLink 360\357\274\232\347\263\273\347\273\237\350\265\204\346\272\220\344\270\215\350\266\263\357\274\214USB \344\273\245\345\244\252\347\275\221\345\267\262\345\205\263\351\227\255\343\200\202\350\257\267\344\273\245\345\220\216\351\207\215\346\226\260\346\217\222\345\205\245\000"
-    "AnyLink 360\357\274\232\346\211\213\346\234\272\347\275\221\347\273\234\347\263\273\347\273\237\350\265\204\346\272\220\344\270\215\350\266\263\357\274\214\346\255\243\345\234\250\351\207\215\350\257\225\000"
-    "AnyLink 360\357\274\232\345\205\266\344\273\226\346\217\222\344\273\266\346\255\243\345\234\250\344\275\277\347\224\250 Guide\357\274\214\351\235\242\346\235\277\345\267\262\345\205\263\351\227\255\000"
-    "AnyLink 360\357\274\232\345\205\266\344\273\226\346\217\222\344\273\266\346\255\243\345\234\250\347\256\241\347\220\206\346\211\213\346\237\204\357\274\214AnyLink \346\211\213\346\237\204\345\267\262\345\205\263\351\227\255\000"
-    "\345\277\253\346\215\267\351\235\242\346\235\277\000"
-    "\350\276\223\345\207\272\000"
-    "\351\272\246\345\205\213\351\243\216\351\237\263\351\207\217\000"
-    "\345\275\223\345\211\215\351\237\263\351\207\217\000"
-    "\350\276\223\345\205\245\000"
-    "\346\233\264\345\244\232\350\256\276\347\275\256\350\257\267\346\211\223\345\274\200 Manager\000"
-    "\346\255\243\345\234\250\350\277\236\346\216\245\000"
-    "\346\255\243\345\234\250\346\226\255\345\274\200\000"
-    "\345\244\261\350\264\245\000"
-    "\350\257\267\346\214\211\346\211\213\346\237\204\344\270\212\347\232\204\346\214\211\351\224\256\000"
-    "\351\205\215\345\257\271\346\226\260\350\256\276\345\244\207\000"
-    "\346\255\243\345\234\250\346\220\234\347\264\242\000"
-    "\351\207\215\346\226\260\346\220\234\347\264\242\000"
-    "\347\247\273\351\231\244\000"
-    "\346\226\255\345\274\200\350\277\236\346\216\245\345\220\227\077\000"
-    "\347\247\273\351\231\244\345\220\227\077 \351\205\215\345\257\271\345\260\206\350\242\253\345\210\240\351\231\244\000"
-    "\346\230\257\000"
-    "\345\220\246\000"
-    "\345\205\263\000"
-    "\351\200\200\345\207\272\000"
-    "\350\277\224\345\233\236\000"
-    "\351\207\215\346\226\260\350\277\236\346\216\245\000"
-    "\347\275\221\347\273\234\000"
-    "\344\277\241\345\217\267\000"
-    "\350\260\203\346\225\264\000"
-    "\346\227\240\000"
-    "\350\207\252\345\212\250\000"
-    "\351\207\215\345\220\257\350\256\276\345\244\207\000"
-    "\345\205\250\351\203\250\000"
-    "USB \351\237\263\351\242\221\000"
-    "USB \346\211\213\346\237\204\000"
-    "\351\207\215\345\220\257\345\220\227\077 \346\202\250\347\232\204\346\211\213\346\237\204\345\217\257\350\203\275\346\226\255\345\274\200\000"
-    "\347\255\211\345\276\205\000"
-    "\345\260\261\347\273\252\000"
-    "\345\205\261\347\224\250, \345\267\262\350\267\263\350\277\207\000"
-    "\350\257\267\346\213\224\344\270\213 10 \347\247\222\000"
-    "\344\272\221\346\270\270\346\210\217\344\270\255\344\270\215\345\217\257\347\224\250\000"
-    "\346\255\243\345\234\250\346\233\264\346\226\260\000";
-static const char* const kLangUtf8[LANG_COUNT] = { kLangEN, kLangES, kLangPT, kLangFR, kLangRU, kLangPL, kLangDE, kLangZH };
-static const unsigned kLangUtf8Bytes[LANG_COUNT] = { sizeof(kLangEN) - 1u, sizeof(kLangES) - 1u, sizeof(kLangPT) - 1u, sizeof(kLangFR) - 1u, sizeof(kLangRU) - 1u, sizeof(kLangPL) - 1u, sizeof(kLangDE) - 1u, sizeof(kLangZH) - 1u };
+static const unsigned char kLangEN[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,97,188,194,100,50,153,0,25,36,230,
+    97,51,25,68,6,211,121,144,203,85,35,161,1,84,166,66,16,16,141,135,83,41,208,222,
+    111,58,26,4,6,83,145,200,222,114,16,10,14,102,83,46,16,12,226,154,167,152,78,166,
+    67,73,188,64,99,55,155,141,198,83,25,211,132,20,20,50,26,78,114,59,139,201,4,146,
+    32,128,224,108,58,153,205,38,234,72,76,198,195,73,140,233,115,25,52,194,110,48,153,204,
+    167,43,187,4,162,225,152,208,231,115,60,114,22,252,77,96,181,71,21,0,231,13,60,230,
+    108,55,157,14,98,3,49,212,216,108,16,10,13,166,19,192,128,74,117,159,23,141,160,200,
+    101,59,26,76,102,89,169,81,85,42,176,157,14,70,243,97,176,202,114,16,27,13,38,211,
+    73,208,64,114,50,152,76,102,136,190,228,18,25,48,64,79,37,195,170,229,45,79,215,154,
+    41,160,195,39,0,108,16,24,205,134,243,156,112,192,200,136,80,134,4,48,152,206,134,147,
+    177,150,140,176,140,80,23,148,200,100,241,1,184,222,116,16,28,206,167,3,129,188,229,59,
+    0,44,152,160,58,29,78,70,227,73,184,206,32,58,27,226,16,161,170,200,37,98,33,80,
+    160,47,140,135,58,26,77,166,83,121,212,233,9,22,112,57,27,206,148,236,83,91,85,149,
+    17,184,36,34,165,82,69,197,97,154,96,0,222,114,60,136,14,198,24,240,3,156,163,1,
+    206,7,2,124,178,32,4,194,100,48,156,14,150,64,22,40,6,67,204,29,84,137,33,204,
+    232,97,57,70,210,156,204,102,19,117,59,164,27,20,219,148,25,14,209,9,180,224,108,50,
+    157,12,162,1,64,148,200,32,51,27,206,166,227,36,218,97,180,210,115,57,198,96,153,141,
+    39,35,105,220,194,114,50,136,56,48,8,39,3,129,204,185,9,80,92,131,133,144,148,153,
+    165,210,128,169,163,132,252,171,91,224,185,162,192,6,40,50,0,184,216,111,49,154,197,34,
+    225,1,72,203,1,161,140,0,28,168,20,7,35,105,132,217,35,227,177,203,27,205,198,115,
+    97,150,140,3,18,70,23,8,10,23,198,1,5,126,130,56,0,97,51,152,77,38,224,1,
+    78,67,130,0,38,154,76,103,35,121,192,208,111,55,25,64,16,128,104,93,9,208,234,115,
+    16,29,77,198,19,177,132,210,108,48,152,141,134,81,112,0,156,111,137,208,29,168,168,22,
+    244,51,152,184,0,68,140,99,0,8,112,14,66,153,220,210,116,49,154,0,4,75,157,24,
+    148,200,47,18,153,1,66,83,156,1,4,167,10,66,191,112,130,138,135,147,129,151,0,4,
+    67,144,67,17,36,69,86,20,24,158,24,128,172,111,54,29,77,166,80,1,84,224,32,21,
+    140,70,0,2,33,188,238,110,16,11,96,32,4,211,169,208,202,0,39,147,162,244,240,160,
+    19,168,148,74,32,133,96,144,138,144,204,40,64,21,54,134,6,70,47,206,208,192,80,129,
+    80,106,216,51,4,62,158,164,134,110,55,205,105,98,109,16,150,18,129,132,200,115,138,17,
+    194,136,33,32,0,2,121,192,202,110,210,178,204,130,96,76,179,12,26,122,24,128,222,110,
+    16,18,8,132,65,124,67,128,93,5,37,29,8,8,102,195,121,212,201,62,100,55,94,72,
+    13,167,2,81,132,198,107,16,24,96,188,16,28,12,81,96,164,0,116,52,25,99,32,88,
+    12,26,72,1,146,23,131,134,192,49,153,78,7,73,221,0,0,210,116,215,240,24,78,134,
+    26,249,1,212,217,3,131,49,25,109,152,64,9,251,1,160,194,115,133,64,152,142,167,67,
+    161,188,220,115,195,128,64,200,106,9,113,0,98,57,39,37,50,88,49,27,207,2,2,185,
+    164,228,101,54,25,78,103,49,1,6,243,149,5,31,182,227,91,249,104,40,7,3,200,128,
+    241,50,32,47,213,224,203,227,1,145,152,202,46,49,85,96,34,144,23,33,104,54,137,148,
+    109,6,221,140,168,102,138,59,110,164,30,149,0,210,9,209,213,164,132,224,117,136,182,205,
+    146,16,3,153,148,232,32,54,201,164,176,233,1,214,10,64,129,47,102,228,8,19,192,205,
+    56,64,77,224,20,3,9,204,89,2,208,27,141,52,2,53,54,3,66,0,20,239,94,120,
+    29,46,69,193,44,25,74,166,227,153,162,58,96,54,72,232,134,25,209,128,64,105,57,200,
+    116,49,220,140,125,128,116,55,155,76,39,67,73,140,64,109,48,156,14,17,158,5,30,67,
+    125,192,12,134,117,238,97,156,194,109,50,217,16,38,104,79,130,255,129,24,64,125,135,83,
+    132,162,193,13,64,153,33,182,10,99,6,22,98,132,160,98,144,19,153,188,217,7,133,194,
+    64,70,83,113,188,234,103,52,8,13,166,83,109,146,1,7,128,227,36,246,244,17,200,243,
+    34,240,192,219,242,116,0,180,140,105,129,149,45,200,3,188,10,200,44,130,248,136,176,147,
+    1,200,221,24,176,27,204,198,104,84,4,225,82,210,27,12,39,72,169,6,13,191,141,240,
+    205,144,37,4,28,169,61,16,27,224,200,28,182,20,234,115,50,156,226,18,34,57,212,210,
+    100,50,139,35,42,12,20,130,15,193,129,174,142,71,83,116,13,69,2,224,25,36,22,8,
+    21,18,1,162,129,216,138,39,83,73,140,215,4,177,128,9,231,83,161,192,234,116,169,24,
+    68,7,106,163,12,152,101,59,25,77,144,192,1,220,0,73,55,64,104,70,249,94,130,80,
+    32,187,72,78,98,3,77,49,206,67,191,113,169,252,40,6,156,141,40,161,0,10,23,217,
+    4,33,197,68,178,83,104,16,13,12,199,144,0,40,24,77,52,251,1,148,239,98,242,0,
+    10,102,83,9,200,198,104,130,24,32,18,75,66,144,165,20,32,29,140,176,101,61,49,66,
+    63,128,169,32,20,17,1,82,29,129,130,88,32,114,9,89,131,3,192,48,229,40,37,147,
+    41,206,210,32,0,19,225,228,2,41,226,158,224,33,75,120,16,53,5,163,202,78,50,157,
+    14,230,243,145,172,0,83,52,153,205,198,25,205,128,200,106,58,156,224,42,11,114,132,131,
+    45,192,0,37,18,72,77,146,86,160,158,0,36,204,104,4,135,28,73,129,105,33,22,2,
+    201,188,234,114,139,88,102,46,3,200,128,201,59,48,0,10,230,24,62,0,165,79,97,20,
+    205,6,19,150,102,2,115,53,154,78,7,8,81,0,170,110,146,33,70,35,1,4,43,67,
+    119,177,24,235,220,25,156,6,33,33,42,204,124,56,115,12,209,2,103,138,152,64,0,
+};
+static const unsigned char kLangES[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,25,132,228,103,48,153,13,224,12,210,
+    101,55,8,13,166,243,33,188,64,115,50,153,206,167,43,74,29,8,12,167,35,145,188,228,
+    32,42,148,200,66,2,17,176,234,101,58,27,205,231,67,64,128,80,118,50,156,132,6,195,
+    121,156,83,84,179,9,212,200,105,55,213,8,198,111,55,25,76,103,78,96,80,84,200,101,
+    57,200,231,58,9,152,216,105,49,157,13,242,48,8,14,6,195,169,156,210,110,57,204,130,
+    47,36,18,72,151,129,147,76,38,227,9,156,202,114,190,48,74,46,25,141,14,119,131,199,
+    33,58,38,228,148,194,8,168,7,56,105,103,51,97,188,232,115,16,79,129,54,27,12,166,
+    227,121,204,64,40,54,176,212,39,129,112,128,74,117,160,24,100,52,156,206,6,243,153,164,
+    232,105,59,27,242,163,206,120,54,48,213,166,211,73,208,203,115,4,218,97,55,25,37,144,
+    16,138,130,3,9,176,198,97,55,30,162,183,16,72,100,201,77,4,242,93,123,14,123,230,
+    58,110,3,100,110,5,134,28,109,9,142,28,130,210,74,96,164,130,50,34,20,4,6,19,
+    28,215,4,40,97,32,140,80,23,148,200,100,241,1,184,223,93,128,109,56,24,78,134,147,
+    17,176,202,44,16,29,141,230,195,177,164,202,110,201,192,48,195,177,67,69,157,13,38,83,
+    105,194,13,0,206,111,162,33,16,16,74,196,66,161,64,95,27,13,53,226,112,57,27,206,
+    134,83,57,166,22,2,107,206,177,30,162,134,165,158,18,44,236,97,54,27,206,70,83,156,
+    254,9,153,134,161,49,28,141,38,51,8,130,7,128,232,97,58,208,16,156,232,19,12,134,
+    19,132,158,9,202,146,4,216,105,57,157,49,116,170,96,13,38,227,73,140,210,97,146,128,
+    48,136,12,76,53,209,204,226,117,50,153,12,48,204,19,202,27,56,48,140,245,120,244,36,
+    56,109,208,160,245,100,70,195,41,208,194,32,20,9,76,158,156,19,160,7,73,96,42,6,
+    195,49,132,217,8,192,102,52,156,141,167,115,9,200,203,244,2,65,56,28,14,101,200,70,
+    130,228,14,22,58,169,86,106,58,85,128,224,170,213,189,252,80,68,220,0,197,5,128,23,
+    27,13,230,51,88,164,92,32,41,25,100,212,98,3,129,132,228,97,16,28,204,38,195,73,
+    202,14,86,110,131,112,136,14,209,138,10,173,1,188,220,103,54,25,97,192,240,124,24,112,
+    3,13,82,99,58,78,128,0,5,51,121,184,211,15,0,38,154,76,103,38,26,204,204,111,
+    55,27,192,4,83,156,69,2,175,145,9,160,185,145,155,170,116,34,224,1,56,222,32,52,
+    24,79,55,88,138,43,1,156,234,97,57,25,37,80,34,224,1,18,51,204,114,0,16,224,
+    32,198,19,105,136,211,0,224,34,95,10,4,166,65,120,148,200,10,18,156,224,8,48,230,
+    60,58,8,40,168,105,56,64,64,160,240,18,42,82,36,145,42,215,2,0,43,27,205,135,
+    83,108,209,130,132,128,115,140,17,148,206,166,35,73,200,64,43,24,140,0,4,35,9,170,
+    148,0,45,128,144,20,205,38,201,240,4,60,4,158,78,142,35,194,240,78,162,81,40,130,
+    25,2,66,42,67,160,164,20,99,170,120,4,13,12,95,165,225,128,161,2,160,217,176,104,
+    8,140,61,108,140,230,105,55,78,209,228,1,54,148,121,103,36,44,2,19,192,0,32,217,
+    232,54,20,210,160,9,173,5,76,146,26,128,32,156,164,65,25,106,56,36,130,33,16,95,
+    18,160,23,79,81,104,128,132,51,97,188,234,100,16,10,34,12,36,19,105,192,148,97,49,
+    154,196,7,145,4,6,131,33,90,41,0,80,96,14,7,83,41,200,233,199,226,157,80,96,
+    64,50,84,6,83,129,209,134,179,0,81,136,206,16,100,3,41,200,222,110,16,27,12,176,
+    230,3,153,214,251,0,97,58,94,208,32,116,7,76,144,5,191,0,222,116,55,155,176,12,
+    22,178,8,35,22,123,196,142,73,40,76,176,34,48,185,239,34,193,136,222,120,16,21,205,
+    39,35,41,176,202,115,57,136,8,50,116,24,111,4,166,10,229,33,88,160,185,114,239,88,
+    77,144,125,42,108,9,194,196,128,120,137,240,23,235,204,101,241,128,200,204,101,23,24,164,
+    40,23,153,152,55,145,148,109,6,233,192,79,199,160,112,152,29,171,43,32,112,13,35,0,
+    19,156,84,65,107,35,8,32,28,6,26,132,220,32,55,152,206,167,10,162,188,219,39,179,
+    67,220,49,95,5,93,0,117,54,24,99,52,9,108,14,12,132,129,135,227,10,51,9,146,
+    43,207,132,176,5,130,3,13,177,0,110,142,152,77,172,53,105,184,210,109,55,212,168,52,
+    103,1,91,5,71,173,235,13,148,122,9,140,208,101,196,73,4,5,131,41,84,220,115,52,
+    71,184,20,105,1,186,26,132,143,201,34,78,211,129,148,223,9,112,29,13,248,3,1,208,
+    210,99,55,211,12,88,93,0,200,103,15,182,28,12,167,35,49,166,237,130,53,29,76,166,
+    115,126,32,2,48,129,18,224,192,19,173,63,0,122,48,152,205,44,53,153,186,169,33,52,
+    25,76,102,131,13,72,15,101,80,70,56,39,51,121,176,195,37,120,155,76,166,211,121,202,
+    168,195,147,32,114,184,113,100,195,2,114,130,32,14,134,83,116,241,128,195,80,128,32,123,
+    249,72,0,90,70,52,192,228,208,57,252,41,197,34,193,194,160,16,227,12,17,66,69,58,
+    26,12,167,35,113,148,233,8,96,193,215,198,203,192,132,201,30,160,198,228,11,51,177,164,
+    216,44,131,217,102,144,211,121,208,228,111,208,89,4,7,83,156,14,68,71,58,176,213,166,
+    17,100,18,0,110,135,208,78,6,29,105,130,6,151,205,208,78,198,25,98,6,154,100,22,
+    82,152,214,50,1,66,8,98,135,104,14,21,137,20,100,192,100,48,128,8,242,57,4,168,
+    194,0,39,26,78,198,83,100,107,8,0,34,221,244,48,29,1,53,134,161,57,136,12,38,
+    163,169,204,232,101,57,205,156,16,250,4,154,137,99,83,27,171,242,72,6,156,141,42,224,
+    82,172,5,3,169,176,231,23,16,210,52,49,247,4,63,135,2,1,17,77,167,9,204,130,
+    191,161,55,29,76,178,122,1,8,234,115,49,192,96,16,8,33,202,26,1,48,220,88,7,
+    160,1,68,234,105,180,176,88,75,250,214,32,216,111,31,192,64,16,25,4,2,198,32,33,
+    27,206,81,216,25,150,10,164,54,154,98,174,34,155,13,91,91,32,0,9,208,232,25,202,
+    209,65,59,66,212,17,203,52,2,130,100,0,20,204,172,53,140,59,128,65,135,8,32,36,
+    8,129,128,220,103,58,155,140,54,189,4,16,65,41,226,156,174,136,160,1,80,223,64,1,
+    74,16,160,2,108,46,131,187,145,66,92,16,51,48,252,64,84,58,195,184,116,76,9,144,
+    203,46,0,28,160,194,3,153,150,247,0,153,152,12,32,2,101,81,131,20,64,66,212,39,
+    72,199,128,89,26,16,148,99,216,11,247,132,64,49,24,8,14,112,187,4,92,129,53,113,
+    64,32,50,12,4,75,192,98,166,136,38,158,174,105,138,124,161,48,128,0,
+};
+static const unsigned char kLangPT[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,25,132,228,114,50,153,204,38,67,120,
+    3,84,153,77,162,3,105,188,200,111,16,28,204,166,115,169,202,210,135,66,3,41,200,228,
+    111,16,21,74,100,33,1,8,216,117,50,157,13,230,243,161,160,64,40,59,25,78,66,3,
+    97,188,206,41,169,91,13,66,117,50,26,106,198,108,52,241,134,122,198,67,41,206,67,19,
+    25,188,220,102,54,26,78,134,248,248,4,7,3,97,212,206,105,55,28,229,193,23,146,9,
+    36,75,152,201,166,19,113,132,206,101,57,93,216,37,23,12,198,135,59,145,35,48,182,154,
+    216,140,180,8,152,7,56,101,103,51,97,188,232,115,16,78,161,49,154,12,166,147,121,204,
+    64,40,54,176,212,39,129,112,128,74,117,158,88,100,52,156,206,6,243,153,164,232,105,59,
+    27,241,227,205,244,168,0,109,52,157,12,176,232,46,112,27,76,38,227,36,174,2,17,80,
+    64,97,58,26,77,198,115,76,86,210,9,12,153,40,32,158,75,174,95,199,124,199,150,0,
+    217,55,3,120,36,108,9,152,202,99,52,89,121,196,244,144,70,68,66,132,151,9,218,20,
+    48,144,70,40,11,202,100,50,120,128,220,195,81,226,160,29,78,6,243,145,210,38,0,88,
+    32,48,136,14,198,243,97,208,194,114,129,0,135,65,134,139,58,25,77,167,3,120,128,202,
+    115,51,155,225,96,68,4,18,177,16,168,80,23,198,179,77,120,28,14,70,243,161,150,136,
+    134,107,212,195,88,10,114,169,9,132,107,59,24,77,134,243,145,148,231,63,66,102,97,168,
+    76,71,35,73,140,194,32,129,224,58,24,78,167,35,12,47,4,80,97,144,194,112,147,129,
+    57,68,96,71,224,155,142,152,166,38,19,120,128,210,110,52,152,205,51,156,48,148,38,56,
+    148,8,96,9,218,253,124,24,64,90,170,122,4,58,248,216,78,93,244,19,25,176,234,195,
+    86,153,12,34,1,64,148,200,32,50,155,140,114,24,18,172,83,245,134,99,13,106,0,128,
+    204,105,57,27,78,230,19,145,151,220,132,130,112,56,28,203,144,141,5,200,56,89,203,74,
+    169,81,208,203,2,97,130,154,86,159,176,213,19,92,3,20,20,128,92,108,55,152,205,98,
+    145,112,128,164,101,146,193,72,64,12,49,186,3,153,132,210,114,179,150,27,205,198,115,97,
+    150,24,15,74,130,136,243,11,132,5,106,81,1,150,90,1,14,128,97,168,69,166,195,120,
+    0,166,111,54,128,9,166,147,25,200,222,102,55,155,140,160,2,41,206,147,68,100,171,100,
+    76,232,46,56,70,230,26,180,236,101,54,11,128,4,227,41,184,208,117,54,221,18,140,231,
+    83,9,200,201,11,193,0,17,41,4,128,2,100,2,136,154,117,50,64,40,8,144,84,129,
+    41,144,94,37,50,2,132,167,56,2,12,54,15,9,130,10,42,26,78,16,16,40,55,4,
+    134,8,137,34,198,97,160,109,20,32,8,183,1,212,219,124,128,145,80,69,128,8,48,22,
+    3,117,140,132,86,49,24,0,8,151,254,3,113,212,210,114,16,11,96,48,5,51,73,178,
+    120,192,105,135,80,19,201,209,174,113,214,49,0,74,37,16,67,0,72,69,72,112,20,123,
+    0,117,76,160,129,113,139,244,52,48,20,32,84,25,50,12,1,16,228,171,242,28,232,96,
+    19,142,88,217,5,152,66,84,67,10,32,132,128,0,8,54,64,13,92,44,211,170,4,203,
+    51,162,169,68,83,176,73,4,66,32,190,35,128,46,130,242,208,97,8,102,195,121,212,200,
+    32,20,28,234,96,38,211,129,40,194,99,53,136,12,162,8,13,6,51,56,82,0,180,96,
+    98,16,99,80,48,192,59,100,1,140,203,191,224,58,128,32,56,70,99,121,164,65,50,0,
+    57,206,128,132,6,200,134,1,188,231,9,64,58,222,176,44,96,48,72,43,113,8,128,196,
+    111,58,48,214,183,218,10,107,12,19,135,55,228,71,36,148,38,88,17,40,92,223,137,96,
+    196,111,60,8,10,230,147,145,148,216,101,57,156,196,4,25,61,12,57,130,84,7,112,145,
+    55,220,49,103,188,48,123,48,1,12,222,112,176,64,30,38,160,5,250,242,25,124,96,50,
+    51,25,69,198,35,73,186,43,69,119,151,131,153,25,70,208,114,187,246,252,248,142,19,196,
+    185,28,98,166,17,160,130,237,128,48,212,188,112,48,53,75,65,21,240,210,120,7,10,153,
+    60,219,39,226,67,228,70,19,169,204,198,117,54,80,196,103,57,107,142,12,164,129,135,227,
+    14,35,9,146,43,239,52,24,78,98,193,1,166,121,128,49,198,236,6,214,26,180,220,105,
+    54,155,234,52,17,77,6,193,128,147,195,41,145,25,1,208,198,104,146,128,99,34,35,41,
+    84,220,115,52,71,176,6,195,44,151,195,13,33,168,99,243,19,105,132,224,101,48,206,168,
+    48,155,9,208,223,126,208,29,13,38,51,126,15,194,50,25,156,235,96,195,41,200,204,105,
+    186,176,141,70,243,57,191,12,33,24,89,57,167,67,169,132,216,105,61,24,88,106,120,57,
+    132,194,110,58,155,39,16,10,136,162,189,130,57,155,205,134,25,41,196,218,101,54,176,214,
+    103,35,73,134,60,99,55,228,209,2,193,5,176,130,112,50,157,42,148,8,28,126,81,32,
+    22,145,141,48,51,12,12,255,9,192,83,56,7,92,77,4,224,111,52,156,224,102,2,41,
+    208,208,101,57,27,140,167,72,59,134,13,154,20,28,140,166,72,27,130,112,193,54,64,76,
+    51,168,0,166,14,150,55,157,78,135,35,126,118,8,32,58,156,225,74,18,57,212,210,97,
+    22,66,200,6,147,113,148,217,102,51,192,219,17,243,1,150,86,64,149,41,100,70,8,21,
+    146,60,34,0,20,32,146,51,147,13,66,112,202,152,74,102,27,168,132,0,71,48,155,141,
+    6,240,1,58,136,226,140,240,192,4,90,100,6,3,64,38,152,97,224,3,121,193,134,167,
+    162,0,141,198,249,44,18,195,3,55,87,132,144,10,33,26,82,160,164,216,10,7,35,73,
+    182,23,96,163,168,109,102,35,124,35,10,0,34,155,78,19,69,4,174,128,114,130,72,36,
+    198,27,239,18,188,160,40,64,32,144,228,4,6,198,82,50,155,77,231,99,45,102,142,63,
+    128,137,71,243,217,1,132,207,6,0,153,96,156,73,76,142,198,64,54,128,9,208,113,4,
+    1,6,83,186,144,74,217,119,20,14,65,108,193,148,163,24,8,19,0,221,13,240,16,77,
+    71,83,156,6,129,112,82,24,109,18,3,164,28,195,140,18,92,85,19,217,1,80,223,20,
+    128,91,0,145,241,17,14,25,227,219,224,160,104,104,76,0,159,14,146,214,88,20,41,12,
+    32,129,120,144,76,68,6,16,1,66,164,161,139,248,78,71,67,73,176,209,161,96,198,64,
+    101,41,3,4,194,45,55,136,6,35,1,1,206,23,33,134,176,102,116,51,113,132,64,110,
+    58,157,140,183,37,4,204,13,1,226,68,164,7,51,120,0,
+};
+static const unsigned char kLangFR[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,25,160,194,114,51,176,213,32,12,210,
+    101,55,8,13,166,243,33,148,64,115,48,155,142,98,6,26,164,198,104,50,152,239,168,116,
+    32,50,156,142,70,83,169,200,64,85,41,144,132,4,35,97,212,202,116,55,155,206,134,129,
+    0,160,236,111,52,156,132,6,195,121,156,83,90,195,9,212,200,105,55,214,8,198,111,55,
+    27,140,166,51,165,188,18,26,153,45,224,146,78,120,19,49,176,210,116,16,102,64,112,54,
+    29,76,230,156,224,38,32,23,146,9,36,75,209,9,166,19,113,132,206,101,57,95,154,37,
+    23,12,198,135,59,209,227,177,157,149,117,206,102,4,90,19,156,58,195,153,176,222,116,57,
+    195,129,164,192,101,164,130,40,54,152,79,2,1,41,214,132,105,193,134,169,57,26,78,6,
+    136,20,39,19,169,151,53,60,243,147,97,164,218,105,58,25,110,240,155,76,38,227,41,208,
+    232,101,57,136,8,69,65,1,132,232,116,154,0,116,50,197,140,32,144,201,146,170,9,228,
+    187,22,93,108,171,51,106,40,13,150,68,113,184,38,99,41,200,219,107,231,19,16,65,25,
+    17,10,2,3,9,140,232,105,51,66,134,18,8,197,1,121,76,134,79,16,27,141,230,225,
+    1,192,228,105,57,229,176,103,33,153,69,130,3,148,60,4,146,3,13,65,15,133,14,23,
+    69,130,108,48,154,68,4,18,177,16,168,80,23,210,213,28,12,39,51,157,164,164,98,1,
+    190,163,3,103,128,203,55,237,92,12,120,52,201,48,25,42,152,42,226,33,83,14,198,19,
+    100,85,6,29,0,156,234,115,52,155,140,178,196,7,51,161,132,234,114,139,192,57,209,6,
+    153,12,39,3,161,132,233,88,132,84,144,192,97,170,142,146,134,84,228,18,0,38,211,9,
+    200,229,170,129,118,130,108,48,197,96,118,32,28,160,24,33,216,40,52,161,56,33,34,40,
+    111,161,90,14,150,244,6,147,117,15,16,148,200,32,58,28,141,231,83,179,13,82,115,145,
+    38,153,141,39,35,105,220,194,114,50,136,12,38,35,153,148,221,108,34,32,156,14,7,50,
+    228,18,160,185,4,101,143,139,68,186,206,149,160,40,44,205,128,127,33,92,32,20,24,160,
+    200,2,227,97,188,198,107,20,139,132,5,35,44,164,144,202,122,147,86,155,205,198,115,100,
+    148,34,159,131,18,135,131,144,152,142,70,19,116,40,128,244,45,54,25,64,5,51,121,184,
+    0,77,52,152,206,70,243,129,160,222,110,50,128,24,104,152,162,4,29,160,210,110,50,26,
+    78,103,3,121,184,210,98,54,25,69,192,2,9,212,198,117,55,8,12,39,3,132,133,0,
+    210,108,172,224,28,140,166,115,73,204,232,114,133,96,0,8,145,146,89,117,0,0,135,1,
+    39,52,24,77,198,120,7,1,6,13,10,37,50,11,196,166,64,80,148,231,0,65,134,209,
+    98,192,129,69,67,201,192,203,140,67,33,200,121,136,146,56,171,117,8,0,172,111,54,29,
+    77,180,116,3,168,128,230,111,55,64,152,12,230,211,41,186,25,128,32,21,140,70,0,2,
+    17,132,210,115,57,192,88,5,176,22,2,108,96,0,0,79,39,70,209,225,112,71,81,40,
+    148,65,12,65,170,80,67,160,163,240,16,16,8,13,4,12,136,95,170,33,128,161,2,160,
+    217,208,104,8,138,61,112,142,159,1,99,96,157,83,200,10,173,93,50,198,24,92,4,41,
+    136,0,79,58,157,142,91,90,121,186,76,9,150,92,193,85,66,48,152,141,147,254,13,124,
+    9,16,136,47,137,144,11,160,176,180,54,82,25,176,222,117,50,8,5,20,68,34,9,180,
+    224,74,48,152,205,98,3,41,210,140,133,148,109,20,128,13,156,110,3,121,200,233,28,66,
+    54,9,237,216,38,99,173,157,132,230,101,140,80,69,168,47,88,50,166,10,255,1,164,216,
+    108,52,156,231,188,23,204,9,174,1,186,10,192,97,159,97,24,141,231,83,161,188,221,150,
+    32,217,160,88,72,52,78,36,114,73,66,34,75,162,18,44,24,141,231,129,1,94,15,65,
+    11,128,139,48,73,208,36,168,24,96,59,148,156,244,134,13,97,44,4,56,157,76,38,227,
+    165,23,128,224,105,50,158,132,7,137,172,1,126,190,198,95,24,12,140,198,81,113,136,211,
+    94,192,144,176,94,109,224,117,51,40,218,7,76,160,71,227,218,88,85,10,237,135,50,219,
+    73,177,98,0,210,229,64,48,152,204,167,59,108,34,46,195,55,152,204,103,83,133,87,32,
+    109,145,176,98,12,11,77,0,231,115,192,65,116,16,38,12,9,55,23,193,29,160,74,218,
+    35,144,230,44,172,34,106,64,3,73,180,194,108,169,8,104,170,2,182,18,81,3,198,73,
+    0,38,19,161,140,209,138,129,195,168,6,82,169,184,230,104,143,72,13,134,89,18,2,195,
+    96,16,76,64,17,245,145,182,134,0,131,80,76,50,63,1,180,194,116,192,16,112,244,33,
+    144,206,29,108,182,8,76,198,147,100,23,66,106,50,157,113,56,17,132,67,94,115,50,202,
+    8,38,163,125,147,130,110,55,29,77,145,50,5,67,85,101,48,70,4,39,51,121,178,52,
+    142,129,16,13,230,153,41,131,21,32,58,153,140,198,147,156,143,65,97,160,101,248,194,145,
+    96,128,221,55,112,25,77,130,9,51,128,194,105,129,232,96,123,242,185,164,90,70,52,192,
+    228,80,57,249,152,195,53,96,214,5,51,138,1,20,233,106,208,27,140,179,153,20,14,3,
+    7,47,201,100,16,245,5,39,69,7,141,157,77,209,115,9,203,70,37,16,25,216,106,131,
+    145,150,57,1,35,157,77,38,67,40,178,54,0,149,64,12,39,89,11,131,42,129,156,16,
+    160,123,252,25,160,89,31,33,64,212,128,2,132,19,72,114,48,156,13,38,75,44,2,141,
+    160,52,153,64,4,115,9,164,220,0,39,26,78,208,25,4,135,2,117,50,155,0,4,90,
+    111,130,99,129,40,27,14,181,65,9,188,224,116,52,155,230,214,1,212,158,12,67,197,9,
+    64,4,76,87,34,211,96,149,240,108,146,19,169,228,202,122,168,208,97,26,10,75,19,9,
+    131,132,200,244,58,19,153,204,222,99,52,208,148,22,174,64,0,165,129,130,79,220,16,7,
+    25,202,216,32,49,155,206,80,171,1,212,225,153,240,27,76,181,195,96,254,3,5,128,88,
+    68,16,83,25,132,233,147,144,153,76,198,99,9,142,24,96,174,112,13,32,2,113,188,221,
+    0,48,195,196,103,32,1,75,59,33,128,48,110,28,114,150,29,129,16,0,0,10,102,147,
+    62,151,129,0,224,209,168,7,43,167,10,216,128,133,248,0,18,192,57,203,101,171,160,120,
+    10,134,243,169,206,223,195,145,24,137,176,227,30,255,197,3,115,194,136,68,195,13,20,204,
+    112,50,157,78,148,43,20,25,192,80,133,160,46,76,12,20,128,161,86,160,192,60,7,35,
+    161,135,68,224,22,8,33,30,3,121,202,237,35,148,145,134,35,1,1,206,4,64,213,104,
+    103,12,35,29,153,130,0,38,205,225,26,199,17,191,67,96,0,0,
+};
+static const unsigned char kLangRU[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,6,130,221,160,176,104,44,218,40,6,138,
+    13,160,182,104,45,90,11,208,7,136,29,8,26,11,22,130,215,8,23,205,5,251,65,96,
+    209,64,180,23,173,20,91,65,114,32,104,160,26,11,90,192,46,26,11,202,198,47,154,40,
+    134,130,226,200,11,166,130,192,64,85,41,144,132,4,35,97,212,202,116,55,155,206,134,129,
+    0,162,240,11,193,112,129,160,187,202,2,204,83,108,169,72,69,173,5,133,252,11,73,224,
+    23,194,6,130,254,70,5,165,12,11,182,138,57,162,135,201,5,160,190,152,102,236,20,20,
+    187,49,176,47,183,32,66,52,23,114,224,46,154,40,43,8,87,119,160,96,224,47,97,160,
+    44,165,0,139,201,4,146,37,74,82,105,132,220,97,51,153,78,85,51,4,162,225,152,208,
+    231,78,194,37,133,36,236,159,19,184,35,80,28,226,21,208,224,93,200,97,104,162,225,240,
+    244,98,176,64,143,132,4,40,104,47,26,11,11,28,8,17,112,128,74,117,20,198,236,65,
+    180,80,49,32,16,21,24,23,48,72,90,11,44,124,28,41,178,159,77,128,47,161,176,100,
+    224,22,113,188,8,58,86,10,104,24,224,5,196,10,10,206,25,129,115,3,1,130,193,10,
+    65,78,2,66,42,68,5,144,72,100,200,220,130,121,46,123,223,13,218,221,182,124,134,1,
+    129,118,32,190,39,142,192,162,67,93,107,96,34,218,40,40,100,168,78,194,8,200,136,80,
+    214,0,133,128,88,207,208,192,112,45,97,131,73,4,98,128,188,166,67,39,136,35,56,22,
+    183,124,171,72,76,4,6,227,18,202,25,14,139,1,30,44,16,84,240,199,144,44,162,128,
+    104,136,87,81,124,81,253,139,46,62,37,227,69,31,60,1,16,132,180,152,98,92,65,0,
+    16,74,196,66,161,64,95,100,16,184,173,194,90,217,64,216,198,78,17,52,81,48,132,8,
+    155,84,26,8,24,128,10,132,154,113,155,212,232,104,5,173,193,156,58,190,57,68,180,133,
+    192,46,160,212,80,244,26,86,60,10,6,56,193,69,1,139,177,44,45,12,113,8,5,174,
+    15,6,98,219,31,130,95,193,56,37,60,19,110,37,156,76,134,12,67,67,119,136,65,175,
+    235,48,48,28,25,147,20,148,134,141,198,84,150,234,193,57,169,124,178,201,248,50,68,124,
+    146,41,195,17,32,140,176,91,64,35,224,17,224,5,165,149,14,233,64,100,150,69,209,136,
+    177,60,81,4,8,191,26,202,71,136,32,32,156,14,7,50,228,22,32,184,102,52,156,141,
+    167,115,9,200,203,36,25,186,165,72,88,33,252,27,48,184,56,254,61,103,115,254,32,20,
+    24,161,16,2,227,97,188,198,107,20,210,192,19,246,10,37,175,17,30,2,64,184,135,16,
+    194,160,98,47,246,162,57,69,76,41,159,81,215,10,164,104,37,218,11,40,100,2,232,0,
+    208,78,109,80,101,84,72,77,188,8,1,160,161,201,145,192,40,17,245,152,56,102,102,93,
+    22,15,128,191,154,208,139,128,13,4,236,206,7,82,129,3,0,66,224,8,151,182,144,60,
+    50,2,23,74,97,6,32,79,64,56,34,69,13,20,96,2,43,129,20,192,129,69,196,96,
+    87,144,148,24,14,42,143,93,31,69,96,23,137,76,128,161,41,206,0,131,23,143,164,176,
+    64,176,20,80,20,5,252,5,6,25,129,222,111,136,225,64,147,82,25,182,56,10,10,78,
+    28,67,17,0,93,71,193,17,149,130,9,62,13,126,134,7,77,7,33,16,10,198,35,0,
+    4,54,6,181,194,32,22,192,96,82,49,212,12,11,212,146,104,38,154,9,184,187,184,117,
+    102,32,9,68,162,8,81,4,132,84,133,160,163,68,81,212,226,1,1,193,139,238,124,24,
+    5,8,21,3,233,192,240,23,211,149,2,145,52,129,201,33,81,177,12,100,97,76,54,52,
+    81,112,135,4,141,205,8,176,66,8,113,203,29,135,199,3,80,223,72,178,183,76,4,203,
+    42,87,192,48,23,152,9,16,136,47,134,200,5,208,51,40,234,100,233,33,155,13,231,83,
+    32,128,81,52,225,136,8,38,211,129,40,194,99,53,209,164,19,96,37,161,13,119,228,138,
+    98,12,40,73,1,5,19,16,193,216,84,58,26,226,251,97,183,8,86,177,18,8,2,3,
+    2,129,240,109,236,24,238,9,25,70,34,76,160,139,8,105,6,5,164,16,64,152,50,213,
+    28,208,0,209,65,193,88,16,24,29,39,12,186,139,96,99,0,37,212,11,2,187,169,64,
+    26,40,120,176,134,210,99,185,229,97,168,98,57,38,232,29,44,24,141,231,129,1,92,210,
+    114,50,155,12,167,51,152,128,130,100,48,156,14,134,83,149,122,87,83,79,193,22,115,107,
+    10,234,23,194,92,81,252,75,152,92,4,64,120,55,155,140,165,243,33,188,220,103,54,25,
+    75,227,1,145,152,202,46,49,26,77,213,116,219,66,8,223,50,141,160,140,154,221,254,81,
+    44,133,248,180,61,11,86,185,3,7,144,13,4,20,65,13,207,199,25,66,94,114,25,247,
+    69,214,28,188,155,74,224,122,11,21,134,146,100,65,203,220,48,107,10,46,17,41,130,11,
+    224,131,248,31,167,84,78,88,220,236,34,200,36,138,6,193,212,184,96,90,4,101,149,71,
+    124,69,8,5,2,83,37,148,2,161,218,242,55,167,5,252,182,132,135,16,22,12,165,83,
+    113,204,209,39,192,27,12,179,38,30,122,195,169,97,44,174,19,37,148,153,195,42,48,193,
+    172,59,219,12,96,131,21,147,110,76,3,33,153,206,254,237,135,201,23,16,177,8,131,94,
+    1,135,136,119,124,17,132,10,151,120,145,99,140,185,73,45,217,69,96,65,211,48,119,44,
+    98,254,203,195,182,176,249,0,75,68,6,13,129,130,234,231,216,52,46,153,131,53,193,242,
+    124,107,12,104,6,8,1,134,25,34,62,42,215,156,89,70,112,78,160,48,46,42,250,32,
+    69,130,228,32,185,249,186,128,90,70,52,193,78,210,55,109,37,135,4,133,67,248,55,207,
+    125,57,132,69,58,26,12,167,35,113,148,233,5,33,173,241,150,24,40,78,19,50,153,104,
+    96,30,40,39,134,47,225,149,96,226,2,72,86,252,142,117,52,153,12,179,71,68,21,193,
+    64,0,247,236,75,207,4,53,120,44,128,136,48,78,56,212,7,41,70,23,79,223,48,179,
+    12,39,193,135,112,202,4,50,37,13,115,0,181,131,82,48,46,24,53,42,253,192,131,41,
+    238,244,12,72,6,39,161,188,130,48,168,38,130,226,78,39,128,128,37,98,25,128,14,6,
+    162,129,152,192,13,4,171,69,19,186,74,205,168,184,95,39,3,219,57,32,160,20,133,113,
+    39,165,16,43,8,108,128,188,135,64,115,38,29,117,51,72,214,16,134,53,107,1,136,87,
+    214,32,9,107,116,108,160,138,5,110,37,0,52,19,16,3,6,108,226,52,80,49,178,14,
+    15,177,77,246,57,252,71,64,36,7,240,17,48,126,32,165,136,48,192,6,23,160,45,160,
+    201,44,68,41,176,4,115,189,134,8,32,165,26,11,10,135,137,10,56,37,36,28,48,200,
+    131,208,81,25,9,105,79,253,150,176,4,18,67,128,221,62,56,51,64,208,91,212,46,152,
+    24,76,144,138,104,96,9,8,94,208,93,66,71,8,34,65,23,168,64,17,248,166,0,193,
+    81,242,208,4,142,81,132,64,201,56,11,19,96,170,215,23,103,12,0,208,75,52,22,149,
+    188,149,39,61,97,106,120,19,65,99,115,200,90,11,145,100,165,4,130,184,176,146,138,39,
+    240,192,104,24,128,6,49,24,66,184,8,58,197,19,128,37,44,20,93,1,104,161,225,205,
+    18,230,85,146,64,194,20,196,22,96,72,180,80,82,167,200,0,
+};
+static const unsigned char kLangPL[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,209,133,138,130,48,153,13,231,115,9,
+    184,242,0,221,3,161,1,208,228,121,49,8,12,70,83,209,192,210,101,49,158,174,52,196,
+    197,65,49,16,166,65,1,84,166,66,16,16,141,135,83,41,208,222,111,58,26,4,2,131,
+    129,132,232,114,61,8,13,134,243,56,166,181,102,19,169,144,210,111,172,17,192,222,100,185,
+    9,140,244,111,55,25,100,117,145,88,214,111,55,25,141,134,147,89,208,64,112,54,29,76,
+    230,147,115,13,102,119,151,132,94,72,36,145,47,69,38,152,77,198,19,57,148,229,126,96,
+    148,92,51,26,28,239,73,60,195,240,157,143,117,210,102,4,84,3,156,54,179,153,176,222,
+    116,60,136,40,16,156,12,172,84,17,184,202,32,20,27,76,38,179,152,184,64,37,58,208,
+    108,58,156,143,82,32,15,70,83,113,164,203,152,158,234,185,188,230,105,98,33,76,230,227,
+    75,17,50,116,55,136,13,134,147,105,164,233,126,132,232,114,55,155,12,167,43,220,36,34,
+    164,94,178,9,12,153,43,32,158,75,176,99,212,206,177,48,194,110,193,224,177,131,140,128,
+    195,160,54,154,228,40,143,54,182,17,65,4,17,145,16,160,32,48,154,206,135,147,188,201,
+    105,32,140,80,23,148,200,100,241,4,248,1,188,196,115,98,160,173,200,51,88,12,162,203,
+    30,3,188,202,1,208,64,100,55,195,209,67,85,156,14,71,163,41,172,228,111,163,33,159,
+    229,49,158,140,39,51,168,128,130,86,34,21,10,2,248,240,105,207,35,25,160,228,111,55,
+    26,110,56,39,61,171,193,140,50,88,21,101,178,37,199,153,80,19,28,137,9,212,230,116,
+    48,157,205,55,16,6,17,1,152,194,98,57,30,120,192,54,51,76,134,19,129,208,202,114,
+    167,97,51,155,206,134,243,190,75,150,13,1,212,198,104,48,155,77,38,24,146,19,185,228,
+    230,122,58,154,232,168,32,96,33,184,40,69,232,16,161,114,232,68,225,26,76,183,12,6,
+    179,123,21,9,16,65,167,130,122,55,24,77,134,83,209,166,19,65,89,128,50,10,98,117,
+    135,35,9,172,64,102,52,156,141,167,115,9,200,202,32,59,136,8,39,3,129,204,185,4,
+    40,46,64,217,97,181,166,179,145,230,169,193,31,100,137,67,200,212,171,250,56,247,169,199,
+    9,138,11,192,46,54,27,204,102,177,72,184,64,90,57,25,102,24,7,35,161,212,213,6,
+    138,166,16,196,83,100,129,2,225,1,66,27,138,32,61,97,216,64,4,70,42,232,239,91,
+    64,53,128,9,166,153,97,1,152,222,110,0,20,206,134,19,116,24,158,20,2,100,55,156,
+    206,140,68,201,192,220,121,23,0,8,82,56,9,75,1,192,210,115,210,160,24,205,23,162,
+    102,42,16,92,0,41,27,207,80,180,48,1,64,223,1,4,45,27,77,48,52,0,1,86,
+    253,207,45,224,23,137,76,128,161,41,206,0,131,13,65,196,224,130,138,135,147,132,3,134,
+    14,9,60,226,132,224,192,97,200,54,212,16,1,29,138,130,55,177,83,102,232,3,3,17,
+    14,32,50,69,201,14,176,44,72,92,1,168,64,43,24,140,0,4,51,73,204,245,1,64,
+    22,192,80,10,231,147,28,6,0,0,87,98,160,69,209,192,88,112,9,212,74,37,16,67,
+    112,72,69,72,125,20,129,148,117,79,0,129,193,139,245,76,48,20,32,84,27,46,13,0,
+    112,138,52,86,233,40,200,50,218,104,184,56,128,224,97,50,30,97,76,18,200,104,87,4,
+    39,0,92,0,39,157,14,236,53,158,212,156,0,78,145,112,84,153,196,19,160,136,34,40,
+    128,220,97,16,18,8,132,65,124,75,0,93,62,5,162,18,16,205,134,243,169,144,64,40,
+    162,128,8,8,38,211,129,40,194,99,53,136,13,52,108,28,158,104,166,46,64,114,58,70,
+    192,110,80,19,172,27,213,17,169,136,133,98,160,128,16,26,19,169,144,195,40,224,16,28,
+    226,160,21,38,3,25,232,242,116,48,203,40,13,70,88,44,1,146,123,5,4,162,54,152,
+    96,216,50,172,19,93,31,3,45,193,5,100,58,232,212,72,228,146,132,73,151,69,230,88,
+    49,27,207,2,2,185,164,228,101,54,25,78,103,49,1,6,80,71,134,100,185,92,65,188,
+    192,5,51,89,188,224,105,58,154,132,7,139,228,1,124,200,111,55,25,205,134,82,248,192,
+    100,102,50,139,140,70,147,116,84,130,242,111,3,154,25,70,208,57,77,0,255,30,240,194,
+    104,87,102,193,220,230,122,60,156,206,134,184,164,128,104,32,54,202,196,7,51,25,134,59,
+    96,145,72,206,108,68,44,214,192,106,179,64,32,174,195,108,160,200,32,177,208,42,102,19,
+    185,148,214,32,59,198,12,48,95,20,10,191,125,60,38,76,135,145,100,13,0,110,52,155,
+    76,38,202,49,130,138,98,16,10,42,40,10,21,3,9,169,129,202,242,90,3,161,172,195,
+    36,177,22,12,165,83,113,204,209,30,16,27,12,178,84,17,170,146,224,143,97,12,48,154,
+    97,132,224,111,172,96,164,58,3,161,188,218,97,58,88,228,88,121,8,200,102,115,138,67,
+    33,134,3,73,176,64,103,57,30,113,46,17,132,7,87,5,208,157,76,38,195,73,232,194,
+    99,53,24,68,6,51,121,154,243,98,48,212,77,54,205,9,204,222,108,98,38,96,112,168,
+    174,0,64,109,151,32,98,220,3,108,12,192,99,52,197,232,20,71,52,51,67,121,0,78,
+    0,7,120,200,6,221,160,49,24,96,125,249,66,128,90,70,52,192,223,80,52,101,96,210,
+    69,58,26,12,167,35,113,148,233,161,97,176,214,108,85,213,49,67,7,95,206,148,6,89,
+    206,0,233,47,240,71,172,7,88,63,10,242,96,48,155,96,116,179,73,184,220,121,209,57,
+    4,7,86,42,240,242,119,48,136,8,231,83,73,147,14,225,195,232,13,146,67,4,134,77,
+    3,139,226,192,135,83,81,150,84,162,22,82,120,177,237,4,206,0,122,60,152,141,102,152,
+    39,14,173,160,53,49,83,102,56,10,128,134,122,58,177,80,85,165,21,116,65,77,48,27,
+    68,21,24,13,97,192,101,129,1,10,240,200,13,104,192,111,56,24,205,70,145,1,222,76,
+    132,191,40,0,12,84,12,36,1,98,145,85,28,56,159,56,0,133,131,65,0,9,198,19,
+    25,166,189,97,53,82,24,211,62,33,234,17,161,56,24,78,81,252,4,98,65,0,176,95,
+    236,16,56,4,2,8,106,141,0,224,30,18,169,204,234,197,66,65,112,231,150,34,28,127,
+    1,48,155,152,136,88,4,128,64,75,48,156,225,210,19,156,18,65,42,193,128,10,134,19,
+    88,0,157,11,48,196,176,2,232,113,134,70,0,0,21,206,103,67,45,186,18,83,140,120,
+    64,5,51,201,159,71,33,183,177,46,88,32,1,6,93,96,0,21,113,212,19,121,182,16,
+    134,143,120,64,5,122,5,22,219,163,128,152,138,17,97,4,2,4,82,150,80,199,226,2,
+    133,20,192,109,55,177,87,134,90,204,140,229,11,116,69,156,6,88,109,0,0,71,169,120,
+    76,176,79,4,144,65,60,64,11,35,50,34,124,152,201,17,224,140,70,2,3,157,153,4,
+    119,154,144,15,80,6,6,135,64,109,58,197,184,37,67,145,220,195,52,245,0,0,
+};
+static const unsigned char kLangDE[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,57,148,216,97,50,25,77,192,12,210,
+    105,54,136,12,38,35,57,148,230,105,49,154,12,167,35,161,148,220,32,38,155,204,135,83,
+    158,36,142,132,5,82,153,8,90,66,54,29,76,167,67,121,188,232,104,22,145,140,166,131,
+    97,148,228,32,20,28,205,38,83,65,148,64,76,55,153,197,53,175,32,157,76,134,147,120,
+    128,236,101,57,24,142,166,235,136,36,20,200,0,232,114,50,155,141,199,72,251,133,228,130,
+    73,16,90,80,54,29,76,230,147,112,180,150,111,55,25,141,134,147,89,210,226,82,105,132,
+    220,97,51,153,78,87,86,9,69,195,49,161,206,226,120,228,38,218,77,32,180,137,19,128,
+    231,13,188,166,108,55,157,37,128,27,205,134,193,0,160,218,97,60,11,132,2,83,172,244,
+    204,104,228,115,41,201,134,164,58,77,20,38,26,77,166,147,160,128,201,157,0,132,84,22,
+    144,205,230,227,161,202,83,4,26,3,41,200,228,101,223,64,116,149,40,32,32,144,201,130,
+    2,121,46,29,151,27,249,172,21,172,102,186,106,3,96,130,244,0,198,104,54,27,206,103,
+    58,66,8,161,66,8,200,136,80,179,196,48,154,206,134,147,181,17,97,24,160,47,41,144,
+    201,226,3,116,177,8,128,234,110,58,25,78,71,51,163,13,120,116,61,29,5,130,3,209,
+    212,228,195,94,24,205,112,28,2,8,136,24,112,178,9,88,136,84,40,11,227,49,203,70,
+    83,76,55,1,136,202,114,146,0,57,64,176,29,77,198,120,96,173,42,35,49,132,220,103,
+    50,155,166,240,39,47,42,139,14,230,83,150,2,5,134,161,92,202,114,53,156,204,166,147,
+    113,204,232,101,54,27,35,168,33,64,14,230,147,45,150,6,255,5,30,4,21,9,210,161,
+    60,200,97,56,29,34,200,37,120,37,88,32,242,164,216,160,208,186,80,10,103,67,15,68,
+    13,229,41,76,235,213,65,11,87,61,225,14,131,12,67,97,15,14,35,4,133,69,65,112,
+    144,32,20,9,76,130,10,74,13,226,33,76,149,97,164,228,109,59,152,78,70,81,1,154,
+    39,128,116,16,26,77,194,2,9,192,224,115,46,65,26,11,134,104,34,37,4,210,61,13,
+    38,0,48,202,48,32,155,146,221,60,92,69,224,0,197,6,0,23,27,13,230,51,88,164,
+    92,32,33,26,78,135,67,40,128,220,101,58,136,14,114,104,26,144,185,16,222,110,51,155,
+    35,28,130,225,1,58,12,1,55,163,49,154,224,204,5,67,121,184,0,77,52,154,206,70,
+    243,52,4,2,12,207,48,224,58,29,78,117,74,60,20,9,153,134,188,51,152,140,39,33,
+    112,0,151,7,96,50,216,48,78,6,92,241,53,218,140,202,46,0,21,34,252,48,168,2,
+    182,34,128,211,136,162,43,153,76,102,131,153,148,216,110,0,94,201,4,166,65,120,148,200,
+    10,18,156,224,8,48,198,60,52,8,40,168,121,56,97,224,138,216,252,98,60,134,22,210,
+    68,0,38,24,78,167,75,39,2,144,228,107,50,192,88,100,184,34,177,136,192,0,76,50,
+    154,78,112,20,1,108,5,0,166,116,58,155,77,160,2,9,58,51,76,58,198,128,9,68,
+    162,8,86,9,8,169,12,162,142,176,84,96,96,92,98,253,38,12,5,8,21,6,43,130,
+    240,104,41,234,188,134,179,44,255,130,105,200,0,178,181,197,48,165,32,112,166,8,74,16,
+    3,88,72,32,97,173,140,198,99,119,23,178,6,202,97,58,153,132,4,130,33,16,95,16,
+    160,150,97,212,65,133,208,94,81,208,128,134,108,55,157,76,130,222,81,16,128,80,111,52,
+    75,200,8,38,211,129,40,195,132,96,130,144,8,32,64,51,206,124,115,24,164,1,97,0,
+    226,17,155,171,156,39,83,153,204,64,104,48,157,4,6,83,157,36,136,216,101,52,74,152,
+    14,115,136,34,33,134,111,2,115,154,128,68,1,13,134,83,156,241,128,0,101,131,17,154,
+    224,144,48,38,72,39,1,80,194,115,166,54,196,97,69,164,114,78,120,224,176,98,55,158,
+    4,5,115,73,202,30,193,17,96,192,133,219,148,239,44,7,56,54,157,98,12,0,75,55,
+    156,13,38,88,39,1,224,222,110,50,151,204,149,188,34,248,192,100,102,50,139,140,83,76,
+    3,113,132,198,104,186,187,193,221,12,163,97,116,29,254,26,239,144,66,46,117,83,9,178,
+    111,96,26,8,32,80,123,203,2,97,32,61,25,98,242,51,20,55,192,103,186,139,76,166,
+    19,33,204,202,116,22,202,92,145,163,4,182,195,75,113,24,77,135,67,44,11,121,61,208,
+    192,172,213,106,144,178,84,192,55,26,77,166,19,101,14,5,80,64,209,56,5,60,13,166,
+    6,171,34,73,68,133,3,9,210,35,192,59,65,136,5,131,41,84,220,115,52,71,232,16,
+    219,1,164,230,116,145,248,227,249,25,213,0,222,109,165,88,33,202,26,212,134,136,224,57,
+    97,52,3,33,153,206,179,140,140,160,13,135,8,95,128,210,108,195,96,70,25,64,105,192,
+    201,42,192,92,128,182,114,1,188,218,109,153,64,4,24,218,1,204,222,108,168,45,224,98,
+    11,102,0,220,105,51,136,10,116,175,36,32,69,148,19,139,32,116,24,10,128,173,100,240,
+    88,124,16,60,4,15,62,87,38,16,73,208,55,204,13,24,46,131,104,136,167,72,5,0,
+    220,101,58,8,14,103,10,149,132,229,88,51,66,197,144,113,145,32,194,110,50,30,69,164,
+    227,41,208,245,7,125,24,77,211,251,4,206,129,159,112,203,48,39,83,161,235,37,224,173,
+    0,78,166,147,33,148,88,32,40,24,77,198,83,100,100,128,115,129,182,36,216,24,48,134,
+    7,0,52,153,68,5,9,45,0,88,32,129,105,35,202,48,1,76,198,104,55,95,140,7,
+    8,38,6,179,160,57,153,204,38,35,40,0,160,101,162,216,32,10,49,1,168,203,7,112,
+    0,8,178,133,1,135,18,96,38,153,77,7,33,1,60,224,116,52,155,234,18,13,150,130,
+    76,69,177,33,172,106,64,4,166,198,0,163,56,111,76,3,104,130,107,72,50,71,216,17,
+    41,21,175,1,10,128,89,44,134,179,121,192,225,101,160,223,96,115,84,1,212,205,7,96,
+    28,162,64,3,160,130,35,129,129,120,8,166,227,161,154,46,193,55,90,104,163,248,9,28,
+    126,32,37,193,0,24,193,14,47,192,114,50,111,112,44,53,177,206,28,33,37,24,64,4,
+    232,207,2,27,129,0,17,97,66,18,212,157,199,109,116,70,44,32,2,153,164,207,161,48,
+    0,24,104,72,160,4,221,113,161,80,140,18,241,5,187,71,121,214,195,40,0,9,60,26,
+    1,33,161,234,0,4,232,20,156,127,23,96,136,48,100,26,217,0,205,67,240,93,28,48,
+    67,25,10,166,162,184,224,76,166,147,97,208,89,25,18,12,70,2,10,238,132,245,60,16,
+    66,104,48,19,14,83,69,99,226,77,108,64,9,161,10,36,198,
+};
+static const unsigned char kLangZH[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,7,42,221,100,229,69,40,29,11,213,232,
+    3,85,43,145,46,84,42,161,204,168,80,185,87,136,251,9,119,175,19,69,82,153,8,64,
+    232,73,167,92,232,148,203,165,40,153,116,43,213,238,245,226,33,208,175,91,185,211,136,183,
+    50,93,74,229,95,165,221,235,196,77,132,29,41,245,155,165,68,145,235,3,161,126,158,115,
+    35,148,178,28,185,146,202,215,42,241,1,33,120,188,144,73,34,8,28,200,244,147,145,118,
+    182,114,161,150,78,117,82,6,240,97,1,52,194,110,48,153,204,167,43,211,196,162,225,152,
+    208,230,32,187,26,59,41,202,179,112,110,17,197,65,57,195,176,116,43,151,206,85,34,30,
+    63,10,237,67,70,1,204,156,64,57,84,137,161,0,148,235,67,191,47,28,94,57,188,209,
+    28,156,200,148,91,153,62,132,115,37,86,14,148,58,62,89,28,77,33,1,4,134,76,16,
+    57,149,170,55,42,225,113,15,179,154,197,47,90,244,103,42,21,102,233,75,171,99,133,6,
+    68,66,133,164,66,37,39,48,94,228,92,35,92,201,69,123,153,24,129,16,18,8,197,1,
+    121,76,134,79,119,175,17,142,133,250,81,202,155,79,67,209,66,214,16,74,196,66,161,64,
+    95,70,72,182,66,185,146,235,104,64,199,58,161,22,229,93,35,230,72,166,79,232,88,83,
+    138,138,176,58,146,152,76,201,116,20,10,137,202,164,70,185,80,235,167,42,57,5,100,64,
+    231,94,171,168,164,208,8,39,74,21,26,229,76,170,40,184,86,11,23,58,237,85,28,90,
+    151,80,57,150,105,88,220,7,42,157,23,28,72,144,78,57,214,138,40,76,200,52,153,205,
+    40,52,55,42,185,24,230,68,36,50,40,81,43,231,42,33,96,32,18,153,4,14,69,194,
+    170,115,188,130,112,56,28,203,144,73,5,195,49,164,228,109,59,152,78,70,88,92,5,107,
+    157,120,186,114,172,18,46,84,218,235,145,130,124,65,70,128,115,45,81,113,112,19,129,145,
+    253,186,174,174,16,166,45,128,98,55,155,206,130,227,97,188,198,107,139,32,56,224,236,8,
+    116,107,153,44,176,131,80,57,147,139,167,42,65,29,46,99,170,249,57,147,138,168,152,172,
+    35,130,125,1,9,67,191,128,57,80,170,80,3,149,70,176,168,48,0,29,43,165,51,149,
+    10,139,116,168,209,192,9,133,27,161,94,187,114,163,210,208,124,56,53,0,1,204,178,80,
+    185,147,136,152,186,3,145,126,157,114,171,83,14,116,210,18,222,199,3,97,140,210,96,137,
+    28,168,132,59,153,26,162,0,64,240,229,212,2,241,41,144,20,37,57,192,16,96,128,119,
+    246,32,83,157,98,187,114,167,145,120,14,60,77,60,93,2,2,73,98,227,128,96,221,176,
+    0,14,133,130,13,210,171,76,8,5,99,17,132,5,5,200,189,71,8,5,176,20,7,74,
+    117,51,23,65,135,176,69,241,225,68,39,81,40,148,64,32,133,112,69,232,225,188,113,204,
+    59,124,60,18,8,94,32,208,80,64,80,129,80,128,216,150,85,86,142,70,67,60,71,177,
+    135,197,153,33,84,18,152,123,213,30,167,20,1,106,0,115,168,85,142,116,218,96,95,15,
+    0,165,240,34,163,192,21,60,73,195,68,23,22,86,193,59,69,192,176,174,146,46,101,194,
+    225,204,136,71,209,9,162,60,2,2,9,180,224,74,48,152,205,98,7,42,73,25,143,73,
+    174,96,195,16,92,234,181,123,149,30,163,196,96,70,48,28,168,244,187,161,94,165,153,113,
+    207,42,156,168,85,182,143,1,204,141,87,79,41,81,234,248,24,28,242,129,204,140,68,186,
+    82,151,158,216,116,41,28,147,152,29,44,24,141,231,129,4,53,129,206,186,95,223,247,173,
+    172,98,8,50,141,192,18,174,192,229,88,33,132,7,131,121,184,202,95,50,27,205,198,115,
+    97,148,190,48,25,25,140,162,227,17,164,220,32,200,16,162,22,210,146,27,208,180,31,204,
+    202,54,131,241,193,255,227,110,51,244,63,15,168,210,142,65,129,16,220,139,212,109,70,1,
+    104,9,160,22,115,212,4,141,13,2,48,75,100,112,38,220,92,171,66,34,41,22,46,133,
+    162,150,197,192,186,24,28,234,228,4,140,204,37,50,81,56,119,231,92,54,90,101,42,155,
+    142,102,136,240,128,216,101,16,72,12,2,12,80,9,66,165,114,46,16,50,175,4,29,7,
+    127,135,12,134,120,22,26,29,84,229,69,42,28,201,133,3,149,97,98,150,202,244,110,148,
+    44,65,194,32,193,72,6,7,56,16,53,54,180,164,184,32,136,9,61,1,204,182,68,66,
+    148,116,247,78,57,44,231,89,174,220,235,180,251,161,106,132,115,46,146,18,236,3,161,108,
+    179,135,200,45,128,56,31,129,208,175,74,192,229,133,115,72,180,140,105,16,64,213,112,53,
+    252,11,229,60,129,46,212,174,85,34,169,206,189,191,137,225,118,56,11,130,181,64,171,114,
+    36,62,217,13,2,26,192,129,192,28,235,180,228,23,87,8,223,206,212,14,69,218,91,55,
+    195,129,48,220,139,213,251,157,40,168,16,17,206,166,147,33,150,7,96,116,167,84,78,100,
+    234,254,18,70,129,247,156,234,229,11,157,32,134,149,104,224,124,8,23,18,92,36,130,49,
+    220,171,245,91,153,26,183,130,224,192,14,133,242,78,254,224,171,241,235,94,71,42,245,38,
+    229,68,163,96,24,56,17,134,31,33,142,232,51,152,12,15,142,35,96,168,203,33,4,57,
+    162,19,15,73,0,75,36,115,187,13,34,193,8,193,212,224,20,154,61,8,66,175,92,197,
+    132,20,217,28,15,9,131,146,69,236,112,12,35,157,78,187,116,166,84,149,185,36,26,133,
+    25,224,37,199,240,23,36,2,130,32,130,96,232,72,7,66,137,86,229,68,40,32,92,36,
+    194,188,0,229,72,41,128,14,84,45,201,64,128,64,67,184,57,130,28,23,9,11,50,71,
+    16,96,7,34,253,66,229,71,173,237,74,23,50,85,105,86,80,128,38,34,56,22,5,202,
+    144,87,194,140,151,231,3,165,6,168,0,75,0,240,10,12,90,73,2,146,66,56,78,100,
+    18,162,29,0,128,184,235,42,20,26,246,34,132,115,171,81,46,85,242,22,211,4,130,112,
+    22,49,248,0,178,111,226,91,172,221,11,244,60,75,68,139,74,57,23,8,177,0,196,96,
+    32,115,169,210,64,11,30,155,26,128,146,232,32,152,8,24,130,37,100,155,184,192,0,
+};
+static const unsigned char kLangDA[] = {
+    32,155,143,36,195,73,184,214,32,25,141,134,2,3,73,184,200,108,97,169,142,103,64,6,
+    137,51,25,77,70,195,153,164,214,114,50,157,4,7,67,73,176,230,116,48,155,140,151,210,
+    58,16,21,74,100,33,105,8,216,117,50,157,13,230,243,161,160,91,92,17,0,160,230,101,
+    16,27,13,230,113,77,67,205,135,147,38,48,141,135,83,161,208,202,116,159,153,132,204,98,
+    57,29,76,145,199,139,201,4,146,32,180,224,108,58,153,226,128,55,155,140,198,195,73,172,
+    233,105,17,52,194,110,48,153,204,167,43,107,4,162,225,152,208,231,107,68,118,22,153,204,
+    160,177,69,18,0,231,12,174,127,25,132,200,115,50,156,132,6,99,201,176,201,63,0,218,
+    97,53,156,197,194,1,41,214,124,102,30,115,41,184,208,101,180,168,71,57,48,212,198,234,
+    252,6,99,121,200,64,66,42,11,76,102,243,113,208,228,111,54,27,12,167,35,40,128,220,
+    195,82,214,32,148,166,32,32,144,201,130,2,121,46,29,95,1,58,86,187,48,77,121,168,
+    13,130,3,97,212,214,107,141,56,25,17,10,22,72,102,179,161,164,237,67,24,70,40,11,
+    202,100,50,120,128,230,116,97,174,42,248,14,98,3,76,73,0,178,184,4,197,99,65,1,
+    195,15,133,13,22,65,43,17,10,133,1,124,135,57,208,210,109,50,155,206,177,253,134,35,
+    41,204,214,121,182,65,16,76,187,213,17,30,76,134,90,114,216,72,179,49,132,196,114,52,
+    154,206,123,92,7,57,30,3,97,164,220,103,134,0,51,153,77,198,67,9,184,221,61,89,
+    17,194,97,50,24,78,7,72,66,3,89,176,194,114,131,138,145,3,59,92,128,111,240,28,
+    142,145,240,16,184,39,54,26,224,206,110,138,96,133,75,154,68,186,161,169,39,133,116,130,
+    165,16,25,142,166,195,33,153,134,184,57,101,16,9,76,144,52,6,227,33,148,232,41,144,
+    76,52,156,141,167,115,14,27,1,180,194,110,51,155,37,40,13,34,2,9,192,224,115,46,
+    66,68,23,33,25,110,125,39,1,99,1,33,47,42,210,88,28,145,65,138,11,128,46,54,
+    27,204,102,177,72,184,64,71,50,155,164,108,119,52,3,156,197,132,221,11,213,50,27,226,
+    252,52,92,40,136,32,184,64,83,97,169,142,130,3,33,148,221,26,128,52,153,224,232,4,
+    195,201,144,0,77,134,80,27,204,198,243,112,2,14,143,12,32,58,29,105,164,84,192,35,
+    59,13,77,58,32,54,26,76,226,224,1,36,221,6,192,157,160,27,78,134,81,5,185,6,
+    134,64,46,0,16,104,140,64,2,49,188,228,98,52,229,168,10,102,179,73,152,232,0,34,
+    220,128,132,166,65,120,148,200,10,18,156,224,8,37,56,85,21,247,4,20,84,60,156,12,
+    176,16,24,51,20,146,18,65,71,18,65,128,48,82,64,15,39,35,89,148,0,72,97,174,
+    13,87,80,17,88,196,96,0,38,24,78,208,20,17,108,5,4,243,168,32,92,28,192,5,
+    66,73,50,47,204,58,193,224,9,68,162,8,85,9,8,169,12,162,130,80,83,120,96,92,
+    98,252,218,12,5,8,21,6,43,130,240,25,162,20,213,36,35,76,114,10,103,137,27,164,
+    175,246,68,8,97,72,16,146,32,3,13,10,98,55,104,233,43,61,80,38,81,1,136,216,
+    101,59,76,66,68,7,6,26,148,64,72,34,17,5,241,36,1,116,24,148,116,32,33,155,
+    13,231,83,32,183,127,74,32,20,29,102,164,36,19,105,192,148,97,49,154,196,6,243,62,
+    43,172,82,0,220,112,156,13,231,35,164,85,132,204,118,52,156,230,72,179,174,3,37,18,
+    128,64,100,48,157,12,34,3,89,214,224,129,15,99,231,48,153,78,96,8,84,9,160,195,
+    90,224,142,81,26,205,198,19,129,194,161,2,116,129,241,86,146,225,240,196,114,78,79,216,
+    176,98,55,158,4,5,115,73,200,202,108,50,156,206,98,2,13,237,88,141,102,99,165,1,
+    65,164,237,196,160,2,89,188,224,105,128,224,30,13,230,227,41,126,177,70,95,24,12,140,
+    198,81,117,46,130,15,67,113,247,131,153,153,70,208,115,248,211,124,246,163,183,108,97,54,
+    91,0,6,130,8,41,63,90,150,0,128,111,56,29,39,236,29,230,211,44,7,194,116,22,
+    155,101,2,65,1,204,216,195,82,214,0,39,35,8,2,5,31,192,208,224,80,168,51,2,
+    129,194,57,208,188,34,193,1,180,210,110,52,155,76,38,202,159,6,156,99,20,207,204,23,
+    185,52,57,24,101,42,155,142,102,136,238,130,24,96,146,80,140,39,67,25,160,202,110,133,
+    216,36,92,40,245,196,194,117,58,27,205,166,19,161,164,230,107,132,64,76,134,90,244,134,
+    252,97,25,12,206,117,112,97,192,210,108,56,66,224,6,147,102,0,66,48,57,194,205,166,
+    67,12,123,193,89,1,74,252,19,246,13,54,61,94,113,27,13,56,11,1,160,234,107,55,
+    155,77,166,83,97,206,73,66,198,105,69,130,3,129,201,134,184,59,66,240,38,120,29,10,
+    7,95,148,0,5,164,99,76,14,50,108,48,157,160,102,129,112,128,169,32,113,193,204,68,
+    83,161,160,202,114,55,70,72,7,51,41,186,130,0,129,195,160,216,211,105,188,196,105,54,
+    64,188,16,111,201,150,222,64,160,248,178,250,49,5,68,65,67,224,145,206,166,147,33,150,
+    6,224,48,155,140,166,201,21,58,6,43,169,176,76,167,41,72,162,6,224,129,105,32,114,
+    34,65,212,228,116,52,153,224,146,32,1,84,200,103,155,128,42,126,106,184,144,156,105,59,
+    25,76,39,81,1,184,235,94,176,64,128,100,108,149,8,236,97,54,25,196,6,153,37,22,
+    189,133,168,249,160,36,25,65,2,143,160,0,21,14,71,147,93,56,67,69,178,27,160,22,
+    24,72,162,30,128,40,81,248,6,227,205,43,69,98,224,48,215,16,80,4,1,133,17,33,
+    145,141,81,88,4,21,136,63,128,104,199,226,8,25,0,229,75,16,204,36,38,92,131,132,
+    0,74,48,128,9,198,83,80,0,141,16,240,153,163,44,16,1,83,34,99,132,217,96,154,
+    40,17,128,232,118,97,169,142,70,176,1,76,210,103,204,72,0,4,163,169,206,79,96,134,
+    224,34,250,41,104,0,1,39,146,194,60,80,209,20,41,128,0,146,185,32,14,26,252,38,
+    5,166,31,136,8,116,32,62,121,1,146,146,66,96,5,99,41,184,232,0,37,212,0,36,
+    67,41,178,61,224,174,48,40,44,8,79,0,194,103,128,88,34,134,1,136,192,64,115,0,
+    18,102,198,27,6,130,53,161,175,184,166,102,16,1,62,99,69,139,88,98,250,32,
+};
+static const LangPack kLangPack[LANG_COUNT] = {
+    { kLangEN, 1463u, 3129u },
+    { kLangES, 1604u, 3326u },
+    { kLangPT, 1552u, 3255u },
+    { kLangFR, 1578u, 3405u },
+    { kLangRU, 1721u, 4754u },
+    { kLangPL, 1630u, 3351u },
+    { kLangDE, 1553u, 3286u },
+    { kLangZH, 1439u, 3268u },
+    { kLangDA, 1486u, 3129u },
+};

@@ -145,13 +145,3 @@ BtAdapterProfile ResolveBtAdapterProfile(u16 vendorId, u16 productId) {
     return genericProfile;
 }
 
-const char* BtChipsetFamilyToString(BtChipsetFamily family) {
-    switch (family) {
-        case CHIPSET_CSR:      return "CSR";
-        case CHIPSET_REALTEK:  return "Realtek";
-        case CHIPSET_BROADCOM: return "Broadcom";
-        case CHIPSET_INTEL:    return "Intel";
-        case CHIPSET_BARROT:   return "Barrot";
-        default:               return "Genérico HCI";
-    }
-}

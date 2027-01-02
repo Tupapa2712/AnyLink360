@@ -4,6 +4,7 @@
 #include "x12a_test.h"
 #include "src/bt_hid.h"
 #include "src/bt_stack.h"
+#include "src/usb_hci_core.h"
 
 void LogInfo(const char*, ...) {}
 void LogError(const char*, ...) {}
@@ -175,6 +176,29 @@ static void TestSlowLinkIsNotForgotten() {
 }
 
 #ifndef X12A_OLD
+// Adaptador que comparte los buferes entre clasico y LE (#104): LE dice 0.
+static void TestSharedLeBuffers() {
+    CHECK(HciUsb_LeBuffersUsable(27u, 1u, true, 0u, 0u) && HciUsb_LeBuffersUsable(251u, 8u, false, 0u, 0u));
+    CHECK(!HciUsb_LeBuffersUsable(26u, 4u, true, 310u, 10u));
+    CHECK(HciUsb_LeBuffersUsable(0u, 0u, true, 310u, 10u) && HciUsb_LeBuffersUsable(27u, 0u, true, 64u, 2u));
+    CHECK(!HciUsb_LeBuffersUsable(0u, 0u, false, 310u, 10u));          // solo LE: no hay de donde
+    CHECK(!HciUsb_LeBuffersUsable(0u, 0u, true, 0u, 0u));
+    CHECK(!HciUsb_LeBuffersUsable(0u, 0u, true, 63u, 10u) && !HciUsb_LeBuffersUsable(0u, 0u, true, 310u, 1u));
+    // Clasico y LE a la vez, llenando: entre los dos nunca pasan de los que hay.
+    static BtStack s;
+    Bind(s);
+    s.SetControllerBufferLimits(310u, kBuffers);
+    const u16 classic = 0x0010u, le = 0x0020u;
+    int sent = 0;
+    for (int i = 0; i < 4 * kBuffers; ++i) {
+        static const u8 data[20] = { 0 };
+        if (s.SendL2capDataOnHandle((i & 1) ? le : classic, (i & 1) ? 0x0004u : 0x0040u, data, sizeof(data))) ++sent;
+    }
+    CHECK(sent > 1 && g_dongle.total == sent && g_dongle.overflow == 0);
+    Complete(s, classic, 1u, le, 1u);
+    CHECK(Send(s, le) && Send(s, classic) && !Send(s, le) && g_dongle.overflow == 0);
+}
+
 static void TestLostEventStillRecovers() {
     static BtStack s;
     Bind(s);
@@ -234,6 +258,7 @@ int main(int, char**) {
     TestDisconnectFreesOnlyItsLink();
     TestSlowLinkIsNotForgotten();
 #ifndef X12A_OLD
+    TestSharedLeBuffers();
     TestLostEventStillRecovers();
     TestRandomWalk();
 #endif

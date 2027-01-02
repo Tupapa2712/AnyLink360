@@ -12,6 +12,8 @@
 #include "manager_installer.h"
 #include "report_qr.h"
 #include "manager_speedtest.h"
+#include "manager_clock.h"
+#include "../src/common/clock_sync_proto.h"
 #include "pad_screen.h"
 #include "profile_screen.h"
 #include "wizard_bt.h"
@@ -20,7 +22,6 @@
 #include "device_screen.h"
 #include "plugin_screen.h"
 #include "../src/dev_restart.h"
-#include "cloud_screen.h"
 #include "manager_layout.h"
 #include "../src/hid_parse.h"
 #include "../src/gip_guitar_policy.h"
@@ -348,7 +349,6 @@ SCREEN_SPEEDTEST = 15,
     SCREEN_BTWIZ = 26,      // asistente de emparejar
     SCREEN_WIWIZ = 27,      // asistente de Wi-Fi
     SCREEN_BACKUP = 28,     // respaldo y restauracion, dentro de Configuracion
-    SCREEN_CLOUD = 29,      // modo Cloud, dentro de Configuracion
     SCREEN_DEVICES = 30,    // reiniciar dispositivos, dentro de Configuracion
     SCREEN_PLUGINS = 31     // plugins de launch.ini o pploader.ini, dentro de Configuracion
 };
@@ -682,10 +682,6 @@ public:
           m_vibrationScale(100),
           m_impulseTriggers(true),
           m_rb4Ok(false),
-          m_cloudGamingMode(false),
-          m_cloudExitFix(false),
-          m_cloudRestartPending(false),
-          m_cloudState(0ul),
           m_remapCursor(0),
           m_remapScroll(0),
           m_captureActive(false),
@@ -748,7 +744,6 @@ public:
         m_btHost.app = this;
         m_wiHost.app = this;
         m_backupHost.app = this;
-        m_cloudHost.app = this;
         m_deviceHost.app = this;
         m_pluginHost.app = this;
         m_rebootMs = m_busyMs = 0u;
@@ -847,6 +842,8 @@ public:
         AnyLinkFirmware_Init();
         AnyLinkInstaller_Init();
         AnyLinkSpeedTest_Init();
+        ManagerClock_Init();
+        ManagerClock_LogInitialState();
         __try {
             char updateStartupMessage[320];
             updateStartupMessage[0] = '\0';
@@ -1087,6 +1084,7 @@ public:
             m_sysListener = NULL;
         }
         AnyLinkSpeedTest_Shutdown();
+        ManagerClock_Shutdown();
         StopActiveVibration();
         if (m_guideSuppressed) {
             m_guideSuppressed = false;
@@ -1315,7 +1313,7 @@ private:
 enum CfgItemId {
     CFG_SAVE = 0, CFG_RECONNECT, CFG_FORGET, CFG_IPC, CFG_LANG,
     CFG_THEME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED, CFG_DS4_AUDIO,
-    CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_FACTORY, CFG_INSTALLER, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT,
+    CFG_USB_ETH, CFG_FACTORY, CFG_INSTALLER, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT,
     CFG_REPAIR, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_KEYBOARD, CFG_BACKUP, CFG_ASPECT, CFG_TEXT_SIZE, CFG_DEVICES, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_PLUGINS, CFG_EXIT_DASH, CFG_ITEM_COUNT
     };
 
@@ -1467,22 +1465,22 @@ enum CfgItemId {
         return (i < 12) ? kSimple[i] : CTRL_DISCONNECT;
     }
 
-    int CfgItemCount() const { return m_advancedMode ? 31 : 26; }
+    int CfgItemCount() const { return m_advancedMode ? 29 : 24; }
 
     CfgItemId CfgItemAt(int i) const {
-        static const CfgItemId kFull[31] = {
+        static const CfgItemId kFull[29] = {
             CFG_INSTALLER, CFG_REPAIR, CFG_PLUGINS, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_SAVE, CFG_RECONNECT, CFG_FORGET, CFG_IPC,
             CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE,
-            CFG_ADVANCED, CFG_DS4_AUDIO, CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_FACTORY,
+            CFG_ADVANCED, CFG_DS4_AUDIO, CFG_USB_ETH, CFG_FACTORY,
             CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT_DASH, CFG_EXIT
         };
-        static const CfgItemId kSimple[26] = {
+        static const CfgItemId kSimple[24] = {
             CFG_INSTALLER, CFG_REPAIR, CFG_PLUGINS, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED,
-            CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_SAVE, CFG_FACTORY, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT_DASH, CFG_EXIT
+            CFG_USB_ETH, CFG_SAVE, CFG_FACTORY, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT_DASH, CFG_EXIT
         };
         if (i < 0) i = 0;
-        if (m_advancedMode) return (i < 31) ? kFull[i] : CFG_EXIT;
-        return (i < 26) ? kSimple[i] : CFG_EXIT;
+        if (m_advancedMode) return (i < 29) ? kFull[i] : CFG_EXIT;
+        return (i < 24) ? kSimple[i] : CFG_EXIT;
     }
 
     void ClampModeCursors() {
@@ -1548,11 +1546,6 @@ enum CfgItemId {
                 ClampModeCursors();
             }
         }
-        bool cloudOn = false;
-        if (m_ipc.GetCloudGamingMode(cloudOn)) m_cloudGamingMode = cloudOn;
-        m_cloudState = m_ipc.Cloud(ANYLINK_CLOUD_GET, 0ul);
-        bool exitFixOn = false;
-        if (m_ipc.GetCloudExitFixes(exitFixOn)) m_cloudExitFix = exitFixOn;
     }
 
     unsigned long CurrentHidMask() const {
@@ -3396,7 +3389,7 @@ enum CfgItemId {
             m_screen == SCREEN_REMAP || m_screen == SCREEN_KBM || m_screen == SCREEN_MOUSEHOOK ||
             m_screen == SCREEN_DEVREPORT || m_screen == SCREEN_PERIPH || m_screen == SCREEN_PADS || m_screen == SCREEN_PADWIZ ||
             m_screen == SCREEN_PROFILES || m_screen == SCREEN_BTWIZ || m_screen == SCREEN_WIWIZ ||
-            m_screen == SCREEN_BACKUP || m_screen == SCREEN_CLOUD || m_screen == SCREEN_DEVICES || m_screen == SCREEN_PLUGINS) {
+            m_screen == SCREEN_BACKUP || m_screen == SCREEN_DEVICES || m_screen == SCREEN_PLUGINS) {
             return false;
         }
         AnyLinkStartupUpdateInfo info;
@@ -3465,10 +3458,6 @@ enum CfgItemId {
             UpdateBackup(in);
             return;
         }
-        if (m_screen == SCREEN_CLOUD) {
-            UpdateCloud(in);
-            return;
-        }
         if (m_screen == SCREEN_DEVICES) {
             UpdateDevices(in);
             return;
@@ -3509,6 +3498,13 @@ enum CfgItemId {
                 m_uiAudio.PlayBack();
                 m_screen = SCREEN_HUB;
                 m_lastSubScreen = SCREEN_HUB;
+                return;
+            }
+            if (in.pressY && !AnyLinkSpeedTest_IsBusy() && !ManagerClock_IsBusy()) {
+                if (ManagerClock_StartAsyncSync()) {
+                    m_uiAudio.PlayClick();
+                    ShowToast(MText(MT_CLOCK_SYNCING));
+                }
                 return;
             }
             if (in.pressA && !AnyLinkSpeedTest_IsBusy()) {
@@ -4416,11 +4412,11 @@ enum CfgItemId {
                 const bool ok = m_ipc.SaveConfig();
                 ShowToast(ok ? MText(MT_TOAST_SAVED) : MText(MT_TOAST_PLUGIN_MISSING));
             } else if (item == CFG_VIBRATION && (in.left || in.right || in.pressA)) {
-                // Ajuste de vibracion en pasos del 10 % (0..100) para todos los mandos.
+                // Ajuste de vibracion en pasos del 10 % (0..200) para todos los mandos.
                 int step = (in.left) ? -10 : 10;
                 m_vibrationScale += step;
                 if (m_vibrationScale < 0) m_vibrationScale = 0;
-                if (m_vibrationScale > 100) m_vibrationScale = 100;
+                if (m_vibrationScale > 200) m_vibrationScale = 200;
                 m_ipc.SetVibrationScale(static_cast<unsigned long>(m_vibrationScale));
                 const bool ok = m_ipc.SaveConfig();
                 ShowToast(ok ? MText(MT_TOAST_SAVED) : MText(MT_TOAST_PLUGIN_MISSING));
@@ -4446,30 +4442,6 @@ enum CfgItemId {
                         (m_usbEnetStatus.configured != m_usbEnetStatus.enabled) ? 1u : 0u;
                     m_ipc.SaveConfig();
                     ShowToast(MText(MT_RESTART_USBETH));
-                } else {
-                    ShowToast(MText(MT_TOAST_PLUGIN_MISSING));
-                }
-            } else if (item == CFG_CLOUD_GAMING && (in.pressA || in.pressX) && m_cloudScreen.Open(m_cloudHost)) {
-                m_screen = SCREEN_CLOUD;
-                m_lastSubScreen = SCREEN_CLOUD;
-            } else if (item == CFG_CLOUD_GAMING && m_cloudState != 0ul) {
-                // Con las tres opciones se cambia dentro, donde se explican.
-            } else if (item == CFG_CLOUD_GAMING && (in.left || in.right || in.pressA || in.pressX)) {
-                const bool newVal = !m_cloudGamingMode;
-                if (m_ipc.SetCloudGamingMode(newVal ? 1u : 0u)) {
-                    m_cloudGamingMode = newVal;
-                    m_cloudRestartPending = true;
-                    m_ipc.SaveConfig();
-                    ShowToast(newVal ? MText(MT_CLOUD_MODE_ON) : MText(MT_CLOUD_MODE_OFF));
-                } else {
-                    ShowToast(MText(MT_TOAST_PLUGIN_MISSING));
-                }
-            } else if (item == CFG_CLOUD_EXIT_FIX && (in.left || in.right || in.pressA || in.pressX)) {
-                const bool newVal = !m_cloudExitFix;
-                if (m_ipc.SetCloudExitFixes(newVal ? 1u : 0u)) {
-                    m_cloudExitFix = newVal;
-                    m_ipc.SaveConfig();
-                    ShowToast(MText(MT_TOAST_CONFIG_SAVED));
                 } else {
                     ShowToast(MText(MT_TOAST_PLUGIN_MISSING));
                 }
@@ -4662,6 +4634,13 @@ enum CfgItemId {
         if (m_toastTimer > 0.0f) {
             m_toastTimer -= dt;
             if (m_toastTimer < 0.0f) m_toastTimer = 0.0f;
+        }
+
+        {
+            char clkDate[32];
+            const ManagerClockSyncState cstate = ManagerClock_PollResult(clkDate, sizeof(clkDate));
+            if (cstate == MCLK_OK) ShowToast(MText(MT_CLOCK_SYNC_OK));
+            else if (cstate == MCLK_FAIL) ShowToast(MText(MT_CLOCK_SYNC_FAIL));
         }
 
         if (m_vibTimer > 0.0f) {
@@ -5084,7 +5063,7 @@ enum CfgItemId {
         // Dos columnas: izquierda 33% y derecha 64.5%. En 4:3 y SD manda RenderCompactSubmenu.
         const bool fullWidthSub = (activeSub == SCREEN_INSTALLER || activeSub == SCREEN_TESTER || activeSub == SCREEN_PADWIZ ||
                                    activeSub == SCREEN_PROFILES || activeSub == SCREEN_BTWIZ || activeSub == SCREEN_WIWIZ ||
-                                   activeSub == SCREEN_BACKUP || activeSub == SCREEN_CLOUD ||
+                                   activeSub == SCREEN_BACKUP ||
                                    activeSub == SCREEN_DEVICES || activeSub == SCREEN_PLUGINS);
         float leftFrac = is4x3 ? 0.28f : 0.33f;
         float gapW     = safeW * 0.025f;
@@ -5229,7 +5208,6 @@ enum CfgItemId {
         else if (activeSub == SCREEN_BTWIZ)     title = MText(MT_HUB_WIZ_BT);
         else if (activeSub == SCREEN_WIWIZ)     title = MText(MT_HUB_WIZ_WIFI);
         else if (activeSub == SCREEN_BACKUP)    title = MText(MT_BK_TITLE);
-        else if (activeSub == SCREEN_CLOUD)     title = MText(MT_CLOUD_MODE_LABEL);
         else if (activeSub == SCREEN_DEVICES)   title = MText(MT_DV_TITLE);
         else if (activeSub == SCREEN_PLUGINS)   title = MText(MT_PL_TITLE);
         else if (activeSub == SCREEN_ADVSET)    title = MText(MT_CFG_ADV_HDR);
@@ -5303,8 +5281,6 @@ enum CfgItemId {
             m_wiWiz.Draw(m_renderer, PadColors(), m_wiHost, box.x, box.y, box.w, box.h);
         } else if (activeSub == SCREEN_BACKUP) {
             m_backup.Draw(m_renderer, PadColors(), box.x, box.y, box.w, box.h);
-        } else if (activeSub == SCREEN_CLOUD) {
-            m_cloudScreen.Draw(m_renderer, PadColors(), box.x, box.y, box.w, box.h);
         } else if (activeSub == SCREEN_DEVICES) {
             m_devices.Draw(m_renderer, PadColors(), box.x, box.y, box.w, box.h);
         } else if (activeSub == SCREEN_PLUGINS) {
@@ -5335,7 +5311,7 @@ enum CfgItemId {
                                (activeSub == SCREEN_PROFILES && m_profiles.Testing()) ||
                                (activeSub == SCREEN_BTWIZ && m_btWiz.Testing());
         const bool linkWiz = activeSub == SCREEN_BTWIZ || activeSub == SCREEN_WIWIZ || activeSub == SCREEN_BACKUP ||
-                             activeSub == SCREEN_CLOUD || activeSub == SCREEN_DEVICES || activeSub == SCREEN_PLUGINS;
+                             activeSub == SCREEN_DEVICES || activeSub == SCREEN_PLUGINS;
         if (activeSub != SCREEN_TESTER && !padWizRun &&
             !(activeSub == SCREEN_UPDATE && AnyLinkUpdate_IsBusy()) &&
             !(activeSub == SCREEN_FIRMWARE && AnyLinkFirmware_IsBusy()) &&
@@ -5440,6 +5416,10 @@ enum CfgItemId {
                 const bool retry = (sp.state == ANYLINK_SPEED_DONE ||
                                     sp.state == ANYLINK_SPEED_ERROR ||
                                     sp.state == ANYLINK_SPEED_CANCELLED);
+                if (!ManagerClock_IsBusy()) {
+                    DrawPromptRight(promptRight, footerY, 'Y', D3DCOLOR_ARGB(255, 235, 195, 45),
+                                    MText(MT_CLOCK_SYNC_BTN), u);
+                }
                 DrawPromptRight(promptRight, footerY, 'A', D3DCOLOR_ARGB(255, 85, 210, 48),
                                 retry ? MText(MT_RETRY)
                                       : MText(MT_START), u);
@@ -5852,8 +5832,12 @@ enum CfgItemId {
                                   g_colLimeTop, MText(MT_SPD_HEADER));
         y += 24.0f * u;
         char srvBuf[256];
-        _snprintf(srvBuf, sizeof(srvBuf) - 1u, "%s: %s",
-                  MText(MT_SPD_SERVER), sp.server[0] ? sp.server : "--");
+        char clkBuf[32];
+        const unsigned long long sysUnix = ManagerClock_GetSystemUnix();
+        ClockSync_FormatUtc(sysUnix, clkBuf, sizeof(clkBuf));
+        _snprintf(srvBuf, sizeof(srvBuf) - 1u, "%s: %s  |  %s%s",
+                  MText(MT_SPD_SERVER), sp.server[0] ? sp.server : "--",
+                  clkBuf, ManagerClock_IsSystemClockValid() ? "" : " (!)");
         srvBuf[sizeof(srvBuf) - 1u] = '\0';
         const float smallScale = ClampF(1.28f * u, 0.82f, 1.80f);
         m_ui.DrawTextFitted(tx, y, tw, smallScale, smallScale * 0.78f,
@@ -6805,16 +6789,6 @@ enum CfgItemId {
                     badge = ethBadge;
                     break;
                 }
-                case CFG_CLOUD_GAMING:
-                    label = MText(MT_CLOUD_MODE_LABEL);
-                    badge = m_cloudState != 0ul ? MText(CloudScreen::ModeText(m_cloudState)) : m_cloudRestartPending
-                        ? MText(MT_CLOUD_MODE_RESTART)
-                        : (m_cloudGamingMode ? MText(MT_ON) : MText(MT_OFF));
-                    break;
-                case CFG_CLOUD_EXIT_FIX:
-                    label = MText(MT_CLOUD_EXIT_FIX_LABEL);
-                    badge = m_cloudExitFix ? MText(MT_ON) : MText(MT_OFF);
-                    break;
                 case CFG_FACTORY:
                     label = MText(MT_CFG_FACTORY_RESET);
                     badge = confirmPending ? MText(MT_CONFIRM_A) : MText(MT_ALL_BT);
@@ -9239,7 +9213,6 @@ enum CfgItemId {
 
     ManagerText WizardPrompt(int screen, char button) const {
         return screen == SCREEN_BTWIZ ? m_btWiz.Prompt(button) : screen == SCREEN_WIWIZ ? m_wiWiz.Prompt(button)
-             : screen == SCREEN_CLOUD ? m_cloudScreen.Prompt(button)
              : screen == SCREEN_DEVICES ? m_devices.Prompt(button)
              : screen == SCREEN_PLUGINS ? m_plugins.Prompt(button) : m_backup.Prompt(button);
     }
@@ -9280,34 +9253,6 @@ enum CfgItemId {
         else if (k.b) m_uiAudio.PlayBack();
         if (!m_backup.Update(m_backupHost, k)) {
             m_backup.Leave(m_backupHost);
-            m_screen = SCREEN_CONFIG;
-            m_lastSubScreen = SCREEN_CONFIG;
-        }
-    }
-
-    // --- Modo Cloud
-
-    class CloudBridge : public CloudHost {
-    public:
-        ManagerApp* app;
-        CloudBridge() : app(NULL) {}
-        virtual unsigned long Cloud(unsigned long op, unsigned long arg) {
-            const unsigned long state = app->m_ipc.Cloud(op, arg);
-            if (op != ANYLINK_CLOUD_GET && state != 0ul) app->m_ipc.SaveConfig();
-            app->m_cloudState = state;
-            return state;
-        }
-        virtual void Reboot() { app->RebootConsole(); }
-        virtual void Failed() { app->ShowToast(MText(MT_TOAST_PLUGIN_MISSING)); }
-    };
-    friend class CloudBridge;
-
-    void UpdateCloud(const InputState& in) {
-        const PadKeys k = { in.up, in.down, in.left, in.right, in.pressA, in.pressB, in.pressX, in.pressY };
-        if (k.up || k.down) m_uiAudio.PlayMove();
-        else if (k.a || k.x || k.left || k.right) m_uiAudio.PlayClick();
-        else if (k.b) m_uiAudio.PlayBack();
-        if (!m_cloudScreen.Update(m_cloudHost, k)) {
             m_screen = SCREEN_CONFIG;
             m_lastSubScreen = SCREEN_CONFIG;
         }
@@ -10419,10 +10364,6 @@ enum CfgItemId {
     bool      m_impulseTriggers;
     unsigned long m_rb4[ANYLINK_GUITAR_OPTIONS]; // guitarra Rock Band 4
     bool      m_rb4Ok;
-    bool      m_cloudGamingMode;
-    bool      m_cloudExitFix;
-    bool      m_cloudRestartPending;
-    unsigned long m_cloudState;         // AnyLink360_Cloud; 0: plugin anterior
     bool      m_running;
     bool      m_attached;
 
@@ -10510,8 +10451,6 @@ enum CfgItemId {
     WifiWizard    m_wiWiz;
     BackupBridge  m_backupHost;
     BackupScreen  m_backup;
-    CloudBridge   m_cloudHost;
-    CloudScreen   m_cloudScreen;
     DeviceBridge  m_deviceHost;
     DeviceScreen  m_devices;
     PluginBridge  m_pluginHost;

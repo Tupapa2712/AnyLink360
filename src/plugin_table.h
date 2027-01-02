@@ -34,7 +34,7 @@ struct PluginRow {
 };
 
 // Gana la primera fila que coincide.
-static const PluginRow kPluginRows[] = {
+extern const __declspec(selectany) PluginRow kPluginRows[] = {
     { "blue360",         PM_SUB,  PA_REMOVE,  PT_USB | PT_BT | PT_PAD | PT_AUDIO, "Blue360/BT360" },
     { "bt360",           PM_SUB,  PA_REMOVE,  PT_USB | PT_BT | PT_PAD | PT_AUDIO, "Blue360/BT360" },
     { "bt_plugin",       PM_SUB,  PA_REMOVE,  PT_USB | PT_BT | PT_PAD | PT_AUDIO, "Blue360/BT360" },

@@ -160,6 +160,15 @@ void AnyLinkSpeedTest_Shutdown() {}
 bool AnyLinkSpeedTest_IsBusy() { return g_speed.state == ANYLINK_SPEED_PING || g_speed.state == ANYLINK_SPEED_DOWNLOAD; }
 void AnyLinkSpeedTest_GetSnapshot(AnyLinkSpeedTestSnapshot& o) { o = g_speed; }
 
+void ManagerClock_Init() {}
+void ManagerClock_Shutdown() {}
+void ManagerClock_LogInitialState() {}
+unsigned long long ManagerClock_GetSystemUnix() { return 1798843939ULL; }
+bool ManagerClock_IsSystemClockValid() { return true; }
+bool ManagerClock_StartAsyncSync() { return true; }
+bool ManagerClock_IsBusy() { return false; }
+ManagerClockSyncState ManagerClock_PollResult(char*, size_t) { return MCLK_IDLE; }
+
 void Ftp_Init() {}
 void Ftp_Poll() {}
 void Ftp_Shutdown() {}

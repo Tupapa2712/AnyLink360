@@ -74,9 +74,9 @@ static std::string PluginSaves(const std::string& old, int lang) {
 }
 
 static void TestParse() {
-    static const char* const kCodes[8] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH" };
+    static const char* const kCodes[9] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH", "DA" };
     char v[8];
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 9; ++i) {
         _snprintf(v, sizeof(v), "%d", i);
         ck(LangSetting_Parse(v) == i, "numero", v);
         ck(LangSetting_Parse(kCodes[i]) == i, "codigo de la 5.3 y 6.0", kCodes[i]);
@@ -87,7 +87,7 @@ static void TestParse() {
         ck(LangSetting_Parse(line + 9) == i && strncmp(line, "language=", 9) == 0 && line[10] == '\n', "ida y vuelta", line);
     }
     ck(LangSetting_Parse("es") == 1 && LangSetting_Parse(" 6 \r\n") == 6 && LangSetting_Parse("2 ; PT") == 2, "espacios, minusculas y comentario");
-    static const char* const kBad[] = { "", " ", "8", "9", "255", "-1", "99999999999999999999", "1x", "1.5", "0x1", "ESP", "E",
+    static const char* const kBad[] = { "", " ", "9", "255", "-1", "99999999999999999999", "1x", "1.5", "0x1", "ESP", "E",
         "Spanish", "espanol", "??", "\xC3\xB1", "=", "%d", "true" };
     for (size_t i = 0; i < sizeof(kBad) / sizeof(kBad[0]); ++i) {
         ck(LangSetting_Parse(kBad[i]) == -1, "valor que no vale", kBad[i]);
@@ -124,7 +124,7 @@ static void TestKeep() {
     ck(PluginLang(v53) == LANG_ES, "5.3 en espanol sigue en espanol");
     ck(PluginLang(PluginSaves(v53, PluginLang(v53))) == LANG_ES, "y tras guardar y volver a arrancar");
     char d[32];
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 9; ++i) {
         _snprintf(d, sizeof(d), "language=%d", i);
         std::string s = v53;
         s.replace(s.find("language=1"), 10, d);
@@ -149,15 +149,15 @@ static void TestKeep() {
 static void TestOneSetting() {
     // Elegir en el Manager sin plugin y arrancar despues el plugin, y al reves.
     const std::string v53 = Get("tests\\host\\data\\config_53_real.ini");
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 9; ++i) {
         const std::string saved = ManagerSaves(v53, i);
         ck(PluginLang(saved) == i, "elegido en el Manager -> plugin", MLangCode(i));
         ck(saved.find("saved_0_key=") != std::string::npos && saved.find("language=", saved.find("language=") + 1) == std::string::npos,
            "no toca lo demas ni repite la clave", MLangCode(i));
         // En caliente: AnyLink360_SetLanguage llama a Lang_Set y guarda.
-        const std::string text = PluginSaves(saved, (i + 3) % 8);
-        ck(PluginLang(text) == (i + 3) % 8, "cambio con el plugin en marcha", MLangCode(i));
-        ck(LangSetting_Parse(text.c_str() + text.find("language=") + 9) == (i + 3) % 8, "y el Manager lee lo mismo", MLangCode(i));
+        const std::string text = PluginSaves(saved, (i + 3) % 9);
+        ck(PluginLang(text) == (i + 3) % 9, "cambio con el plugin en marcha", MLangCode(i));
+        ck(LangSetting_Parse(text.c_str() + text.find("language=") + 9) == (i + 3) % 9, "y el Manager lee lo mismo", MLangCode(i));
         Lang_Set(static_cast<u8>(i));
         MSetLang(i);
         ck(Lang_Get() == i && MGetLang() == i, "se aplica al momento", MLangCode(i));

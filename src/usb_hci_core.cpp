@@ -300,13 +300,6 @@ u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs) {
     return t;
 }
 
-void HciUsb_AclReasmReset(HciUsbAclReassembler* r) {
-    if (!r) return;
-    r->len = 0u;
-    r->skipBytes = 0u;
-    ++r->resets;
-}
-
 static bool HciCore_AllZero(const u8* p, u16 n) {
     for (u16 i = 0u; i < n; ++i) {
         if (p[i] != 0u) return false;

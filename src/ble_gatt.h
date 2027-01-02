@@ -23,9 +23,6 @@ struct BleAdvInfo {
 // Parsea los AD structures de un advertising report (sin cabecera HCI).
 bool Ble_ParseAdvData(const u8* data, u8 len, BleAdvInfo& out);
 
-// Parse de un LE Advertising Report (subevento 0x02) ya sin el byte 0x3E/len.
-bool Ble_ParseLeAdvertisingReport(const u8* evt, u16 len, BleAdvInfo& out);
-
 // ATT (little-endian).
 enum BleAttOp {
     BLE_ATT_ERROR_RSP        = 0x01,
@@ -37,6 +34,8 @@ enum BleAttOp {
     BLE_ATT_READ_BY_TYPE_RSP = 0x09,
     BLE_ATT_READ_REQ         = 0x0A,
     BLE_ATT_READ_RSP         = 0x0B,
+    BLE_ATT_READ_BLOB_REQ    = 0x0C,
+    BLE_ATT_READ_BLOB_RSP    = 0x0D,
     BLE_ATT_READ_BY_GROUP_REQ= 0x10,
     BLE_ATT_READ_BY_GROUP_RSP= 0x11,
     BLE_ATT_WRITE_REQ        = 0x12,
@@ -50,7 +49,6 @@ u16  BleReadLe16(const u8* p);
 void BleWriteLe16(u8* p, u16 v);
 
 size_t Ble_AttBuildMtuReq(u8* out, u16 mtu);
-size_t Ble_AttBuildReadByGroupType(u8* out, u16 start, u16 end, u16 uuid);
 size_t Ble_AttBuildReadByType(u8* out, u16 start, u16 end, u16 uuid);
 size_t Ble_AttBuildReadReq(u8* out, u16 handle);
 size_t Ble_AttBuildWriteReq(u8* out, u16 handle, const u8* value, u16 len);
@@ -60,8 +58,9 @@ size_t Ble_AttBuildWriteCmd(u8* out, u16 handle, const u8* value, u16 len);
 //   - MTU exchange
 //   - descubrir servicio HID
 //   - descubrir características (Report 0x2A4D / Report Map 0x2A4B)
-//   - escribir CCCD de Report (asume valueHandle+1)
-//   - leer Report Map y enganchar notificaciones
+//   - escribir el CCCD de cada Report de entrada (valueHandle+1 o +2); si hay varios, leer
+//     tambien su Report Reference para saber el ID de cada uno (#38)
+//   - leer el Report Map entero (Read Blob) y enganchar notificaciones
 class BleGattClient {
 public:
     typedef void (*SendFn)(const u8* pdu, u16 len);
@@ -77,6 +76,13 @@ public:
     void SetRxMtu(u16 mtu) { m_rxMtu = mtu; }
 
     void OnPdu(const u8* pdu, u16 len);
+
+    // Tras Reset: cuantos informes de entrada se activan como mucho.
+    void LimitReports(u8 n) { m_repMax = n; }
+    u8   ReportCount() const { return m_repCount; }
+    u8   LastReportId() const { return m_lastId; }   // del informe que se esta entregando; 0 = no se sabe
+    u16  BatteryHandle() const { return m_batteryValue; }
+    u8   Battery() const { return m_battery; }       // 0xFF = no se sabe
 
     bool IsReady() const { return m_ready; }
     u16  ReportHandle() const { return m_reportValue; }
@@ -96,6 +102,12 @@ private:
     void HandleNotification(const u8* pdu, u16 len);
     void RequestChars(u16 start);
     void EnableNotifications();
+    void WriteCccd(u16 handle);
+    void AfterCccd();
+    void NextReport();
+    void ReadMap();
+    void OnMapPart(const u8* data, u16 len);
+    void FinishMap();
 
     SendFn      m_send;
     ReportMapFn m_mapFn;
@@ -107,6 +119,7 @@ private:
         ST_FIND_HID,
         ST_FIND_CHARS,
         ST_FIND_CCCD,
+        ST_READ_REF,
         ST_READ_MAP,
         ST_READY
     } m_state;
@@ -124,4 +137,15 @@ private:
     u16 m_charSearchStart;
     bool m_cccdRetry;
     bool m_ready;
+
+    enum { kMaxReports = 8, kMapBytes = 512, kOurMtu = 247 };
+    u16 m_repValue[kMaxReports];
+    u8  m_repId[kMaxReports];
+    u8  m_repMax;
+    u8  m_repCount;
+    u8  m_repIdx;
+    u8  m_lastId;
+    u8  m_battery;
+    u16 m_mapLen;
+    u8  m_map[kMapBytes];
 };

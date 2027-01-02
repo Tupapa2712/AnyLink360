@@ -105,7 +105,7 @@ static const char* const kReportNever[] = {
     "dashboard_path",                                                          // carpeta del usuario
     "wifi_country",                                                            // donde vive
     "language", "theme", "manager_advanced",                                   // no explican fallos
-    "usb_audio_default_v2", "ble_default_v2", "hid_defaults_v2", "lang_defaults_v11"  // marcas
+    "usb_audio_default_v2", "ble_default_v2", "hid_defaults_v2", "lang_defaults_v11", "cloud_off_v62"  // marcas
 };
 
 // Mismo orden que SafeBootPhase.

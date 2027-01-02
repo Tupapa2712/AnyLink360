@@ -22,8 +22,6 @@
 #include <xtl.h>
 #include <stdio.h>
 #include <string.h>
-#include <string>
-#include <fstream>
 
 #include "anylink_time.h"
 #include "logger.h"
@@ -92,13 +90,25 @@ static void Mousehook_ReadFileLines()
     char path[300];
     _snprintf(path, sizeof(path) - 1u, "%s\\camera_addresses.txt", g_appsDir);
     path[sizeof(path) - 1u] = '\0';
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return;
-    std::string line;
-    while (g_cams.n < static_cast<int>(kCamFileMaxLines) && std::getline(in, line)) {
+    FILE* in = fopen(path, "rb");
+    if (!in) return;
+    // A mano y no con <fstream>: arrastraba la biblioteca de C++ a la imagen.
+    char line[512];
+    size_t n = 0;
+    int c = 0;
+    while (c != EOF && g_cams.n < static_cast<int>(kCamFileMaxLines)) {
+        c = fgetc(in);
+        if (c != '\n' && c != EOF) {
+            if (n < sizeof(line) - 1u) line[n] = static_cast<char>(c);
+            ++n;
+            continue;
+        }
+        line[n < sizeof(line) ? n : sizeof(line) - 1u] = '\0';
+        n = 0;
         LearnedCamera e;
-        if (CamParseLine(line.c_str(), &e)) CamTable_Add(g_cams, e);
+        if (CamParseLine(line, &e)) CamTable_Add(g_cams, e);
     }
+    fclose(in);
     LogInfo("[MOUSEHOOK] camera_addresses.txt: %d lineas cargadas.", g_cams.n);
 }
 

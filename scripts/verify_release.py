@@ -24,14 +24,14 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "6.1.0"
+VERSION = "6.2.0"
 BASE_ADDRESS = 0x91D00000
 ID_RE = re.compile(rb"\d{8}-\d{4}\+[0-9a-f]{8}")
 
 PLUGINS = ["AnyLink360_RGH.xex", "AnyLink360_RGH_JTAG.xex",
            "AnyLink360_XeUnshackle.xex", "AnyLink360_PeerPressure.xex"]
 MANAGER = "AnyLink360_Manager.xex"
-MANAGER_ZIP = "AnyLink360_Manager_v6.1.zip"
+MANAGER_ZIP = "AnyLink360_Manager_v6.2.zip"
 INSTALLER = "AnyLink360_Installer.exe"
 DIST_FILES = set(PLUGINS) | {MANAGER, MANAGER_ZIP, INSTALLER,
                              "AnyLink360_assets.pack", "AnyLink360_firmware.pack",
@@ -349,7 +349,7 @@ def main():
     check(raw.endswith(b"\r\n") and not raw.startswith(b"\xef\xbb\xbf")
           and raw.count(b"\r\n") == raw.count(b"\n"), "update.txt en ASCII con CRLF y sin BOM")
     upd = parse_kv(raw) if raw else {}
-    check(upd.get("manifest") == "1" and upd.get("version") == VERSION, "update.txt: manifest=1 y version 6.1.0")
+    check(upd.get("manifest") == "1" and upd.get("version") == VERSION, "update.txt: manifest=1 y version 6.2.0")
     check(upd.get("build") == build_id, "update.txt: build correcto", str(upd.get("build")))
     wanted = {"rgh": PLUGINS[0], "xe": PLUGINS[2], "pp": PLUGINS[3], "manager": MANAGER,
               "assets": "AnyLink360_assets.pack"}

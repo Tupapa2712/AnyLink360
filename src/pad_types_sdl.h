@@ -15,7 +15,7 @@ enum PadType {
 
 // Los PID de cada grupo van seguidos en kPadPids, en el mismo orden.
 struct PadTypeGroup { u16 vid; u8 type; u8 count; };
-static const PadTypeGroup kPadGroups[] = {
+extern const __declspec(selectany) PadTypeGroup kPadGroups[] = {
     { 0x0079u, PADT_PS3, 1u }, { 0x0079u, PADT_PS4, 1u }, { 0x0079u, PADT_X360, 9u },
     { 0x0079u, PADT_XONE, 4u }, { 0x0351u, PADT_X360, 2u }, { 0x03EBu, PADT_X360, 2u },
     { 0x03F0u, PADT_XONE, 1u }, { 0x044Fu, PADT_PS3, 2u }, { 0x044Fu, PADT_PS4, 1u },
@@ -57,7 +57,7 @@ static const PadTypeGroup kPadGroups[] = {
     { 0x8888u, PADT_PS3, 1u }, { 0x9886u, PADT_PS4, 1u }, { 0x9886u, PADT_X360, 1u },
     { 0xD2D2u, PADT_XONE, 1u },
 };
-static const u16 kPadPids[] = {
+extern const __declspec(selectany) u16 kPadPids[] = {
     0x181A, 0x181B, 0x1832, 0x1874, 0x187C, 0x187F, 0x1883, 0x188E, 0x189C, 0x18D3, 0x18D4, 0x18A1,
     0x18C2, 0x18C8, 0x18CF, 0x1000, 0x2000, 0xFF01, 0xFF02, 0x0495, 0xB315, 0xD007, 0xD00E, 0xB326,
     0xD012, 0x028E, 0x028F, 0x0291, 0x02A0, 0x02A1, 0x02A2, 0x02A9, 0x0719, 0x02D1, 0x02DD, 0x02E0,

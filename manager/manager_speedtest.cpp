@@ -30,16 +30,18 @@ static const SpeedEndpoint kEndpoints[] = {
     { "github",
       "https://github.com/Tupapa2712/AnyLink360/releases/latest/download/AnyLink360_firmware.pack" },
     { "cloudflare",
-      "https://speed.cloudflare.com/__down?bytes=4000000" }
+      "https://speed.cloudflare.com/__down?bytes=16000000" }
 };
 static const int kEndpointCount = static_cast<int>(sizeof(kEndpoints) / sizeof(kEndpoints[0]));
 
 static const unsigned long kPingSamples = 3;            // promedio de 3 handshakes TCP
 static const unsigned long kPingTimeoutMs = 3000;
-static const unsigned long long kDownloadMaxBytes = 4ull * 1000ull * 1000ull; // 2-4 MB
+static const unsigned long long kDownloadMaxBytes = 16ull * 1000ull * 1000ull; // corta antes el tiempo si la red es lenta
 static const unsigned long long kDownloadMaxMs = 6500ull;                      // 5-8 s
 static const unsigned int kHandshakeTimeoutMs = 6000u;
 static const unsigned int kBodyTimeoutMs = 800u;
+static const char kRawHost[] = "speed.cloudflare.com";
+static const DWORD kRawMs = 2500u;                      // por cada medicion sin cifrar
 
 static volatile LONG g_cancel = 0;
 static volatile LONG g_lockState = 0;
@@ -211,6 +213,9 @@ static void DownloadProgressCb(unsigned long long received,
     const unsigned long long denom = total != 0ull && total < kDownloadMaxBytes
         ? total : kDownloadMaxBytes;
     unsigned long pct = static_cast<unsigned long>((received * 100ull) / denom);
+    const unsigned long timePct = ctx->firstByteTicks != 0ull && now > ctx->firstByteTicks
+        ? static_cast<unsigned long>((TicksToMs(now - ctx->firstByteTicks) * 100ull) / kDownloadMaxMs) : 0ul;
+    if (timePct > pct) pct = timePct;       // en redes lentas la prueba acaba por tiempo
     if (pct > 100ul) pct = 100ul;
 
     EnterCriticalSection(&g_lock);
@@ -295,6 +300,77 @@ static bool RunDownloadForEndpoint(const SpeedEndpoint& ep,
     return true;
 }
 
+// Descarga sin cifrar, solo para el registro: separa la red del coste del TLS y
+// compara el buffer de 16 KB de fabrica con el grande. Si falla, no cambia el resultado.
+static void LogRawRate(const char* ip, bool bigBuffer) {
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return;
+    BOOL optTrue = TRUE;
+    setsockopt(s, SOL_SOCKET, 0x5801, (const char*)&optTrue, sizeof(optTrue));
+    const int setError = bigBuffer && XboxTcpBigReceive(s) != 0 ? WSAGetLastError() : 0;
+    int window = 0;
+    int windowLen = sizeof(window);
+    getsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char*>(&window), &windowLen);
+
+    sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(80);
+    sa.sin_addr.s_addr = inet_addr(ip);
+    int error = XboxTcpConnect(s, sa, kPingTimeoutMs, IsCancelled, NULL);
+    char request[192];
+    const int requestLen = _snprintf(request, sizeof(request) - 1u,
+        "GET %s HTTP/1.1\r\n"
+        "Host: %s\r\n"
+        "User-Agent: AnyLink360-Manager\r\n"
+        "Connection: close\r\n\r\n", "/__down?bytes=16000000", kRawHost);
+    if (error == 0 && send(s, request, requestLen, 0) != requestLen) error = WSAGetLastError();
+
+    static char buf[16384];         // solo hay un hilo de prueba a la vez
+    unsigned long long bytes = 0ull, first = 0ull, last = 0ull;
+    unsigned long reads = 0ul, waits = 0ul;
+    int status = 0;
+    while (error == 0 && !IsCancelled()) {
+        const int n = recv(s, buf, sizeof(buf), 0);
+        if (n == 0) break;
+        if (n < 0) {
+            error = WSAGetLastError();
+            if (error != WSAEWOULDBLOCK) break;
+            ++waits;
+            error = XboxTcpWait(s, false, GetTickCount(), 1500u, IsCancelled, NULL);
+            continue;
+        }
+        last = NowTicks();
+        if (first == 0ull) {
+            first = last;               // el primer trozo solo pone el reloj en marcha
+            if (n > 12 && memcmp(buf, "HTTP/1.", 7) == 0) status = atoi(buf + 9);
+            if (status != 200) break;
+            continue;
+        }
+        bytes += static_cast<unsigned long long>(n);
+        ++reads;
+        if (TicksToMs(last - first) >= kRawMs) break;
+    }
+    closesocket(s);
+    const unsigned long ms = first != 0ull ? static_cast<unsigned long>(TicksToMs(last - first)) : 0ul;
+    ManagerLog("[SPEEDTEST] Red sin cifrar buffer=%d (ajuste=%d): %.2f Mbps, %llu bytes en %lu ms, "
+               "lecturas=%lu esperas=%lu http=%d error=%d", window, setError,
+               ms != 0ul ? static_cast<double>(bytes) * 8.0 / (static_cast<double>(ms) * 1000.0) : 0.0,
+               bytes, ms, reads, waits, status, error);
+}
+
+static void LogRawRates() {
+    XNDNS* dns = NULL;
+    if (IsCancelled() || XNetDnsLookup(kRawHost, NULL, &dns) != 0 || !dns) return;
+    for (int i = 0; i < 60 && dns->iStatus == WSAEINPROGRESS && !IsCancelled(); ++i) Sleep(50);
+    char ip[64] = "";
+    if (dns->iStatus == 0 && dns->cina > 0) XNetInAddrToString(dns->aina[0], ip, sizeof(ip));
+    XNetDnsRelease(dns);
+    if (!ip[0]) return;
+    LogRawRate(ip, false);
+    if (!IsCancelled()) LogRawRate(ip, true);
+}
+
 // Fallo el DNS de todos los servidores: el problema es la red, no el ultimo que se probo.
 static void SetNetworkError(AnyLinkHttpsSpeedResult& result, char* err, size_t errCap) {
     XNADDR addr;
@@ -322,7 +398,10 @@ static bool RunWorkerBody(AnyLinkHttpsSpeedResult& result, char* err, size_t err
         err[0] = '\0';
         if (RunDownloadForEndpoint(kEndpoints[e], result, err, errCap) && !IsCancelled()) {
             result.phase = "tcp-ping";
-            if (MeasurePingEndpoint(result, err, errCap)) return true;
+            if (MeasurePingEndpoint(result, err, errCap)) {
+                LogRawRates();
+                return true;
+            }
         }
         char text[400];
         ManagerLog("[SPEEDTEST] Intento endpoint=%s fase=%s host=%s ip=%s resultado=%s detalle=%s",
@@ -412,12 +491,15 @@ bool AnyLinkSpeedTest_Start() {
     g_snap.pingSamplesTotal = kPingSamples;
     g_snap.downloadTotal = kDownloadMaxBytes;
     UiMsgSet(g_snap.message, sizeof(g_snap.message), MT_M_SPD_STARTING);
-    g_worker = CreateThread(NULL, 256u * 1024u, SpeedWorkerThreadProc, NULL, 0, NULL);
+    g_worker = CreateThread(NULL, 256u * 1024u, SpeedWorkerThreadProc, NULL, CREATE_SUSPENDED, NULL);
     const bool started = (g_worker != NULL);
     if (!started) {
         g_snap.state = ANYLINK_SPEED_ERROR;
         UiMsgSet(g_snap.errorText, sizeof(g_snap.errorText), MT_M_THREAD_FAIL);
         strcpy(g_snap.message, g_snap.errorText);
+    } else {
+        XSetThreadProcessor(g_worker, 4);               // el dibujo va en el 0 y el USB de red en el 2
+        ResumeThread(g_worker);
     }
     LeaveCriticalSection(&g_lock);
     return started;

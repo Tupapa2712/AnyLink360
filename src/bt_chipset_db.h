@@ -46,4 +46,3 @@ BtAdapterProfile ResolveBtAdapterProfile(u16 vendorId, u16 productId);
 // Se usa para el reset en frio: nunca resetear un dispositivo desconocido
 // (el modulo Wi-Fi interno tambien puede presentar clase 0xE0/0x01/0x01).
 bool IsKnownBtAdapter(u16 vendorId, u16 productId);
-const char* BtChipsetFamilyToString(BtChipsetFamily family);

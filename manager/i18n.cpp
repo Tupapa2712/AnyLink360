@@ -693,7 +693,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"FIRMWARE MISSING: %s", // MT_BTS_FW_MISSING
         L"FIRMWARE DAMAGED: %s", // MT_BTS_FW_CORRUPT
         L"STARTING: loading firmware", // MT_BTS_FW_SENDING
-        L"AICSemi adapter in storage mode (not supported)", // MT_BTS_AIC_STORAGE
+        L"AICSemi adapter in storage mode (unplug it and plug it back in)", // MT_BTS_AIC_STORAGE
         L"could not open %s", // MT_BTR_OPEN
         L"could not load %s", // MT_BTR_LOAD
         L"damaged file: %s", // MT_BTR_BAD_FILE
@@ -1177,6 +1177,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"All 5 slots are in use. Disable another plugin first.", // MT_PL_E_FULL
         L"This ini cannot be read or edited safely: damaged, UTF-16 or larger than 16 KB. Nothing was touched.", // MT_PL_E_READ
         L"The change could not be saved. Check that the drive has free space and is not write-protected.", // MT_PL_E_WRITE
+        L"Console date is out of sync (e.g. 2005). Press Y in Speed Test to sync clock.", // MT_M_TLS_CLOCK_BAD
+        L"SYNC CLOCK", // MT_CLOCK_SYNC_BTN
+        L"SYNCING CLOCK...", // MT_CLOCK_SYNCING
+        L"CLOCK SYNCED", // MT_CLOCK_SYNC_OK
+        L"CLOCK SYNC FAILED", // MT_CLOCK_SYNC_FAIL
         L"DASHBOARD ON EXIT", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- ES
@@ -1863,7 +1868,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"FALTA FIRMWARE: %s", // MT_BTS_FW_MISSING
         L"FIRMWARE DAÑADO: %s", // MT_BTS_FW_CORRUPT
         L"INICIANDO: cargando firmware", // MT_BTS_FW_SENDING
-        L"Adaptador AICSemi en modo almacenamiento (no compatible)", // MT_BTS_AIC_STORAGE
+        L"Adaptador AICSemi en modo almacenamiento (desenchúfalo y vuelve a enchufarlo)", // MT_BTS_AIC_STORAGE
         L"no se pudo abrir %s", // MT_BTR_OPEN
         L"no se pudo cargar %s", // MT_BTR_LOAD
         L"archivo dañado: %s", // MT_BTR_BAD_FILE
@@ -2347,6 +2352,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Los 5 slots están ocupados. Desactiva antes otro plugin.", // MT_PL_E_FULL
         L"Este ini no se puede leer o editar con seguridad: dañado, en UTF-16 o de más de 16 KB. No se tocó nada.", // MT_PL_E_READ
         L"No se pudo guardar el cambio. Mira que la unidad tenga espacio y no esté protegida contra escritura.", // MT_PL_E_WRITE
+        L"La fecha de la consola está desajustada (ej. 2005). Pulsa Y en Test de velocidad para sincronizar el reloj.", // MT_M_TLS_CLOCK_BAD
+        L"SINCRONIZAR RELOJ", // MT_CLOCK_SYNC_BTN
+        L"SINCRONIZANDO RELOJ...", // MT_CLOCK_SYNCING
+        L"RELOJ SINCRONIZADO", // MT_CLOCK_SYNC_OK
+        L"ERROR AL SINCRONIZAR RELOJ", // MT_CLOCK_SYNC_FAIL
         L"DASHBOARD AL SALIR", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- PT
@@ -3033,7 +3043,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"FALTA FIRMWARE: %s", // MT_BTS_FW_MISSING
         L"FIRMWARE DANIFICADO: %s", // MT_BTS_FW_CORRUPT
         L"A INICIAR: a carregar o firmware", // MT_BTS_FW_SENDING
-        L"Adaptador AICSemi em modo de armazenamento (não suportado)", // MT_BTS_AIC_STORAGE
+        L"Adaptador AICSemi em modo de armazenamento (desconecte e conecte de novo)", // MT_BTS_AIC_STORAGE
         L"não foi possível abrir %s", // MT_BTR_OPEN
         L"não foi possível carregar %s", // MT_BTR_LOAD
         L"ficheiro danificado: %s", // MT_BTR_BAD_FILE
@@ -3517,6 +3527,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Os 5 slots estão ocupados. Desativa antes outro plugin.", // MT_PL_E_FULL
         L"Este ini não pode ser lido ou editado com segurança: danificado, em UTF-16 ou com mais de 16 KB. Nada foi alterado.", // MT_PL_E_READ
         L"Não foi possível guardar a alteração. Verifica se a unidade tem espaço e não está protegida contra escrita.", // MT_PL_E_WRITE
+        L"A data da consola está desajustada (ex. 2005). Prime Y no Teste de velocidade para sincronizar o relógio.", // MT_M_TLS_CLOCK_BAD
+        L"SINCRONIZAR RELÓGIO", // MT_CLOCK_SYNC_BTN
+        L"A SINCRONIZAR RELÓGIO...", // MT_CLOCK_SYNCING
+        L"RELÓGIO SINCRONIZADO", // MT_CLOCK_SYNC_OK
+        L"ERRO AO SINCRONIZAR RELÓGIO", // MT_CLOCK_SYNC_FAIL
         L"DASHBOARD AO SAIR", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- FR
@@ -4203,7 +4218,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"FIRMWARE MANQUANT : %s", // MT_BTS_FW_MISSING
         L"FIRMWARE ENDOMMAGÉ : %s", // MT_BTS_FW_CORRUPT
         L"DÉMARRAGE : chargement du firmware", // MT_BTS_FW_SENDING
-        L"Adaptateur AICSemi en mode stockage (non pris en charge)", // MT_BTS_AIC_STORAGE
+        L"Adaptateur AICSemi en mode stockage (débranchez-le et rebranchez-le)", // MT_BTS_AIC_STORAGE
         L"impossible d'ouvrir %s", // MT_BTR_OPEN
         L"impossible de charger %s", // MT_BTR_LOAD
         L"fichier endommagé : %s", // MT_BTR_BAD_FILE
@@ -4687,6 +4702,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Les 5 slots sont occupés. Désactivez d'abord un autre plugin.", // MT_PL_E_FULL
         L"Ce ini ne peut pas être lu ou modifié sans risque : abîmé, en UTF-16 ou de plus de 16 Ko. Rien n'a été modifié.", // MT_PL_E_READ
         L"Impossible d'enregistrer. Vérifiez que l'unité a de la place et n'est pas protégée en écriture.", // MT_PL_E_WRITE
+        L"La date de la console est incorrecte (ex. 2005). Appuyez sur Y dans Test de vitesse pour synchroniser.", // MT_M_TLS_CLOCK_BAD
+        L"SYNCHRO HORLOGE", // MT_CLOCK_SYNC_BTN
+        L"SYNCHRO HORLOGE...", // MT_CLOCK_SYNCING
+        L"HORLOGE SYNCHRONISÉE", // MT_CLOCK_SYNC_OK
+        L"ÉCHEC SYNCHRO HORLOGE", // MT_CLOCK_SYNC_FAIL
         L"DASHBOARD À LA SORTIE", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- RU
@@ -5373,7 +5393,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"НЕТ ПРОШИВКИ: %s", // MT_BTS_FW_MISSING
         L"ПРОШИВКА ПОВРЕЖДЕНА: %s", // MT_BTS_FW_CORRUPT
         L"ЗАПУСК: загрузка прошивки", // MT_BTS_FW_SENDING
-        L"Адаптер AICSemi в режиме накопителя (не поддерживается)", // MT_BTS_AIC_STORAGE
+        L"Адаптер AICSemi в режиме накопителя (отключите и подключите снова)", // MT_BTS_AIC_STORAGE
         L"не удалось открыть %s", // MT_BTR_OPEN
         L"не удалось загрузить %s", // MT_BTR_LOAD
         L"файл поврежден: %s", // MT_BTR_BAD_FILE
@@ -5857,6 +5877,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Все 5 слотов заняты. Сначала отключите другой плагин.", // MT_PL_E_FULL
         L"Этот ini нельзя безопасно прочитать или изменить: повреждён, в UTF-16 или больше 16 КБ. Ничего не изменено.", // MT_PL_E_READ
         L"Не удалось сохранить изменение. Проверьте место на накопителе и защиту от записи.", // MT_PL_E_WRITE
+        L"Дата консоли сбита (напр. 2005). Нажмите Y в тесте скорости для синхронизации.", // MT_M_TLS_CLOCK_BAD
+        L"СИНХР. ЧАСЫ", // MT_CLOCK_SYNC_BTN
+        L"СИНХР. ЧАСОВ...", // MT_CLOCK_SYNCING
+        L"ЧАСЫ СИНХРОНИЗИРОВАНЫ", // MT_CLOCK_SYNC_OK
+        L"ОШИБКА СИНХР. ЧАСОВ", // MT_CLOCK_SYNC_FAIL
         L"ОБОЛОЧКА ПРИ ВЫХОДЕ", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- PL
@@ -6543,7 +6568,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"BRAK FIRMWARE: %s", // MT_BTS_FW_MISSING
         L"FIRMWARE USZKODZONY: %s", // MT_BTS_FW_CORRUPT
         L"URUCHAMIANIE: wczytywanie firmware", // MT_BTS_FW_SENDING
-        L"Adapter AICSemi w trybie pamięci masowej (nieobsługiwany)", // MT_BTS_AIC_STORAGE
+        L"Adapter AICSemi w trybie pamięci masowej (odłącz i podłącz ponownie)", // MT_BTS_AIC_STORAGE
         L"nie udało się otworzyć %s", // MT_BTR_OPEN
         L"nie udało się wczytać %s", // MT_BTR_LOAD
         L"uszkodzony plik: %s", // MT_BTR_BAD_FILE
@@ -7027,6 +7052,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Wszystkie 5 slotów jest zajętych. Najpierw wyłącz inny plugin.", // MT_PL_E_FULL
         L"Tego ini nie da się bezpiecznie odczytać ani zmienić: uszkodzony, w UTF-16 lub większy niż 16 KB. Nic nie zmieniono.", // MT_PL_E_READ
         L"Nie udało się zapisać zmiany. Sprawdź wolne miejsce i ochronę przed zapisem.", // MT_PL_E_WRITE
+        L"Data konsoli jest błędna (np. 2005). Naciśnij Y w teście prędkości, aby zsynchronizować zegar.", // MT_M_TLS_CLOCK_BAD
+        L"SYNCHR. ZEGAR", // MT_CLOCK_SYNC_BTN
+        L"SYNCHR. ZEGARA...", // MT_CLOCK_SYNCING
+        L"ZEGAR ZSYNCHRONIZOWANY", // MT_CLOCK_SYNC_OK
+        L"BŁĄD SYNCHR. ZEGARA", // MT_CLOCK_SYNC_FAIL
         L"DASHBOARD PRZY WYJŚCIU", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- DE
@@ -7713,7 +7743,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"FIRMWARE FEHLT: %s", // MT_BTS_FW_MISSING
         L"FIRMWARE BESCHÄDIGT: %s", // MT_BTS_FW_CORRUPT
         L"START: Firmware wird geladen", // MT_BTS_FW_SENDING
-        L"AICSemi-Adapter im Speichermodus (nicht unterstützt)", // MT_BTS_AIC_STORAGE
+        L"AICSemi-Adapter im Speichermodus (bitte ab- und wieder anstecken)", // MT_BTS_AIC_STORAGE
         L"%s konnte nicht geöffnet werden", // MT_BTR_OPEN
         L"%s konnte nicht geladen werden", // MT_BTR_LOAD
         L"beschädigte Datei: %s", // MT_BTR_BAD_FILE
@@ -8197,6 +8227,11 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Alle 5 Slots sind belegt. Deaktiviere zuerst ein anderes Plugin.", // MT_PL_E_FULL
         L"Diese ini lässt sich nicht sicher lesen oder ändern: beschädigt, UTF-16 oder größer als 16 KB. Nichts wurde angefasst.", // MT_PL_E_READ
         L"Die Änderung konnte nicht gespeichert werden. Prüfe freien Platz und Schreibschutz des Laufwerks.", // MT_PL_E_WRITE
+        L"Das Konsolendatum stimmt nicht (z. B. 2005). Drücke Y im Geschwindigkeitstest zum Synchronisieren.", // MT_M_TLS_CLOCK_BAD
+        L"UHR SYNCHR.", // MT_CLOCK_SYNC_BTN
+        L"UHR SYNCHR...", // MT_CLOCK_SYNCING
+        L"UHR SYNCHRONISIERT", // MT_CLOCK_SYNC_OK
+        L"UHR-SYNCHR. FEHLER", // MT_CLOCK_SYNC_FAIL
         L"DASHBOARD BEIM BEENDEN", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- ZH (chino simplificado)
@@ -8883,7 +8918,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"缺少固件：%s", // MT_BTS_FW_MISSING
         L"固件损坏：%s", // MT_BTS_FW_CORRUPT
         L"启动中：正在加载固件", // MT_BTS_FW_SENDING
-        L"AICSemi 适配器处于存储模式（不支持）", // MT_BTS_AIC_STORAGE
+        L"AICSemi 适配器处于存储模式（请拔下后重新插入）", // MT_BTS_AIC_STORAGE
         L"无法打开 %s", // MT_BTR_OPEN
         L"无法加载 %s", // MT_BTR_LOAD
         L"文件已损坏：%s", // MT_BTR_BAD_FILE
@@ -9367,12 +9402,1192 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"5 个插槽都已占用。请先禁用另一个插件。", // MT_PL_E_FULL
         L"无法安全读取或编辑此 ini：已损坏、是 UTF-16 格式或大于 16 KB。未做任何更改。", // MT_PL_E_READ
         L"无法保存更改。请检查驱动器是否有可用空间且未受写保护。", // MT_PL_E_WRITE
+        L"主机日期不正确（如2005年）。请在测速页面按Y同步时钟。", // MT_M_TLS_CLOCK_BAD
+        L"同步时钟", // MT_CLOCK_SYNC_BTN
+        L"正在同步时钟...", // MT_CLOCK_SYNCING
+        L"时钟已同步", // MT_CLOCK_SYNC_OK
+        L"时钟同步失败", // MT_CLOCK_SYNC_FAIL
         L"退出时的主界面", // MT_CFG_EXIT_DASH
+    },
+    // ---------------------------------------------------------------- DA
+    {
+        L"BLUETOOTH", // MT_HUB_BT
+        L"BLUETOOTH-LYD", // MT_HUB_AUDIO_BT
+        L"USB-LYD", // MT_HUB_AUDIO_USB
+        L"STYRING & UDSTYR", // MT_HUB_CONTROLS
+        L"DIAGNOSTIK", // MT_HUB_DIAG
+        L"INDSTILLINGER", // MT_HUB_CONFIG
+        L"SPROG", // MT_LANGUAGE
+        L"USB HID-OPTAGELSE", // MT_CTRL_CAPTURE
+        L"BATTERI", // MT_CTRL_BATTERY
+        L"VIRTUEL XINPUT-PAD", // MT_CTRL_VIRTUAL
+        L"GENERISK HID (EKSP.)", // MT_CTRL_GENERIC
+        L"TASTATUR / MUS", // MT_CTRL_KBM
+        L"CONTROLLER-TEST / VIBRATION", // MT_CTRL_TEST
+        L"TILDEL KNAPPER", // MT_CTRL_REMAP
+        L"TIL", // MT_ON
+        L"FRA", // MT_OFF
+        L"AUTO", // MT_DEFAULT
+        L"INGEN", // MT_NONE
+        L"AKTIVERET", // MT_ENABLED
+        L"DEAKTIVERET", // MT_DISABLED
+        L"IKKE OPLYST", // MT_NO_REPORT
+        L"KABLET", // MT_WIRED
+        L"TILDEL STYRING", // MT_REMAP_TITLE
+        L"Tryk på knappen for at tildele...", // MT_REMAP_WAIT
+        L"Tildelt", // MT_REMAP_DONE
+        L"Ingen knap registreret (timeout)", // MT_REMAP_TIMEOUT
+        L"NULSTIL TIL AUTO", // MT_REMAP_RESET
+        L"VÆLG", // MT_PROMPT_SELECT
+        L"TILBAGE", // MT_PROMPT_BACK
+        L"SKIFT", // MT_PROMPT_CHANGE
+        L"GLEM BT", // MT_PROMPT_FORGET
+        L"OPTAG", // MT_PROMPT_CAPTURE
+        L"NULSTIL", // MT_PROMPT_RESET
+        L"INDSTILLINGER GEMT", // MT_TOAST_SAVED
+        L"TILSLUT ENHEDEN IGEN", // MT_TOAST_REPLUG
+        L"TILDELING NULSTILLET", // MT_TOAST_RESET
+        L"HID-OPTAGELSE FRA. Slå til i række 1 og tilslut igen.", // MT_CAPTURE_OFF
+        L"INGEN HID-CONTROLLER TILSLUTTET (USB / BT)", // MT_NO_HID
+        L"BLUETOOTH A2DP / HFP & LYDSTYRING", // MT_HUB_SUBTITLE
+        L"AFSLUT", // MT_EXIT
+        L"[TRYK A]", // MT_PRESS_A
+        L"KLAR", // MT_READY
+        L"INIT", // MT_INIT
+        L"VENTER", // MT_WAITING
+        L"AKTIV", // MT_ACTIVE
+        L"FRI", // MT_FREE
+        L"TILSLUTTET", // MT_CONNECTED
+        L"IKKE TILGÆNGELIG", // MT_UNAVAILABLE
+        L"PLUGIN AKTIVT: AnyLink360.xex", // MT_PLUGIN_ACTIVE
+        L"ADVARSEL: PLUGIN AnyLink360.xex IKKE FUNDET", // MT_PLUGIN_NOT_FOUND
+        L"PLUGIN PÅ DISK - GENSTART KONSOL", // MT_PLUGIN_ON_DISK
+        L"INDLÆS AnyLink360.xex I DASHLAUNCH (launch.ini)", // MT_PLUGIN_MISSING_HINT
+        L"TRYK (A) FOR AT PRØVE IGEN ELLER (B) TILBAGE", // MT_PLUGIN_RETRY_HINT
+        L"SØG EFTER BT-ENHEDER", // MT_BT_SCAN
+        L"STOP BT-SØGNING", // MT_BT_STOP_SCAN
+        L"[SØGER...]", // MT_BT_SCANNING
+        L"AFBRYD ENHED", // MT_BT_DISCONNECT
+        L"GLEM GEMTE", // MT_BT_FORGET
+        L"FORBIND", // MT_PROMPT_CONNECT
+        L"AFBRYD", // MT_PROMPT_DISCONNECT
+        L"V/H-LYDUDGANG & HFP-MIKROFONINDGANG", // MT_AUDIO_HDR
+        L"BLUETOOTH-LYDSTYRKE", // MT_AUDIO_VOL
+        L"LYDLØS", // MT_AUDIO_MUTE
+        L"A2DP / HFP-TILSTAND", // MT_AUDIO_PROFILE
+        L"440 HZ-TONE", // MT_AUDIO_TONE
+        L"GEM CONFIG.INI", // MT_AUDIO_SAVE
+        L"USB-ENHED", // MT_USB_DEVICE
+        L"USB-KANALER", // MT_USB_CHANNELS
+        L"USB-LYDSTYRKE", // MT_USB_VOL
+        L"USB LYDLØS", // MT_USB_MUTE
+        L"UDGANGSRUTE", // MT_USB_OUTPUT
+        L"TEST KANALER", // MT_USB_TEST
+        L"OPDATER LOG", // MT_DIAG_REFRESH
+        L"SENESTE LINJER I AnyLink360.log:", // MT_DIAG_LOG_HDR
+        L"GEM KONFIGURATION", // MT_CFG_SAVE
+        L"GENOPRET SIDSTE BT", // MT_CFG_RECONNECT
+        L"GLEM GEMTE BT", // MT_CFG_FORGET
+        L"KONTROLLER IPC", // MT_CFG_IPC
+        L"TEMA / FARVE", // MT_THEME
+        L"TIL DASHBOARD", // MT_CFG_EXIT
+        L"GRØN", // MT_THEME_GREEN
+        L"BLÅ", // MT_THEME_BLUE
+        L"RØD", // MT_THEME_RED
+        L"ORANGE", // MT_THEME_ORANGE
+        L"LILLA", // MT_THEME_PURPLE
+        L"GAMEPAD-TEST & VIBRATION", // MT_TESTER_TITLE
+        L"HOLD X: VIBRER  |  HOLD Y: RYD MIN/MAKS  |  HOLD B: TILBAGE", // MT_TESTER_HOLD_HINT
+        L"VIBRERER VALGT SPILLER (0,7 S)", // MT_TESTER_VIB_TOAST
+        L"INGEN CONTROLLER PÅ DENNE PORT", // MT_TESTER_NO_PAD
+        L"A = OPTAG | VENSTRE/HØJRE = SKIFT | X = NULSTIL", // MT_REMAP_HINT
+        L"AFBRYD BT-CONTROLLERE", // MT_CTRL_DISCONNECT_PADS
+        L"NULSTIL KNAPTILDELING", // MT_CTRL_RESET_REMAP
+        L"FABRIKSNULSTIL (ALT + BT)", // MT_CFG_FACTORY_RESET
+        L"AFBRYDER BT-CONTROLLERE...", // MT_TOAST_PADS_DISCONNECTED
+        L"TRYK A IGEN FOR AT BEKRÆFTE FABRIKSNULSTILLING", // MT_TOAST_FACTORY_CONFIRM
+        L"FABRIKSNULSTILLET - ALLE BT GLEMT", // MT_TOAST_FACTORY_DONE
+        L"AFBR. PADS", // MT_PROMPT_DISC_PADS
+        L"Enhed glemt og slettet", // MT_TOAST_FORGOTTEN
+        L"Kunne ikke glemme enhed", // MT_TOAST_FORGET_FAIL
+        L"Gemt enhed glemt (ren konfig)", // MT_TOAST_FORGOTTEN_CONFIG
+        L"Fejl ved sletning af enhed", // MT_TOAST_FORGET_CONFIG_FAIL
+        L"Afbryder BT-enhed...", // MT_TOAST_DISCONNECTING
+        L"Stopper BT-søgning...", // MT_TOAST_STOP_SCAN
+        L"Søger efter enheder...", // MT_TOAST_SCANNING
+        L"BT-adapter ikke klar", // MT_TOAST_ADAPTER_NOT_READY
+        L"Afbryder aktiv forbindelse...", // MT_TOAST_DISCONNECTING_LINK
+        L"Starter ACL/AVDTP-forbindelse...", // MT_TOAST_CONNECTING_LINK
+        L"Kunne ikke starte forbindelse", // MT_TOAST_CONNECT_FAIL
+        L"Lyd slået fra", // MT_TOAST_AUDIO_MUTED
+        L"Lyd slået til", // MT_TOAST_AUDIO_UNMUTED
+        L"CHAT-TILSTAND: HFP + MIK (8KHZ SCO)", // MT_TOAST_PROFILE_CHAT
+        L"SPIL-TILSTAND: A2DP STEREO (48KHZ)", // MT_TOAST_PROFILE_GAME
+        L"440HZ-TONE TIL", // MT_TOAST_TONE_ON
+        L"440HZ-TONE FRA", // MT_TOAST_TONE_OFF
+        L"Lyd og profil gemt i config.ini", // MT_TOAST_AUDIO_SAVED
+        L"USB-LYD: brug en UAC1-DAC/headset og tilslut igen", // MT_TOAST_USB_DAC_HINT
+        L"USB-lyd slået fra", // MT_TOAST_USB_MUTED
+        L"USB-lyd slået til", // MT_TOAST_USB_UNMUTED
+        L"Tester USB-kanaler (600 ms hver)...", // MT_TOAST_TESTING_CHANNELS
+        L"CONFIG.INI GEMT (BT + USB)", // MT_TOAST_CONFIG_SAVED_BT_USB
+        L"HID-OPTAGELSE TIL: TILSLUT CONTROLLEREN IGEN", // MT_TOAST_HID_ON
+        L"HID-OPTAGELSE FRA", // MT_TOAST_HID_OFF
+        L"VIRTUEL XINPUT-PAD AKTIVERET", // MT_TOAST_PAD_ON
+        L"VIRTUEL XINPUT-PAD DEAKTIVERET", // MT_TOAST_PAD_OFF
+        L"GENERISK HID TIL: TILSLUT CONTROLLEREN IGEN", // MT_TOAST_GENERIC_ON
+        L"GENERISK HID FRA", // MT_TOAST_GENERIC_OFF
+        L"TASTATUR/MUS-HID TIL: TILSLUT IGEN (EKSP.)", // MT_TOAST_KBM_ON
+        L"TASTATUR/MUS-HID FRA", // MT_TOAST_KBM_OFF
+        L"ANYLINK360.LOG OPDATERET", // MT_TOAST_LOG_UPDATED
+        L"CONFIG.INI GEMT", // MT_TOAST_CONFIG_SAVED
+        L"GENOPRETTER SIDSTE ENHED...", // MT_TOAST_RECONNECTING
+        L"INGEN TIDLIGERE ENHED I CONFIG.INI", // MT_TOAST_NO_PREV
+        L"IPC v3.1 AKTIV (AnyLink360.xex)", // MT_TOAST_IPC_ACTIVE
+        L"PLUGIN IKKE REGISTRERET", // MT_TOAST_PLUGIN_MISSING
+        L"TILSLUTTET (STARTER...)  %04X:%04X", // MT_DEV_INIT_FORMAT
+        L"IKKE FUNDET - TILSLUT EN UAC1-DAC/HEADSET", // MT_DEV_NOT_DETECTED
+        L"INGEN FEJL", // MT_NO_ERRORS
+        L"[INGEN CONTROLLER]", // MT_PAD_NONE
+        L"CONTROLLER", // MT_TAG_PAD
+        L"TASTATUR", // MT_TAG_KEYBOARD
+        L"MUS", // MT_TAG_MOUSE
+        L"[Lyd] ", // MT_TAG_AUDIO
+        L"FORBINDER ACL...", // MT_STATE_CONNECTING_ACL
+        L"ACL TILSLUTTET", // MT_STATE_ACL_CONNECTED
+        L"A2DP-LYD AKTIV", // MT_STATUS_A2DP_ACTIVE
+        L"FORBINDELSESFEJL", // MT_STATUS_LINK_ERROR
+        L"AUTO USB>BT", // MT_ROUTE_AUTO_USB_BT
+        L"KUN BT", // MT_ROUTE_BT_ONLY
+        L"KUN USB", // MT_ROUTE_USB_ONLY
+        L"USB-LYD DEAKTIVERET (usb_audio_enabled=0 i config.ini)", // MT_USB_AUDIO_DISABLED
+        L"AnyLink360.log IKKE FUNDET i Apps\\AnyLink 360", // MT_LOG_NOT_FOUND
+        L"%s [%s] | %s | %04X:%04X | %u ENHEDER", // MT_DEVICES_FORMAT
+        L"GUIDET TILDELING (GUIDE)", // MT_REMAP_WIZARD
+        L"BYT A / B", // MT_REMAP_SWAP_AB
+        L"GUIDET TILDELING STARTET", // MT_WIZ_START
+        L"TRIN SPRUNGET OVER", // MT_WIZ_SKIP
+        L"GUIDET TILDELING FÆRDIG", // MT_WIZ_DONE
+        L"X = SPRING OVER NU", // MT_WIZ_SKIP_NOW
+        L"%u S TILBAGE", // MT_WIZ_SECONDS
+        L"VENSTRE STICK: SKUB MOD HØJRE", // MT_AXIS_LX
+        L"VENSTRE STICK: SKUB OP", // MT_AXIS_LY
+        L"HØJRE STICK: SKUB MOD HØJRE", // MT_AXIS_RX
+        L"HØJRE STICK: SKUB OP", // MT_AXIS_RY
+        L"A / B BYTTET", // MT_TOAST_SWAP_AB_ON
+        L"A / B GENDANNET", // MT_TOAST_SWAP_AB_OFF
+        L"GUIDET TILDELING ANNULLERET", // MT_WIZ_CANCELLED
+        L"VENTER", // MT_STATE_IDLE
+        L"ÅBNER L2CAP...", // MT_STATE_OPENING_L2CAP
+        L"FORHANDLER AVDTP...", // MT_STATE_NEGOTIATING_AVDTP
+        L"HFP/SCO-TALE AKTIV", // MT_STATE_HFP_ACTIVE
+        L"UKENDT", // MT_STATE_UNKNOWN
+        L"ADAPTER: %s | HCI %s | %04X:%04X", // MT_ADAPTER_FORMAT
+        L"LYDST./LYDLØS/TILST.", // MT_CFG_SAVE_HINT
+        L"[STARTER]", // MT_STATE_STARTING
+        L"NEUTRAL", // MT_STATE_NEUTRAL
+        L"SAMMENSAT", // MT_TAG_COMPOSITE
+        L"AVANCERET TILSTAND", // MT_ADVANCED_MODE
+        L"AVANCERET TILSTAND TIL", // MT_ADVANCED_ON
+        L"AVANCERET TILSTAND FRA", // MT_ADVANCED_OFF
+        L"TILSLUT EN CONTROLLER (USB / BLUETOOTH)", // MT_CONNECT_PAD_HINT
+        L"TASTATUR & MUS", // MT_KBM_TITLE
+        L"AKTIVER TASTATUR / MUS", // MT_KBM_ENABLE
+        L"MUSEFØLSOMHED", // MT_KBM_SENS
+        L"MUSENS DØDZONE", // MT_KBM_DEAD
+        L"INVERTER MUS Y", // MT_KBM_INVERT
+        L"TILDEL TASTATUR", // MT_KBM_REMAP_KEYS
+        L"TILDEL MUS", // MT_KBM_REMAP_MOUSE
+        L"NULSTIL TASTATUR / MUS", // MT_KBM_RESET
+        L"TRYK PÅ EN TAST...", // MT_KBM_PRESS_KEY
+        L"TRYK PÅ EN MUSEKNAP...", // MT_KBM_PRESS_MOUSE
+        L"TASTATUR/MUS-TILDELING TIL (TILSLUT IGEN OM NØDV.)", // MT_KBM_MAP_ON
+        L"TASTATUR/MUS-TILDELING FRA", // MT_KBM_MAP_OFF
+        L"TEST AF ANALOG STICK", // MT_ANALOG_TITLE
+        L"VENSTRE STICK", // MT_ANALOG_LEFT
+        L"HØJRE STICK", // MT_ANALOG_RIGHT
+        L"BEVÆG STICKS OG TRIGGERE", // MT_ANALOG_HINT
+        L"DØDZONE", // MT_ANALOG_DZ
+        L"INDE", // MT_ANALOG_INSIDE
+        L"UDE", // MT_ANALOG_OUTSIDE
+        L"FØLG PRIKKEN (CIRKELTEST)", // MT_ANALOG_FOLLOW
+        L"CONTROLLER-UDSEENDE", // MT_LAYOUTS_TITLE
+        L"VENSTRE/HØJRE ELLER A: SKIFT DESIGN", // MT_LAYOUTS_HINT
+        L"MÅL SPRUNGET OVER (FRA)", // MT_REMAP_TARGET_OFF
+        L"MÅL NULSTILLET (AUTO)", // MT_REMAP_TARGET_AUTO
+        L"UNDTAGELSE FJERNET", // MT_EXC_REMOVED
+        L"SPIL UDELUKKET (EMULERING FRA)", // MT_EXC_ADDED
+        L"LISTE OPDATERET", // MT_LIST_UPDATED
+        L"HOLD START+BACK 2S: ANNULLER  |  VENT 8S: SPRING OVER", // MT_WIZ_HOLD_CANCEL
+        L"DS4/PS5 USB-LYD", // MT_DS4_AUDIO
+        L"VENSTRE STICK -> D-PAD (HITBOX)", // MT_REMAP_LS_TO_DPAD
+        L"VENSTRE STICK -> D-PAD TIL", // MT_TOAST_LS_DPAD_ON
+        L"VENSTRE STICK -> D-PAD FRA", // MT_TOAST_LS_DPAD_OFF
+        L"OPSÆTNINGSGUIDE / FULD INSTALLATION", // MT_INST_MENU_ITEM
+        L"OPSÆTNINGSGUIDE v6.1", // MT_INST_TITLE
+        L"1/5  VÆLG SPROG", // MT_INST_STEP_LANG
+        L"2/5  KONSOLTYPE", // MT_INST_STEP_HACK
+        L"3/5  KILDE & VALG", // MT_INST_STEP_OPTS
+        L"4/5  DASHLAUNCH-SLOTS", // MT_INST_STEP_SLOTS
+        L"5/5  INSTALLERER ANYLINK 360", // MT_INST_STEP_RUN
+        L"Vælg dit sprog for at starte opsætningen (skifter straks).", // MT_INST_LANG_HINT
+        L"RGH / JTAG / RGH3  (launch.ini på Hdd1:)", // MT_INST_HACK_RGH
+        L"ABadAvatar + XeUnshackle  (launch.ini på Usb0:)", // MT_INST_HACK_XE
+        L"Peer Pressure + pploader  (Eksperimentel)", // MT_INST_HACK_PP
+        L"INSTALLATIONSKILDE", // MT_INST_SRC
+        L"GITHUB (ONLINE)", // MT_INST_SRC_ONLINE
+        L"LOKALE FILER (OFFLINE)", // MT_INST_SRC_LOCAL
+        L"MÅLDREV", // MT_INST_DRIVE
+        L"AKTIVER USB-ETHERNET (1G / 100M)", // MT_INST_USB_ETH
+        L"PLUGIN-SLOT", // MT_INST_SLOT_LABEL
+        L"AUTO (FØRSTE FRIE)", // MT_INST_SLOT_AUTO
+        L"FJERN MARKEREDE PLUGINS", // MT_INST_RM_CONFLICTS
+        L"START INSTALLATION NU", // MT_INST_START_BTN
+        L"NÆSTE", // MT_INST_NEXT
+        L"VIDERE TIL MANAGER", // MT_INST_SKIP
+        L"GENSTART KONSOL", // MT_INST_REBOOT
+        L"PRØV IGEN", // MT_INST_RETRY
+        L"ÅBN MANAGER", // MT_INST_OPEN_MGR
+        L"FUNDET", // MT_INST_DETECTED_TAG
+        L"RGH / JTAG / RGH3: AnyLink360.xex og launch.ini installeres på Hdd1:.", // MT_INST_TIP_RGH
+        L"ABadAvatar + XeUnshackle: AnyLink360.xex på Hdd1:, launch.ini gemmes på Usb0:\\launch.ini.", // MT_INST_TIP_XE
+        L"Peer Pressure + pploader: AnyLink360.xex og pploader.ini lægges i Hdd1:\\PeerPressure\\.", // MT_INST_TIP_PP
+        L"Tidligere AnyLink-version fundet -> erstattes med den nyeste version.", // MT_INST_OLD_FOUND
+        L"Modstridende plugins fundet: gå op for at markere dem, der skal fjernes.", // MT_INST_CONFLICTS_FOUND
+        L"OPDATERING TILGÆNGELIG PÅ GITHUB", // MT_INST_UPD_TITLE
+        L"En nyere version af AnyLink 360 er tilgængelig. Installer nu eller vent til senere?", // MT_INST_UPD_BODY
+        L"INSTALLER OPDATERING NU", // MT_INST_UPD_NOW
+        L"SPRING OVER NU", // MT_INST_UPD_SKIP
+        L"FRI", // MT_INST_SLOT_FREE
+        L"KONFLIKT", // MT_INST_SLOT_CONFLICT
+        L"CLOUD GAMING-TILSTAND (GODSTIX/NEXUSPLAY)", // MT_CLOUD_MODE_LABEL
+        L"GENSTART PÅKRÆVET", // MT_CLOUD_MODE_RESTART
+        L"Cloud gaming-tilstand TIL. AmpJack og Bluetooth-lyd kan ikke bruges i denne tilstand. Genstart konsollen for at anvende.", // MT_CLOUD_MODE_ON
+        L"Cloud gaming-tilstand FRA. AmpJack og Bluetooth-lyd kan bruges igen. Genstart konsollen for at anvende.", // MT_CLOUD_MODE_OFF
+        L"INVERTER MUS X", // MT_KBM_INVERT_X
+        L"MUS TIL HØJRE STICK", // MT_KBM_MOUSE_TO_STICK
+        L"CLOUD-AFSLUTNINGSRETTELSER (EKSP.)", // MT_CLOUD_EXIT_FIX_LABEL
+        L"DIREKTE SIGTE (MOUSEHOOK)", // MT_KBM_MOUSEHOOK
+        L"TILFØJ AnyLink360.xex TIL Hdd:\\pploader.ini (Plugin1-5)", // MT_PLUGIN_MISSING_HINT_PP
+        L"PPLOADER INDLÆSTE IKKE AnyLink360.xex - SE manager.log", // MT_PLUGIN_PP_NOT_LOADED
+        L"TITLE ID", // MT_MH_TITLE_ID
+        L"KAMERA", // MT_MH_CAMERA
+        L"KAMERA FUNDET", // MT_MH_CAMERA_MATCHED
+        L"INTET KAMERA", // MT_MH_NO_CAMERA
+        L"TASTATUR/MUS-INPUT", // MT_MH_KBM_INPUT
+        L"KAMERALINJER", // MT_MH_CAMERA_LINES
+        L"SIDST BRUGT", // MT_MH_LAST_USE
+        L"OPDATER", // MT_MH_REFRESH
+        L"STATUS OPDATERET", // MT_MH_REFRESHED
+        L"ENHEDSRAPPORT", // MT_DEVREP_TITLE
+        L"OPRET", // MT_DEVREP_GENERATE
+        L"INGEN ENHEDER SET", // MT_DEVREP_EMPTY
+        L"TRYK PÅ KNAPPER PÅ ENHEDEN UNDER OPTAGELSEN", // MT_DEVREP_HINT
+        L"OPTAGER", // MT_DEVREP_CAPTURING
+        L"SKRIVER RAPPORT", // MT_DEVREP_WRITING
+        L"GEMT", // MT_DEVREP_SAVED
+        L"RAPPORT MISLYKKEDES", // MT_DEVREP_ERROR
+        L"IKKE I BRUG", // MT_DEVREP_UNUSED
+        L"FIRMWARE MANGLER", // MT_BT_FW_MISSING
+        L"AIC8800-FIRMWARE MANGLER. INSTALLER DEN FRA ANYLINK-PAKKEN", // MT_BT_FW_AIC_MISSING
+        L"AIC8800-FIRMWARE BESKADIGET. SLET AnyLink\\firmware\\aic8800 HVIS DU HAR DEN OG GENINSTALLER", // MT_BT_FW_AIC_CORRUPT
+        L"INDLÆSNING AF AIC8800-FIRMWARE FEJLEDE. TAG ADAPTEREN UD OG SÆT DEN I IGEN", // MT_BT_FW_AIC_FAILED
+        L"WI-FI: STARTER ADAPTEREN", // MT_WIFI_STARTING
+        L"WI-FI: AIC8800-FIRMWARE MANGLER. INSTALLER DEN FRA ANYLINK-PAKKEN", // MT_WIFI_FW_MISSING
+        L"WI-FI: AIC8800-FIRMWARE BESKADIGET. SLET AnyLink\\firmware\\aic8800 HVIS DU HAR DEN OG GENINSTALLER", // MT_WIFI_FW_CORRUPT
+        L"WI-FI: ADAPTERFEJL. TAG DEN UD OG SÆT DEN I IGEN", // MT_WIFI_ERROR
+        L"WI-FI: SØGER EFTER NETVÆRK", // MT_WIFI_SEARCHING
+        L"WI-FI: INTET GEMT NETVÆRK. VÆLG ET I WI-FI-MENUEN", // MT_WIFI_NO_NETWORK
+        L"WI-FI: FORBINDER", // MT_WIFI_CONNECTING
+        L"WI-FI: FORKERT ADGANGSKODE. ÅBN NETVÆRKET I WI-FI-MENUEN OG SKIFT DEN", // MT_WIFI_WRONG_KEY
+        L"WI-FI: GEMT NETVÆRK IKKE INDEN FOR RÆKKEVIDDE", // MT_WIFI_NOT_FOUND
+        L"WI-FI: NETVÆRKETS SIKKERHED SVARER IKKE TIL DET GEMTE ELLER UNDERSTØTTES IKKE", // MT_WIFI_SECURITY
+        L"WI-FI: FORBINDELSE TABT, PRØVER IGEN", // MT_WIFI_RETRYING
+        L"WI-FI: TILSLUTTET", // MT_WIFI_CONNECTED
+        L"WI-FI: ADAPTERFILER MANGLER ELLER ER BESKADIGET. GENINSTALLER ANYLINK ELLER KOPIER MAPPEN firmware IGEN", // MT_WIFI_FW_REPAIR
+        L"WI-FI: FRA", // MT_WIFI_OFF
+        L"WI-FI: VÆLG ET NETVÆRK. INGEN AF DE GEMTE FORBINDER AF SIG SELV", // MT_WIFI_PICK_NETWORK
+        L"WI-FI: INGEN DRIVER VIRKEDE MED DENNE ADAPTER. PRØV EN ANDEN USB-PORT OG GENSTART KONSOLLEN", // MT_WIFI_NO_DRIVER
+        L"WI-FI: IKKE NOK HUKOMMELSE, PRØVER SELV IGEN", // MT_WIFI_LOW_MEMORY
+        L"WI-FI", // MT_WIFI_TITLE
+        L"ADAPTER", // MT_WIFI_ADAPTER
+        L"LAND", // MT_WIFI_COUNTRY
+        L"GEMTE NETVÆRK", // MT_WIFI_SAVED_NETS
+        L"SØG EFTER NETVÆRK", // MT_WIFI_SCAN
+        L"SØGER...", // MT_WIFI_SCANNING
+        L"SKJULT NETVÆRK", // MT_WIFI_HIDDEN
+        L"ÅBENT", // MT_WIFI_OPEN
+        L"ERHVERV", // MT_WIFI_BUSINESS
+        L"FORBIND AUTOMATISK", // MT_WIFI_AUTOJOIN
+        L"SIKKERHED", // MT_WIFI_SECURITY_ROW
+        L"SKIFT ADGANGSKODE", // MT_WIFI_CHANGE_PASS
+        L"GLEM DETTE NETVÆRK", // MT_WIFI_FORGET
+        L"MANUEL", // MT_WIFI_MANUAL
+        L"SIGNAL", // MT_WIFI_SIGNAL
+        L"WI-FI: INGEN ADAPTER. TILSLUT EN KOMPATIBEL USB WI-FI-ADAPTER", // MT_WIFI_NO_ADAPTER
+        L"GENSTART KONSOLLEN FOR AT SLÅ WI-FI HELT TIL", // MT_WIFI_RESTART_ON
+        L"INGEN NETVÆRK FUNDET. FLYT ADAPTEREN TÆTTERE PÅ ROUTEREN OG SØG IGEN", // MT_WIFI_EMPTY
+        L"INGEN GEMTE NETVÆRK ENDNU. GÅ TILBAGE OG VÆLG ET FRA LISTEN", // MT_WIFI_EMPTY_SAVED
+        L"DET AKTIVE PLUGIN ER ÆLDRE END DENNE MANAGER OG HAR INGEN WI-FI-MENU. OPDATER DET I INDSTILLINGER OG GENSTART KONSOLLEN", // MT_WIFI_OLD_PLUGIN
+        L"LANDET BESTEMMER TILLADTE KANALER OG SENDESTYRKE. AUTO ER DET SIKRE VALG", // MT_WIFI_COUNTRY_HINT
+        L"LAND GEMT. GENSTART KONSOLLEN FOR AT ANVENDE DET", // MT_WIFI_COUNTRY_SAVED
+        L"SØGNING AFBRYDER FORBINDELSEN I NOGLE SEKUNDER", // MT_WIFI_SCAN_HINT
+        L"NETVÆRK GEMT. FORBINDER...", // MT_WIFI_JOINING
+        L"NETVÆRK GLEMT", // MT_WIFI_FORGOTTEN
+        L"DEN GEMTE ADGANGSKODE SLETTES. TRYK A IGEN FOR AT BEKRÆFTE", // MT_WIFI_FORGET_ASK
+        L"UGYLDIG ADGANGSKODE: 8 TIL 63 BOGSTAVER, TAL ELLER TEGN, UDEN ACCENTER", // MT_WIFI_BAD_PASS
+        L"UGYLDIGT NAVN: HØJST 32 TEGN", // MT_WIFI_BAD_SSID
+        L"KONSOLTASTATURET KUNNE IKKE ÅBNES. PRØV IGEN", // MT_WIFI_KB_FAIL
+        L"IKKE PLADS TIL FLERE NETVÆRK. GLEM ET FØRST", // MT_WIFI_FULL
+        L"DET LYKKEDES IKKE. PRØV IGEN OM NOGLE SEKUNDER", // MT_WIFI_FAILED
+        L"wifi.ini KUNNE IKKE GEMMES. TJEK FRI PLADS PÅ DREVET", // MT_WIFI_FILE_ERROR
+        L"DENNE ADAPTER HAR KUN ÉN DRIVER: DER ER INTET AT VÆLGE", // MT_WIFI_ONE_DRIVER
+        L"DEN DRIVER FEJLEDE ALLEREDE. GENSTART KONSOLLEN FOR AT PRØVE IGEN", // MT_WIFI_DRIVER_TRIED
+        L"DETTE NETVÆRK BRUGER GAMMEL SIKKERHED (WEP, WPA ELLER TKIP). SÆT ROUTEREN TIL WPA2 ELLER WPA3", // MT_WIFI_B_OLD
+        L"DETTE NETVÆRK KRÆVER WPA3, SOM DENNE ADAPTER IKKE UNDERSTØTTER. TILLAD WPA2 PÅ ROUTEREN", // MT_WIFI_B_WPA3
+        L"DENNE ROUTER BRUGER TIDLIG WPA3 (UDEN H2E). OPDATER DEN ELLER TILLAD WPA2", // MT_WIFI_B_H2E
+        L"DENNE TYPE NETVÆRK UNDERSTØTTES IKKE. KUN ÅBNE, WPA2- OG WPA3-HJEMMENETVÆRK VIRKER", // MT_WIFI_B_OTHER
+        L"Wi-Fi-adgangskode", // MT_WIFI_KB_PASS
+        L"8 til 63 tegn", // MT_WIFI_KB_PASS_HINT
+        L"8 til 63 tegn, eller tomt hvis der ingen kode er", // MT_WIFI_KB_PASS_OPEN
+        L"Netværksnavn", // MT_WIFI_KB_SSID
+        L"Præcis som på routeren, med store og små bogstaver", // MT_WIFI_KB_SSID_HINT
+        L"DIREKTE SIGTE-FØLSOMHED", // MT_MH_SENS
+        L"DIREKTE SIGTE: INVERTER X", // MT_MH_INVERT_X
+        L"DIREKTE SIGTE: INVERTER Y", // MT_MH_INVERT_Y
+        L"STATUS", // MT_MH_STATUS
+        L"YAW / PITCH", // MT_MH_ANGLES
+        L"AFVISTE SKRIVNINGER", // MT_MH_REJECTED
+        L"SIDSTE SPIL", // MT_MH_LAST_GAME
+        L"SIDSTE SPIL YAW / PITCH", // MT_MH_LAST_ANGLES
+        L"LINJER I KAMERAFIL", // MT_MH_FILE
+        L"IMPORTER FRA Usb0:\\", // MT_MH_IMPORT_USB
+        L"IMPORTER FRA Hdd1:\\", // MT_MH_IMPORT_HDD
+        L"NYE %u  UGYLDIGE %u  DUBLETTER %u  INGEN PLADS %u", // MT_MH_IMPORTED
+        L"FIL IKKE FUNDET", // MT_MH_NO_FILE
+        L"INGEN KAMERALINJER", // MT_MH_NO_LINES
+        L"KUNNE IKKE GEMME", // MT_MH_SAVE_FAIL
+        L"KAMERA AKTIVT", // MT_MHR_OK
+        L"INTET SPIL", // MT_MHR_NO_TITLE
+        L"INGEN LINJE FOR DETTE SPIL", // MT_MHR_NO_LINE
+        L"ANDEN VERSION ELLER STEMPEL", // MT_MHR_OTHER_BUILD
+        L"PROGRAMFIL KAN IKKE LÆSES", // MT_MHR_IDENTITY
+        L"UGYLDIG LINJE", // MT_MHR_BAD_LINE
+        L"ADRESSE AFVIST", // MT_MHR_ADDRESS
+        L"USTABIL POINTER", // MT_MHR_POINTER
+        L"USANDSYNLIG VÆRDI", // MT_MHR_VALUE
+        L"SKRIVNING BLOKERET", // MT_MHR_WRITE
+        L"TASTATUR/MUS INAKTIV", // MT_MHR_KBM_OFF
+        L"CLOUD-TILSTAND", // MT_MHR_CLOUD
+        L"FEJLSIKRET TILSTAND", // MT_MHR_SAFE
+        L"RAT / GUITARER / PEDALER", // MT_PERIPH_TITLE
+        L"ENHED", // MT_PERIPH_DEVICE
+        L"ENHEDSTYPE", // MT_PERIPH_TYPE
+        L"GAMEPAD", // MT_PERIPH_GAMEPAD
+        L"GUITAR", // MT_PERIPH_GUITAR
+        L"TROMMER", // MT_PERIPH_DRUMS
+        L"RAT", // MT_PERIPH_WHEEL
+        L"PEDALER", // MT_PERIPH_PEDALS
+        L"GEM FOR", // MT_PERIPH_SCOPE
+        L"ALLE SPIL", // MT_PERIPH_ALL_GAMES
+        L"STYRING", // MT_PERIPH_STEER
+        L"SPEEDER", // MT_PERIPH_ACCEL
+        L"BREMSE", // MT_PERIPH_BRAKE
+        L"KOBLING", // MT_PERIPH_CLUTCH
+        L"KOBLINGSUDGANG", // MT_PERIPH_CLUTCH_OUT
+        L"DØDZONE", // MT_PERIPH_DEADZONE
+        L"STYREFØLSOMHED", // MT_PERIPH_SENS
+        L"GEAR OP-KNAP (RB)", // MT_PERIPH_GEAR_UP
+        L"GEAR NED-KNAP (LB)", // MT_PERIPH_GEAR_DOWN
+        L"GEM", // MT_PERIPH_SAVE
+        L"SLET PROFIL", // MT_PERIPH_DELETE
+        L"INGEN USB / BT-CONTROLLER TILSLUTTET", // MT_PERIPH_NO_DEVICE
+        L"CENTRER RATTET ELLER SLIP PEDALEN, OG TRYK A", // MT_PERIPH_REST
+        L"DREJ HELT TIL BEGGE SIDER, OG TRYK A", // MT_PERIPH_MOVE_STEER
+        L"TRÆD PEDALEN HELT I BUND, OG TRYK A", // MT_PERIPH_MOVE_PEDAL
+        L"FOR LIDT BEVÆGELSE", // MT_PERIPH_NO_MOVE
+        L"PROFIL SLETTET", // MT_PERIPH_DELETED
+        L"IKKE GEMT", // MT_PERIPH_UNSAVED
+        L"Fundet", // MT_WLS_DETECTED
+        L"Firmware mangler", // MT_WLS_FW_MISSING
+        L"FW-fejl", // MT_WLS_FW_ERROR
+        L"Klar", // MT_READY_WORD
+        L"Ikke tilsluttet", // MT_NOT_CONNECTED
+        L"Ikke tilgængelig (kerne != 17559)", // MT_ENET_UNSUPPORTED
+        L"Hook-konflikt", // MT_ENET_HOOK
+        L"Venter på adapter", // MT_ENET_WAITING
+        L"Starter", // MT_ENET_INIT
+        L"Ingen forbindelse (intet kabel)", // MT_ENET_LINKDOWN
+        L"Tilsluttet", // MT_ENET_CONNECTED
+        L"Deaktiveret", // MT_ENET_DISABLED
+        L"HASTIGHEDSTEST", // MT_SPEEDTEST
+        L"Plugin ikke aktivt; lokale filer kontrolleret.", // MT_FW_LOCAL_ONLY
+        L"Plugin fandt standardfirmwaren.", // MT_FW_PLUGIN_OK
+        L"Plugin fandt ikke firmware på den sti.", // MT_FW_PLUGIN_NO
+        L"Vent på, at den igangværende handling afsluttes.", // MT_WAIT_OPERATION
+        L"DS4/DualSense USB-lyd TIL (tilslut controller igen).", // MT_DS4_ON
+        L"DS4/DualSense USB-lyd FRA (standard).", // MT_DS4_OFF
+        L"Genstart konsollen for at anvende USB-Ethernet", // MT_RESTART_USBETH
+        L"ANNULLER", // MT_CANCEL
+        L"TJEK PLUGIN", // MT_VERIFY_PLUGIN
+        L"INSTALLER PAKKE", // MT_INSTALL_PACK
+        L"PRØV IGEN", // MT_RETRY
+        L"START", // MT_START
+        L"HASTIGHEDSTEST FOR INTERNET", // MT_SPD_HEADER
+        L"Server", // MT_SPD_SERVER
+        L"PING (TCP)", // MT_SPD_PING
+        L"DOWNLOAD (HTTPS)", // MT_SPD_DOWNLOAD
+        L"MÅLER PING...", // MT_SPD_MEAS_PING
+        L"MÅLER DOWNLOAD...", // MT_SPD_MEAS_DL
+        L"FULDFØRT", // MT_SPD_COMPLETED
+        L"ANNULLERET", // MT_SPD_CANCELLED
+        L"FEJL", // MT_ERROR_WORD
+        L"Målinger", // MT_SPD_SAMPLES
+        L"Seneste", // MT_SPD_LAST
+        L"Hentet", // MT_SPD_DOWNLOADED
+        L"Status", // MT_PROGRESS
+        L"Snit", // MT_SPD_AVERAGE
+        L"Tryk A for at starte testen.", // MT_SPD_PRESS_A
+        L"GENSTART", // MT_RESTART_WORD
+        L"GENSTARTER", // MT_RESTARTING
+        L"EMULERING PR. SPIL", // MT_EXC_TITLE
+        L"OPDATER", // MT_UPDATE_TITLE
+        L"UDELUK / MEDTAG", // MT_EXC_TOGGLE
+        L"FJERN", // MT_REMOVE
+        L"OPDATER", // MT_REFRESH
+        L"TJEK", // MT_CHECK
+        L"VIBRATION", // MT_VIBRATION
+        L"IMPULS-TRIGGERE", // MT_IMPULSE
+        L"OPDATER (GITHUB)", // MT_CFG_UPDATE
+        L"FIRMWARE (GITHUB)", // MT_CFG_FIRMWARE
+        L"BEKRÆFT [A]", // MT_CONFIRM_A
+        L"[ALT + BT]", // MT_ALL_BT
+        L"GUITARTILSTAND: TIL", // MT_GUITAR_ON
+        L"GUITARTILSTAND: FRA", // MT_GUITAR_OFF
+        L"PROFIL GEMT", // MT_PROFILE_SAVED
+        L"PROFIL INDLÆST", // MT_PROFILE_LOADED
+        L"PROFIL SLETTET", // MT_PROFILE_DELETED
+        L"INGEN PROFIL", // MT_NO_PROFILE
+        L"MIK-MEDHØR TIL", // MT_MIC_MONITOR_ON
+        L"MIK-MEDHØR FRA", // MT_MIC_MONITOR_OFF
+        L"GUIDE-PANEL TIL", // MT_GUIDE_ON
+        L"GUIDE-PANEL FRA", // MT_GUIDE_OFF
+        L"PLUGIN INDLÆST, INTET IPC-SVAR", // MT_PS_NO_IPC
+        L"Opdater Manager og plugin, og genstart.", // MT_PS_NO_IPC_HINT
+        L"IKKE OPFØRT I INI", // MT_PS_NOT_LISTED
+        L"Tryk X for at reparere.", // MT_PS_NOT_LISTED_HINT
+        L"ALLE 5 SLOTS ER I BRUG", // MT_PS_SLOTS_BUSY
+        L"Frigør ét slot i ini-filen, og reparer.", // MT_PS_SLOTS_BUSY_HINT
+        L"OPFØRT, MEN .XEX MANGLER", // MT_PS_XEX_MISSING
+        L"OPFØRT, IKKE INDLÆST", // MT_PS_NOT_LOADED
+        L"Genstart. Stadig fra: tjek DashLaunch eller variant.", // MT_PS_NOT_LOADED_DL
+        L"Kør XeUnShackle igen, og åbn derefter Manager.", // MT_PS_NOT_LOADED_XE
+        L"Kør Peer Pressure + pploader igen.", // MT_PS_NOT_LOADED_PP
+        L"REPARER", // MT_REPAIR
+        L"REPARER PLUGIN", // MT_CFG_REPAIR
+        L"Forbereder installation...", // MT_IMSG_START
+        L"Henter og kontrollerer plugin...", // MT_IMSG_PLUGIN
+        L"Gemmer Manager og indstillinger...", // MT_IMSG_FINAL
+        L"Lager ikke tilgængeligt eller skrivebeskyttet. Intet ændret.", // MT_IERR_STORAGE
+        L"Kan ikke læse ini sikkert. Intet ændret.", // MT_IERR_INI_READ
+        L"Det slot bruges af et andet plugin. Vælg et andet.", // MT_IERR_SLOT_FOREIGN
+        L"Alle 5 slots er optaget. Frigør ét og prøv igen.", // MT_IERR_SLOTS_FULL
+        L"Plugin-fil ikke fundet. Intet ændret.", // MT_IERR_SOURCE
+        L"Plugin-fil beskadiget. Intet ændret.", // MT_IERR_DAMAGED
+        L"Filen er til en anden variant. Intet ændret.", // MT_IERR_VARIANT
+        L"Kunne ikke kopiere plugin (disk fuld?). Tidligere beholdt.", // MT_IERR_XEX_WRITE
+        L"Plugin kopieret, men ini blev ikke ændret. Prøv igen.", // MT_IERR_INI_WRITE
+        L"Gendannelse mislykkedes: brug .bak-filen ved siden af.", // MT_IERR_RESTORE
+        L"Installationsfejl. Se Manager-loggen.", // MT_IERR_OTHER
+        L"Færdig. Tryk A for at genstarte konsollen.", // MT_IDONE
+        L"Færdig, men denne pakke mangler nogle filer. Brug Opdater for at fuldføre.", // MT_IDONE_MISSING
+        L"FEJLRAPPORT (QR)", // MT_REPORT_TITLE
+        L"Intet sendes. Scan koden eller kopier report.txt.", // MT_REPORT_HINT
+        L"Gemt: Apps\\AnyLink 360\\report.txt", // MT_REPORT_SAVED
+        L"Kunne ikke gemme report.txt", // MT_REPORT_SAVE_FAIL
+        L"Teksten er for lang til QR. Brug report.txt.", // MT_REPORT_NO_QR
+        L"SØG EFTER OPDATERINGER VED START", // MT_CFG_UPDATE_CHECK
+        L"TEKNISKE INDSTILLINGER", // MT_CFG_ADV_HDR
+        L"Skift kun hvis du bliver bedt om det. Standard er sikker.", // MT_ADV_WARN
+        L"BLE KEEPALIVE", // MT_ADV_BLE_KEEPALIVE
+        L"BT-TRÅD PR. HÆNDELSE", // MT_ADV_BT_WORKER
+        L"SWITCH PRO MINIMAL START", // MT_ADV_SWITCH_INIT
+        L"DETALJERET DIAGNOSTIK", // MT_ADV_DIAG
+        L"SIKKER CLOUD-AFSLUTNING (PAUSE HOOKS)", // MT_ADV_CLOUD_EXIT
+        L"Kunne ikke ændre indstillingen.", // MT_FLAG_FAIL
+        L"BT/HID/lyd virker fortsat; kun USB-Ethernet er fra (%s).", // MT_ENET_D_CONFLICT
+        L"Kræver kerne 17559 og gyldige signaturer; intet patchet.", // MT_ENET_D_UNSUPPORTED
+        L"Tilslut en kompatibel ASIX/RTL8153 USB-adapter.", // MT_ENET_D_WAITING
+        L"Starter USB-Ethernet-adapter...", // MT_ENET_D_INIT
+        L"Adapter klar; tilslut Ethernet-kablet.", // MT_ENET_D_LINKDOWN
+        L"Genstart konsollen for at anvende ændringen.", // MT_ENET_D_RESTART
+        L"Slå USB-ETHERNET (17559) til i Indstillinger og genstart.", // MT_ENET_D_ENABLE
+        L"Kunne ikke starte download af firmware.", // MT_FW_START_FAIL
+        L"UKENDT", // MT_UPD_UNKNOWN
+        L"Klar til at søge efter opdateringer.", // MT_UPD_READY
+        L"FIRMWARE: GitHub Releases", // MT_FWS_SOURCE
+        L"FILER", // MT_FWS_FILES
+        L"MANGLER", // MT_FWS_MISSING
+        L"PRÆCIS STI", // MT_FWS_PATH
+        L"PLUGIN: INAKTIVT (genstart for at indlæse firmware)", // MT_FWS_NOT_ACTIVE
+        L"PLUGIN: FUNDET", // MT_FWS_DETECTED
+        L"PLUGIN: INGEN BT-ADAPTER (installer pakken og sæt donglen i)", // MT_FWS_NO_ADAPTER
+        L"PLUGIN: IKKE FUNDET (tjek sti/drev)", // MT_FWS_NOT_DETECTED
+        L"PLUGIN: tryk [X] for at tjekke nu.", // MT_FWS_PRESS_X
+        L"Tryk [A] for at installere pakken eller [X] for at tjekke.", // MT_FWS_PRESS_A
+        L"Kun frit distribuerbar firmware (Realtek/Broadcom/Intel/MTK). Xbox Wireless Adapter sættes op med PC-installationsprogrammet.", // MT_FWS_REDIST
+        L"MUS %s", // MT_KBM_MOUSE_AXIS
+        L"UDGLATNING", // MT_KBM_SMOOTHING
+        L"PROFIL TITLEID", // MT_KBM_PROFILE_ID
+        L"NY", // MT_KBM_NEW
+        L"GEM / KOPIER", // MT_KBM_SAVE_PROFILE
+        L"INDLÆS PROFIL", // MT_KBM_LOAD_PROFILE
+        L"SLET PROFIL", // MT_KBM_DELETE_PROFILE
+        L"GUITARTILSTAND", // MT_GUITAR_LABEL
+        L"EMULERING FRA", // MT_EMU_OFF
+        L"RB4-GUITAR: EFFEKTER", // MT_RB4_PICKUP
+        L"RB4-GUITAR: TYPE", // MT_RB4_SUBTYPE
+        L"RB4-GUITAR: VIP TIL", // MT_RB4_TILT_ON
+        L"RB4-GUITAR: VIP FRA", // MT_RB4_TILT_OFF
+        L"Annulleret", // MT_M_CANCELLED
+        L"Ukendt fejl", // MT_M_UNKNOWN_ERROR
+        L"netværks-/TLS-fejl", // MT_M_NET_ERROR
+        L"%s er tom", // MT_M_FILE_EMPTY
+        L"%s er tom eller for stor", // MT_M_FILE_EMPTY_BIG
+        L"%s: ugyldigt felt: %s", // MT_M_FIELD_INVALID
+        L"%s: manglende felt: %s", // MT_M_FIELD_MISSING
+        L"%s: %s", // MT_M_PREFIXED
+        L"Ugyldig firmwarepakke", // MT_M_PACK_INVALID
+        L"Firmwarepakken er for lille eller for stor", // MT_M_PACK_SIZE_RANGE
+        L"Kunne ikke læse firmwarepakken", // MT_M_PACK_READ
+        L"Firmwarepakken er ufuldstændig (%s)", // MT_M_PACK_TRUNCATED
+        L"filhoved", // MT_M_PART_HEADER
+        L"filnavn", // MT_M_PART_NAME
+        L"filstørrelse", // MT_M_PART_LENGTH
+        L"Firmwarepakken er ufuldstændig eller indeholder en for stor fil", // MT_M_PACK_TRUNC_BIG
+        L"Filen er ikke en AnyLink-firmwarepakke", // MT_M_PACK_MAGIC
+        L"Ikke-understøttet pakkeversion: %lu", // MT_M_PACK_VERSION
+        L"Pakken har et ugyldigt antal filer", // MT_M_PACK_COUNT
+        L"Pakken har %lu filer; firmware.txt forventede %lu", // MT_M_PACK_COUNT_DIFF
+        L"Pakken indeholder et ikke-tilladt filnavn", // MT_M_PACK_NAME_BAD
+        L"Pakken indeholder en dubletfil", // MT_M_PACK_DUP
+        L"Pakken har ekstra data til sidst", // MT_M_PACK_EXTRA
+        L"Kunne ikke åbne den hentede pakke", // MT_M_PACK_OPEN
+        L"Kunne ikke læse pakkens størrelse", // MT_M_PACK_SIZE_READ
+        L"Ugyldig pakkestørrelse", // MT_M_PACK_SIZE_BAD
+        L"Stien er for lang", // MT_M_PATH_LONG
+        L"Kunne ikke læse %s fra pakken", // MT_M_PACK_READ_FILE
+        L"Kunne ikke skrive %s", // MT_M_WRITE_FILE
+        L"Kunne ikke oprette midlertidig fil", // MT_M_TEMP_CREATE
+        L"Kunne ikke færdiggøre skrivning af den hentede fil", // MT_M_TEMP_CLOSE
+        L"Download af %s: %s", // MT_M_DOWNLOAD_OF
+        L"Forkert SHA256 for %s", // MT_M_SHA_BAD
+        L"Kunne ikke klargøre mappen %s", // MT_M_PREPARE_DIR
+        L"Tjekker firmware.txt på GitHub Releases...", // MT_M_FW_CHECKING
+        L"Henter %s...", // MT_M_DOWNLOADING
+        L"Tjekker SHA256 og udpakker...", // MT_M_FW_VERIFYING
+        L"Pakkestørrelsen svarer ikke til firmware.txt", // MT_M_FW_SIZE_DIFF
+        L"Installerer %lu firmwarefiler...", // MT_M_FW_INSTALLING
+        L"Firmware opdateret (%lu filer). Genstart konsollen for at indlæse den.", // MT_M_FW_DONE
+        L"Klar til at hente firmwarepakken fra GitHub Releases.", // MT_M_FW_READY
+        L"Starter download af firmwarepakke...", // MT_M_FW_STARTING
+        L"Kunne ikke starte baggrundsopgaven", // MT_M_THREAD_FAIL
+        L"Adressen bruger ikke HTTPS", // MT_M_URL_NOT_HTTPS
+        L"Ugyldigt servernavn", // MT_M_HOST_BAD
+        L"Ugyldig port", // MT_M_PORT_BAD
+        L"Adressen er for lang", // MT_M_URL_LONG
+        L"Adressen er tom", // MT_M_URL_EMPTY
+        L"DNS kunne ikke finde %s", // MT_M_DNS_FAIL
+        L"Intet DNS-svar for %s", // MT_M_DNS_NO_REPLY
+        L"Kunne ikke indlæse certifikatet %s", // MT_M_CERT_FAIL
+        L"Downloaden er for stor", // MT_M_DL_TOO_BIG
+        L"Versionsfilen er for stor", // MT_M_LIST_TOO_BIG
+        L"Kunne ikke skrive filen", // MT_M_WRITE_FAIL
+        L"Kunne ikke klargøre TLS-forbindelsen", // MT_M_TLS_INIT
+        L"%s kunne ikke forbinde til %s", // MT_M_CONNECT_FAIL
+        L"%s kunne ikke forbinde til %s: %s", // MT_M_CONNECT_FAIL_WHY
+        L"TLS-forhandling med %s mislykkedes: %s", // MT_M_TLS_HANDSHAKE
+        L"HTTP-forespørgslen er for lang", // MT_M_REQ_LONG
+        L"TLS kunne ikke sende forespørgslen%s%s", // MT_M_TLS_SEND
+        L"TLS kunne ikke læse svaret%s%s", // MT_M_TLS_READ
+        L"TLS afbrød downloaden%s%s", // MT_M_TLS_CUT
+        L"HTTP-svaret er ufuldstændigt", // MT_M_HTTP_INCOMPLETE
+        L"Ugyldigt HTTP-svar", // MT_M_HTTP_BAD
+        L"Serveren sendte en ugyldig filstørrelse", // MT_M_HTTP_LENGTH
+        L"Serveren svarede i et ikke-understøttet format (chunked)", // MT_M_HTTP_CHUNKED
+        L"Serveren viderestillede uden at angive en adresse", // MT_M_REDIR_NO_LOC
+        L"Den viderestillede adresse er for lang", // MT_M_REDIR_LONG
+        L"For mange viderestillinger", // MT_M_REDIR_MANY
+        L"Kunne ikke følge viderestillingen", // MT_M_REDIR_BAD
+        L"Viderestillingen bruger ikke HTTPS", // MT_M_REDIR_NOT_HTTPS
+        L"Ufuldstændig download (%lu/%lu bytes)", // MT_M_DL_INCOMPLETE
+        L"Ugyldig downloadplacering", // MT_M_DEST_BAD
+        L"Den hentede fil har forkert SHA256; intet blev ændret", // MT_M_SHA_UNTOUCHED
+        L"Kunne ikke erstatte %s (%s)", // MT_M_REPLACE_FAIL
+        L"Tjekker GitHub Releases...", // MT_M_UPD_CHECKING
+        L"Plugin ikke fundet. Slå AnyLink til eller tjek launch.ini.", // MT_M_UPD_NO_PLUGIN
+        L"Konsoltypen er uklar. Vælg den i KONSOLTYPE: RGH/JTAG, XeUnshackle eller Peer Pressure.", // MT_M_UPD_NO_VARIANT
+        L"Du har allerede den nyeste version (v%s)", // MT_M_UPD_LATEST
+        L"Kunne ikke forberede genstart af Manager", // MT_M_UPD_RELAUNCH_FAIL
+        L"Intern fejl i opdateringen", // MT_M_UPD_INTERNAL
+        L"Starter opdateringen...", // MT_M_UPD_STARTING
+        L"Kunne ikke starte den opdaterede Manager", // MT_M_UPD_LAUNCH_FAIL
+        L"Opdateringen af Manager blev ikke fuldført", // MT_M_UPD_STATE_BAD
+        L"Klar til at måle ping og HTTPS-download.", // MT_M_SPD_READY
+        L"Måler forsinkelse (TCP-ping, 3 målinger)...", // MT_M_SPD_PING
+        L"Måler downloadhastighed (HTTPS)...", // MT_M_SPD_DOWN
+        L"Ping til %s mislykkedes: %s", // MT_M_SPD_PING_FAIL
+        L"%s mislykkedes (%d)", // MT_M_CALL_FAIL
+        L"Ugyldig IP-adresse %s", // MT_M_IP_BAD
+        L"Downloaden var for kort (%llu bytes)", // MT_M_SPD_SHORT
+        L"Kunne ikke starte netværket", // MT_M_NET_INIT
+        L"Fejl under testen (0x%08X)", // MT_M_SPD_EXCEPTION
+        L"Test annulleret.", // MT_M_SPD_CANCELLED
+        L"Testen mislykkedes", // MT_M_SPD_FAILED
+        L"Ping: %lu ms / Download: %lu.%02lu Mbps", // MT_M_SPD_RESULT
+        L"Starter hastighedstest...", // MT_M_SPD_STARTING
+        L"STEREO", // MT_STEREO
+        L"MIK", // MT_MIC_TAG
+        L"MIK-TEST", // MT_MIC_TAG_TEST
+        L"UD V", // MT_VU_OUT_L
+        L"UD H", // MT_VU_OUT_R
+        L"MIK-MEDHØR", // MT_MIC_MONITOR
+        L"OP", // MT_DIR_UP
+        L"NED", // MT_DIR_DOWN
+        L"VENSTRE", // MT_DIR_LEFT
+        L"HØJRE", // MT_DIR_RIGHT
+        L"D-PAD OP", // MT_DPAD_UP
+        L"D-PAD NED", // MT_DPAD_DOWN
+        L"D-PAD VENSTRE", // MT_DPAD_LEFT
+        L"D-PAD HØJRE", // MT_DPAD_RIGHT
+        L"D-PAD", // MT_DPAD
+        L"MELLEMRUM", // MT_KEY_SPACE
+        L"GUIDE", // MT_GUIDE_BTN
+        L"STICK", // MT_STICK
+        L"STICK L", // MT_STICK_L
+        L"STICK R", // MT_STICK_R
+        L"KNAPPER", // MT_FACE_BUTTONS
+        L"HOME / OPTAG", // MT_HOME_CAPTURE
+        L"C-KNAPPER", // MT_C_BUTTONS
+        L"SKYDER", // MT_AXIS_SLIDER
+        L"DREJEKNAP", // MT_AXIS_DIAL
+        L"FORVALG", // MT_KBM_PRESET
+        L"Skydespil", // MT_PRESET_SHOOTER
+        L"Klassisk", // MT_PRESET_CLASSIC
+        L"Tilpasset", // MT_PRESET_CUSTOM
+        L"Xenia Standard (ingen profil)", // MT_KBM_NO_PROFILE
+        L"Y inverteret", // MT_KBM_Y_INVERTED
+        L"Y normal", // MT_KBM_Y_NORMAL
+        L"Som standard emuleres ALLE controllere som Xbox 360. A = udeluk/medtag, X = fjern, Y = opdater.", // MT_EXC_HINT
+        L"UNDTAGELSER (emulering FRA) / SETE TITLER", // MT_EXC_HEADER
+        L"Ingen titler endnu. Start en app én gang med aktivt plugin og tryk Y.", // MT_EXC_EMPTY
+        L"SET", // MT_EXC_SEEN
+        L"titler: %u", // MT_EXC_COUNT
+        L"HURTIGPANEL I GUIDE", // MT_GUIDE_PANEL
+        L"INGEN ADAPTER", // MT_BTS_NO_ADAPTER
+        L"STARTER: adapter tilsluttet", // MT_BTS_ATTACHED
+        L"FEJL: kunne ikke gendanne adapteren", // MT_BTS_RECOVERY_FAIL
+        L"STARTER: genindlæser adapteren", // MT_BTS_RECOVERY
+        L"STARTER: adapteren svarer ikke", // MT_BTS_INIT_FAIL
+        L"FIRMWARE FEJLEDE: %s", // MT_BTS_FW_FAILED
+        L"FIRMWARE MANGLER: %s", // MT_BTS_FW_MISSING
+        L"FIRMWARE BESKADIGET: %s", // MT_BTS_FW_CORRUPT
+        L"STARTER: indlæser firmware", // MT_BTS_FW_SENDING
+        L"AICSemi-adapter i lagertilstand (tag den ud, og sæt den i igen)", // MT_BTS_AIC_STORAGE
+        L"kunne ikke åbne %s", // MT_BTR_OPEN
+        L"kunne ikke indlæse %s", // MT_BTR_LOAD
+        L"beskadiget fil: %s", // MT_BTR_BAD_FILE
+        L"ikke fundet i %s (%s)", // MT_BTR_NOT_FOUND
+        L"firmware kører allerede", // MT_BTR_ACTIVE
+        L"intet svar på %s", // MT_BTR_NO_REPLY
+        L"ingen kendt firmware til denne chip (%s)", // MT_BTR_NO_MAP
+        L"gendannelse mislykkedes; venter 30 s", // MT_BTR_WAIT
+        L"firmware indlæses igen", // MT_BTR_RELOAD
+        L"3 af 3 forsøg brugt; ikke flere USB-nulstillinger", // MT_BTR_EXHAUSTED
+        L"CD-/lagertilstand; tilstandsskift er slået fra eller opbrugt", // MT_BTR_STORAGE
+        L"timeout ved USB-afsendelse (%s)", // MT_BTE_TIMEOUT
+        L"USB-afsendelse mislykkedes (%s)", // MT_BTE_SEND
+        L"USB-fejl på adapter (%s)", // MT_BTE_ADAPTER
+        L"lyd stoppet efter 20 USB-fejl (%s)", // MT_BTE_STOPPED
+        L"HID-driver i konflikt: %s. Fjern den fra %s og genstart.", // MT_HID_CONFLICT
+        L"XeUnshackle: UsbdSecPatch er aktiv (kompatibel).", // MT_HID_XEUNSHACKLE
+        L"Ingen HID-drivere i konflikt.", // MT_HID_NO_CONFLICT
+        L"STARTER: firmware indlæst", // MT_BTS_FW_LOADED
+        L"STARTER: ingen firmware nødvendig", // MT_BTS_FW_NONE
+        L"FEJL: adapteren svarer ikke (3/3)", // MT_BTS_NO_ANSWER
+        L"FEJL: adapteren kunne ikke starte", // MT_BTS_HCI_FAIL
+        L"adapteren kunne ikke åbnes", // MT_BTR_NO_OPEN
+        L"ingen højhastigheds-USB; prøv en anden port eller uden hub", // MT_BTR_SLOW_PORT
+        L"firmwaren startede, men Bluetooth dukkede ikke op", // MT_BTR_NO_BT
+        L"firmwaren startede ikke", // MT_BTR_NO_START
+        L"ikke flere forsøg; genstart konsollen", // MT_BTR_USED_UP
+        L"ikke nok hukommelse", // MT_BTR_MEMORY
+        L"denne chipversion understøttes ikke", // MT_BTR_CHIP
+        L"installer AnyLink-firmwaren og tilslut igen", // MT_BTR_COPY
+        L"MULIG KONFLIKT", // MT_INST_SLOT_WARN
+        L"ANYLINK TILPASSER SIG", // MT_INST_SLOT_YIELD
+        L"KOMPATIBEL", // MT_INST_SLOT_OK
+        L"pploader.ini på USB-drevet bruges og skjuler den på harddisken.", // MT_INST_USB_INI
+        L"Sikker start efter fejlede opstarter", // MT_SB_LABEL
+        L"AUTOMATISK", // MT_SB_AUTO
+        L"ALTID MINIMAL", // MT_SB_ALWAYS
+        L"Gør næste start normal", // MT_SB_CLEAR
+        L"Næste start bliver normal. Genstart konsollen.", // MT_SB_CLEARED
+        L"Uafsluttede opstarter i træk: %u", // MT_SB_NORMAL
+        L"Minimal start: tidligere opstarter stoppede ved: %s", // MT_SB_FAILED
+        L"Minimal start fordi denne indstilling kræver det.", // MT_SB_FORCED
+        L"ikke registreret", // MT_SBP_UNKNOWN
+        L"indstillingsfiler", // MT_SBP_SETTINGS
+        L"kerne-patches", // MT_SBP_KERNEL
+        L"netværk", // MT_SBP_NETWORK
+        L"trådløst headset (AmpJack)", // MT_SBP_AMPJACK
+        L"USB og Bluetooth", // MT_SBP_USB
+        L"virtuel controller", // MT_SBP_PADS
+        L"Guide-panel", // MT_SBP_GUIDE
+        L"lydoptagelse", // MT_SBP_AUDIO
+        L"tale", // MT_SBP_VOICE
+        L"første sekunder efter start", // MT_SBP_FIRST_SECONDS
+        L"XeUnshackle USB-patchen er ikke aktiv. Kør XeUnshackle igen.", // MT_HID_SEC_MISSING
+        L"WII, GAMECUBE OG TILDELING", // MT_PADS_TITLE
+        L"AKTIV TILDELING", // MT_PADS_SOURCE
+        L"INDBYGGET", // MT_PADS_SRC_PARSER
+        L"LISTE OVER KENDTE PADS", // MT_PADS_SRC_BASE
+        L"DIN", // MT_PADS_SRC_USER
+        L"DIN, DETTE SPIL", // MT_PADS_SRC_GAME
+        L"NULSTIL DENNE CONTROLLERS TILDELING", // MT_PADS_RESET
+        L"TILDELING NULSTILLET", // MT_PADS_RESET_DONE
+        L"WII / GAMECUBE-TILSTAND", // MT_PADS_MODE
+        L"EMULATOR", // MT_PADS_EMULATOR
+        L"WII REMOTE-RETNING", // MT_PADS_ORIENT
+        L"LODRET", // MT_PADS_VERTICAL
+        L"VANDRET", // MT_PADS_HORIZONTAL
+        L"RYST TRÆKKER PÅ", // MT_PADS_SHAKE
+        L"KRAFT TIL RYST", // MT_PADS_SHAKE_LEVEL
+        L"HÆLDNING STYRER STICK", // MT_PADS_TILT
+        L"OMVENDT", // MT_PADS_INVERTED
+        L"RYST I EMULATORER", // MT_PADS_EMU_SHAKE
+        L"BRUG LISTE OVER KENDTE PADS", // MT_PADS_BASE
+        L"BESKED VED NY CONTROLLER", // MT_PADS_NOTICE
+        L"AUTO: emulatortilstand kun i emulatorer AnyLink kender. Andre controllere ændres ikke.", // MT_PADS_HINT_MODE
+        L"Xbox 360 læser ikke bevægelse: AnyLink laver den om til en knap eller en stick.", // MT_PADS_HINT_MOTION
+        L"OPDATER ALT", // MT_SET_ROW_ALL
+        L"KONSOLTYPE", // MT_SET_ROW_HACK
+        L"KANAL", // MT_SET_ROW_CHANNEL
+        L"DASHBOARD", // MT_SET_ROW_DASH
+        L"INSTALLER EN ÆLDRE VERSION", // MT_SET_ROW_OLDER
+        L"GÅ TILBAGE TIL FORRIGE VERSION", // MT_SET_ROW_BACK
+        L"AUTOMATISK", // MT_SET_AUTO
+        L"ANDET", // MT_SET_OTHER
+        L"STABIL", // MT_SET_STABLE
+        L"TEST", // MT_SET_TEST
+        L"BEKRÆFT", // MT_SET_ACCEPT
+        L"Tryk A igen for at bruge det alligevel.", // MT_SET_AGAIN
+        L"Denne konsol ligner %s (%s), og du valgte %s. Med forkert type indlæses AnyLink ikke. Bekræft kun hvis du er sikker.", // MT_SET_HACK_WARN
+        L"Fundet: %s (%s)", // MT_SET_FOUND
+        L"Coverbillederne kopieres, når Aurora har føjet AnyLink 360 Manager til sin liste.", // MT_SET_DASH_AURORA
+        L"Dette dashboard har ingen dokumenteret billedmappe: der skrives intet til det.", // MT_SET_DASH_NONE
+        L"ANYLINK 360 ER UFULDSTÆNDIG", // MT_SET_FIX_TITLE
+        L"Nogle filer mangler eller er fra en anden version. Hent dem nu?", // MT_SET_FIX_BODY
+        L"Fra v%s til v%s (%s), ca. %s MB. Plugin, Manager, firmware og resten skiftes samlet, og den nuværende version gemmes som backup.", // MT_M_SET_NEW
+        L"Denne er ÆLDRE: fra v%s til v%s (%s), ca. %s MB. Nyere indstillinger kan blive ignoreret. Den nuværende version gemmes som backup. Installer den?", // MT_M_SET_DOWN_ASK
+        L"Du har v%s, men nogle filer mangler eller er fra en anden version. Fuldfør den nu (ca. %s MB)?", // MT_M_SET_FIX
+        L"Den udgivne version (v%s) er ældre end din. Intet ændres.", // MT_M_SET_OLDER
+        L"v%s er en testversion. Vælg testkanalen for at installere den.", // MT_M_SET_IS_TEST
+        L"v%s kan ikke installeres direkte over din version. Brug PC-installationsprogrammet.", // MT_M_SET_TOO_OLD
+        L"Den udgivelse mangler filliste (update_manifest.json) og kan ikke installeres sikkert. Intet ændret.", // MT_M_SET_NO_LIST
+        L"Nogle filer fra v%s mangler, men den version er ikke udgivet. Brug dens pakke eller PC-installationsprogrammet.", // MT_M_SET_NOT_PUBLISHED
+        L"Udgivelsens data stemmer ikke (%s). Intet ændret.", // MT_M_SET_BAD_LIST
+        L"Udgivelsens signatur er ugyldig. Intet ændret.", // MT_M_SET_BAD_SIG
+        L"En fil er beskadiget eller ufuldstændig: %s. Intet ændret.", // MT_M_SET_SOURCE
+        L"Kunne ikke skrive %s (disk fuld eller fjernet?). Den installerede version er urørt.", // MT_M_SET_WRITE
+        L"Ikke nok fri plads på %s. Intet ændret.", // MT_M_SET_SPACE
+        L"Installationen blev ikke fuldført, og forrige version er tilbage (%s).", // MT_M_SET_UNDONE
+        L"Ikke alt kunne gendannes (%s). Sluk ikke konsollen: åbn Manager igen, eller brug PC-installationsprogrammet.", // MT_M_SET_BROKEN
+        L"Alt er på v%s. Genstart konsollen for at indlæse den.", // MT_M_SET_DONE
+        L"Tilbage på v%s. Genstart konsollen for at indlæse den.", // MT_M_SET_WENT_BACK
+        L"Tilbage på v%s. Dine senere ændringer i launch.ini eller pploader.ini er bevaret; højst AnyLink-linjen blev ændret. Genstart konsollen.", // MT_M_SET_BACK_KEPT
+        L"Tilbage på v%s. Din ændrede launch.ini eller pploader.ini kunne ikke tilpasses: den er gemt ved siden af som .bak, og den tidligere er tilbage. Genstart konsollen.", // MT_M_SET_BACK_SAVED
+        L"Et drev brugt af denne installation mangler (f.eks. USB). Tilslut det og prøv igen. Intet ændret.", // MT_M_SET_NO_DRIVE
+        L"Der findes ingen komplet kopi af en tidligere version.", // MT_M_SET_NO_BACK
+        L"Gå tilbage til v%s? Dine indstillinger, tildelinger og parrede enheder bevares. Manager åbner igen, og konsollen skal genstartes.", // MT_M_SET_BACK_ASK
+        L"Henter og kontrollerer: %s", // MT_M_SET_DOWNLOADING
+        L"Installerer v%s. Sluk ikke konsollen.", // MT_M_SET_APPLYING
+        L"Manager åbner igen for at afslutte.", // MT_M_SET_RELAUNCH
+        L"Den ventende installation kunne ikke fuldføres og blev annulleret. Den installerede version er urørt.", // MT_M_SET_JOB_FAIL
+        L"Vælg version med venstre og højre, og tryk A.", // MT_M_SET_PICK
+        L"Der er ingen ældre udgivne versioner.", // MT_M_SET_NO_OLDER
+        L"Pluginet i denne pakke er fra en anden version. Intet ændret. Kopier hele pakken igen.", // MT_IERR_MIXED
+        L"TILDELINGSGUIDE", // MT_PADWIZ_TITLE
+        L"TYPE", // MT_PADWIZ_KIND
+        L"GAMEPAD", // MT_PADWIZ_K_PAD
+        L"GUITAR", // MT_PADWIZ_K_GUITAR
+        L"TROMMER", // MT_PADWIZ_K_DRUMS
+        L"RAT", // MT_PADWIZ_K_WHEEL
+        L"ARCADE-STICK", // MT_PADWIZ_K_STICK
+        L"DENNE MODEL", // MT_PADWIZ_S_MODEL
+        L"DENNE MODEL, KUN %s", // MT_PADWIZ_S_BUS
+        L"KUN DENNE", // MT_PADWIZ_S_ONE
+        L"SPIL", // MT_PADWIZ_GAME
+        L"TRYK PÅ HVER KNAP", // MT_PADWIZ_START
+        L"EKSPORTER TIL RETROBAT", // MT_PADWIZ_EXPORT
+        L"SLET DENNE TILDELING", // MT_PADWIZ_DELETE
+        L"[A IGEN]", // MT_PADWIZ_SURE
+        L"Tryk på hver knap som vist på tegningen. Intet gemmes før til sidst.", // MT_PADWIZ_HINT
+        L"Denne controller har allerede en mere specifik tildeling. Slet den for at gemme for flere controllere.", // MT_PADWIZ_SCOPE_HINT
+        L"Slip alt og lad controlleren ligge stille. Hvis intet sker, tryk og slip en vilkårlig knap.", // MT_PADWIZ_REST
+        L"TRYK OG SLIP", // MT_PADWIZ_PRESS
+        L"Hold 1 s: spring over", // MT_PADWIZ_HELP_SKIP
+        L"Hold to knapper 1 s: tilbage", // MT_PADWIZ_HELP_BACK
+        L"Hold to knapper 3 s: annuller", // MT_PADWIZ_HELP_CANCEL
+        L"Med anden controller: X spring over, Y tilbage, B annuller", // MT_PADWIZ_HELP_OTHER
+        L"Du kan trykke på to knapper samtidig.", // MT_PADWIZ_PAIR
+        L"Allerede brugt af: %s", // MT_PADWIZ_USED
+        L"TEST CONTROLLEREN", // MT_PADWIZ_REVIEW
+        L"Hold 1 s:  A gem   X tilbage   B annuller", // MT_PADWIZ_REVIEW_KEYS
+        L"Hold en knap 1 s: gem", // MT_PADWIZ_REVIEW_NO_A
+        L"TILDELING GEMT", // MT_PADWIZ_SAVED
+        L"KUNNE IKKE GEMME. Den forrige tildeling er bevaret.", // MT_PADWIZ_SAVE_FAIL
+        L"ANNULLERET. Intet blev gemt.", // MT_PADWIZ_CANCELLED
+        L"CONTROLLER AFBRUDT. Intet blev gemt.", // MT_PADWIZ_LOST
+        L"TILDELING SLETTET", // MT_PADWIZ_DELETED
+        L"GEMT: %s", // MT_PADWIZ_EXPORTED
+        L"RetroBat kender allerede denne controller: ingen fil nødvendig.", // MT_PADWIZ_EXP_KNOWN
+        L"Tildel controlleren først.", // MT_PADWIZ_EXP_NO_MAP
+        L"GEMT", // MT_PADWIZ_SAVED_BADGE
+        L"RÅ", // MT_PADTEST_RAW
+        L"TILDELT", // MT_PADTEST_MAPPED
+        L"Denne controller sender allerede i Xbox-format: der er ingen rådata at vise.", // MT_PADTEST_NO_RAW
+        L"VENSTRE STICK", // MT_PAD_LS
+        L"HØJRE STICK", // MT_PAD_RS
+        L"OP", // MT_PAD_UP
+        L"NED", // MT_PAD_DOWN
+        L"VENSTRE", // MT_PAD_LEFT
+        L"HØJRE", // MT_PAD_RIGHT
+        L"TRYK", // MT_PAD_CLICK
+        L"GRØNT BÅND", // MT_PAD_FRET_G
+        L"RØDT BÅND", // MT_PAD_FRET_R
+        L"GULT BÅND", // MT_PAD_FRET_Y
+        L"BLÅT BÅND", // MT_PAD_FRET_B
+        L"ORANGE BÅND", // MT_PAD_FRET_O
+        L"ANSLAG OP", // MT_PAD_STRUM_UP
+        L"ANSLAG NED", // MT_PAD_STRUM_DOWN
+        L"VIBRATOARM", // MT_PAD_WHAMMY
+        L"VIP OP", // MT_PAD_TILT
+        L"RØD TROMME", // MT_PAD_DRUM_R
+        L"GUL TROMME", // MT_PAD_DRUM_Y
+        L"BLÅ TROMME", // MT_PAD_DRUM_B
+        L"GRØN TROMME", // MT_PAD_DRUM_G
+        L"GULT BÆKKEN", // MT_PAD_CYM_Y
+        L"BLÅT BÆKKEN", // MT_PAD_CYM_B
+        L"GRØNT BÆKKEN", // MT_PAD_CYM_G
+        L"STORTROMMEPEDAL", // MT_PAD_KICK
+        L"DREJ MOD VENSTRE", // MT_PAD_STEER_L
+        L"DREJ MOD HØJRE", // MT_PAD_STEER_R
+        L"SPEEDER", // MT_PAD_GAS
+        L"BREMSE", // MT_PAD_BRAKE
+        L"KOBLING", // MT_PAD_CLUTCH
+        L"SKÆRMTASTATUR", // MT_CFG_KEYBOARD
+        L"ANYLINK", // MT_OSK_OWN
+        L"KONSOL", // MT_OSK_SYSTEM
+        L"SHIFT", // MT_OSK_SHIFT
+        L"MELLEMRUM", // MT_OSK_SPACE
+        L"SLET", // MT_OSK_DELETE
+        L"VIS", // MT_OSK_SHOW
+        L"SKJUL", // MT_OSK_HIDE
+        L"OK", // MT_OSK_OK
+        L"ANNULLER", // MT_OSK_CANCEL
+        L"KONSOLTASTATUR", // MT_OSK_USE_CONSOLE
+        L"A: SKRIV   X: SLET   Y: MELLEMRUM   LB/RB: SIDE", // MT_OSK_HELP1
+        L"LT/RT: MARKØR   L3: SHIFT   R3: SPROG   START: OK   B: ANNULLER", // MT_OSK_HELP2
+        L"HOLD A PÅ ET BOGSTAV FOR ACCENTER", // MT_OSK_HOLD
+        L"IKKE PLADS TIL MERE", // MT_OSK_FULL
+        L"KUN BOGSTAVER UDEN ACCENT, TAL OG SYMBOLER HER", // MT_OSK_BASIC
+        L"MINDSTE ANTAL TEGN: %d", // MT_OSK_SHORT
+        L"CONTROLLER AFBRUDT: TASTATUR LUKKET", // MT_OSK_LOST
+        L"GUIDE ÅBNET: TASTATUR LUKKET", // MT_OSK_GUIDE
+        L"TASTATURFEJL: BRUGER KONSOLLENS TASTATUR", // MT_OSK_FAIL
+        L"SPILPROFILER", // MT_PROF_TITLE
+        L"BRUG PROFILER", // MT_PROF_ENABLE
+        L"BESKED VED SKIFT", // MT_PROF_NOTICE
+        L"NY PROFIL", // MT_PROF_NEW
+        L"INDTAST TITLE ID", // MT_PROF_TYPE_ID
+        L"De 8 tegn i Title ID: 0-9 og A-F.", // MT_PROF_ID_HINT
+        L"NAVN", // MT_PROF_NAME
+        L"Spillets navn, så du kan kende det på listen.", // MT_PROF_NAME_HINT
+        L"KOPIER", // MT_PROF_COPY
+        L"[Y IGEN]", // MT_PROF_SURE_Y
+        L"HAR ALLEREDE EN", // MT_PROF_HAS
+        L"BESKADIGET", // MT_PROF_BAD
+        L"Beskadiget fil: spillet bruger de globale indstillinger. Slet den og opret den igen.", // MT_PROF_DAMAGED
+        L"PROFILEN ER FULD. Intet blev ændret.", // MT_PROF_FULL
+        L"Ændrer endnu intet.", // MT_PROF_NOTHING
+        L"Ignorerede linjer: %u", // MT_PROF_IGNORED
+        L"En profil gemmer kun det, der ændres i ét spil. Alt andet følger de globale indstillinger.", // MT_PROF_LIST_HINT
+        L"Den aktiveres når spillet åbner, og fjernes når du forlader det.", // MT_PROF_PRIORITY
+        L"Vælg spillet til den nye profil. Har det allerede en, åbnes den.", // MT_PROF_PICK
+        L"Vælg spillet, der skal have kopien. Har det allerede en profil, erstattes den.", // MT_PROF_PICK_COPY
+        L"Det sidst åbnede spil står øverst. Mangler dit, så start det én gang eller indtast dets ID.", // MT_PROF_PICK_HINT
+        L"GÆLDER FOR", // MT_PROF_SECTION
+        L"ALLE CONTROLLERE", // MT_PROF_ALL_PADS
+        L"GLOBAL", // MT_PROF_GLOBAL
+        L"KNAP %s", // MT_PROF_BUTTON
+        L"KURVE", // MT_PROF_CURVE
+        L"LINEÆR", // MT_PROF_LINEAR
+        L"BLØD", // MT_PROF_SOFT
+        L"HURTIG", // MT_PROF_FAST
+        L"INVERTER %s", // MT_PROF_INVERT
+        L"STARTER VED", // MT_PROF_TRIG_START
+        L"FULD VED", // MT_PROF_FULL_PRESS
+        L"MUSEKURVE", // MT_PROF_MOUSE_CURVE
+        L"TAST FOR %s", // MT_PROF_KEY
+        L"TAST 2 FOR %s", // MT_PROF_KEY2
+        L"MUSEKNAP FOR %s", // MT_PROF_MOUSE
+        L"TEST", // MT_PROF_TEST
+        L"TEST: tryk på noget og se, hvad spillet modtager. Hold B i ét sekund for at afslutte.", // MT_PROF_TEST_HINT
+        L"Venstre og højre ændrer værdien. X nulstiller til global. Gemmes automatisk.", // MT_PROF_EDIT_HINT
+        L"Tastatur og mus har ingen forhåndsvisning: prøv dem i spillet. Tildelingen skal være slået til under TASTATUR & MUS.", // MT_PROF_KBM_NOTE
+        L"PAR EN BLUETOOTH-CONTROLLER", // MT_HUB_WIZ_BT
+        L"FORBIND TIL WI-FI", // MT_HUB_WIZ_WIFI
+        L"TRIN %d AF %d: %s", // MT_WZ_STEP
+        L"ADAPTER", // MT_WZ_S_ADAPTER
+        L"CONTROLLERTYPE", // MT_WZ_S_TYPE
+        L"PARRINGSTILSTAND", // MT_WZ_S_HOWTO
+        L"SØGNING", // MT_WZ_S_SEARCH
+        L"VÆLG OG FORBIND", // MT_WZ_S_PICK
+        L"TEST", // MT_WZ_S_TEST
+        L"FÆRDIG", // MT_WZ_S_DONE
+        L"HVIS DET FEJLER", // MT_WZ_S_HELP
+        L"NETVÆRK", // MT_WZ_S_NETWORK
+        L"FORBINDELSE", // MT_WZ_S_CONNECT
+        L"FORTSÆT", // MT_WZ_CONTINUE
+        L"PRØV IGEN", // MT_WZ_RETRY
+        L"AFSLUT", // MT_WZ_FINISH
+        L"AnyLink-pluginet kører ikke. Åbn Indstillinger og vælg Installer eller reparer.", // MT_WZ_NO_PLUGIN
+        L"Ingen Bluetooth-adapter fundet. Sæt en USB Bluetooth-adapter i konsollen og vent et par sekunder.", // MT_WZ_BT_NONE
+        L"Adapteren mangler en firmwarefil: %s. Installer den fra Indstillinger > Firmware, eller kopier den til Apps\\AnyLink 360\\firmware. Tag derefter adapteren ud og sæt den i igen.", // MT_WZ_BT_FW
+        L"AIC8800-firmwaren mangler eller er beskadiget (%s). Kopier mappen firmware\\aic8800 fra AnyLink-pakken til Apps\\AnyLink 360\\firmware og sæt adapteren i igen.", // MT_WZ_BT_FW_AIC
+        L"Firmwaren blev ikke indlæst (%s). Tag adapteren ud, sæt den i igen og tjek loggen i Diagnostik.", // MT_WZ_BT_FW_FAIL
+        L"Adapteren starter. Vent et par sekunder. Sker der intet, så tag den ud og sæt den i igen.", // MT_WZ_BT_LOADING
+        L"Adapteren er optaget af Bluetooth-lyd og kan ikke søge. Tryk X for at afbryde lyden. Dine controllere forbliver tilsluttet.", // MT_WZ_BT_AUDIO
+        L"Adapteren søger lige nu. Vent til den er færdig.", // MT_WZ_BT_BUSY
+        L"Adapteren er klar.", // MT_WZ_BT_READY
+        L"WII REMOTE / WII U PRO", // MT_WZ_T_WII
+        L"ANDEN BLUETOOTH-ENHED", // MT_WZ_T_OTHER
+        L"KUN KABEL ELLER MODTAGER", // MT_WZ_T_CABLE
+        L"Tag kablet ud. Er den tændt, så hold PS nede til den slukker. Hold derefter SHARE og PS nede samtidig, indtil lysstriben blinker hurtigt.", // MT_WZ_HOW_DS4
+        L"Tag kablet ud og sluk den. Hold CREATE (øverst til venstre for touchpaden) og PS nede samtidig, indtil lysstriben blinker.", // MT_WZ_HOW_DS5
+        L"Tag kablet ud. Hold den lille SYNC-knap på overkanten ved USB-porten nede, indtil lysene i bunden løber frem og tilbage. Den ses ikke på tegningen.", // MT_WZ_HOW_SWITCH
+        L"Tag Joy-Con af konsollen. Hold den lille SYNC-knap på skinnen nede, indtil lysene begynder at løbe. Par én Joy-Con ad gangen. Den ses ikke på tegningen.", // MT_WZ_HOW_JOYCON
+        L"Tryk på den røde SYNC-knap: på Wii Remote sidder den under batteridækslet; på Wii U Pro på bagsiden. Brug SYNC, ikke 1 + 2: AnyLink parrer med SYNC. Lysene blinker, mens den kan findes.", // MT_WZ_HOW_WII
+        L"Kun modeller med Bluetooth virker. Tænd med Xbox-knappen, og hold derefter den lille parringsknap på overkanten nede, indtil Xbox-knappen blinker hurtigt. Den forbinder selv.", // MT_WZ_HOW_XBOX
+        L"Tilslut den først til konsollen med USB-kabel og vent et par sekunder: AnyLink gemmer adapterens adresse i den. Tag derefter kablet ud og tryk PS. Den forbinder selv.", // MT_WZ_HOW_DS3
+        L"Tilstanden afhænger af modellen: se dens manual. På mange: tænd med START + B (Android) eller START + Y (Switch), og hold derefter parringsknappen nede i 3 sekunder.", // MT_WZ_HOW_8BITDO
+        L"Se controllerens manual for at sætte den i parringstilstand (synlig), og fortsæt derefter.", // MT_WZ_HOW_OTHER
+        L"Disse parres ikke her: Xbox 360-controllere (konsollens trådløse eller kabel); Xbox One uden Bluetooth (USB-kabel eller Xbox Wireless Adapter); 2,4 GHz-pads (egen USB-modtager); GameCube (USB-adapter).", // MT_WZ_HOW_CABLE
+        L"Søger. Lad controlleren blive i parringstilstand.", // MT_WZ_BT_SEARCHING
+        L"Venter på, at controlleren forbinder. Tryk derefter på en knap på den.", // MT_WZ_BT_WAITING
+        L"Forbinder til %s. Hold controlleren tæt på.", // MT_WZ_BT_CONNECTING
+        L"Tryk på alle knapper og bevæg sticks. Hold B i 1 sekund for at afslutte.", // MT_WZ_BT_TEST
+        L"Vælg din controller og tryk A.", // MT_WZ_BT_PICK
+        L"PARRET", // MT_WZ_BT_PAIRED
+        L"Vælg den parring, der skal slettes. Intet slettes før du bekræfter.", // MT_WZ_BT_PICK_OLD
+        L"Der er ingen gemte parringer.", // MT_WZ_BT_NO_SAVED
+        L"Slet parringen af %s? Du skal parre den igen bagefter.", // MT_WZ_BT_CONFIRM
+        L"JA, SLET", // MT_WZ_BT_DELETE
+        L"Controller parret og gemt. Næste gang skal du bare tænde den.", // MT_WZ_BT_SAVED
+        L"Controlleren er tilsluttet. Hvis den ikke genopretter forbindelse når du tænder den, gentag guiden.", // MT_WZ_BT_LINKED
+        L"PAR EN MERE", // MT_WZ_BT_AGAIN
+        L"Ingen controller blev fundet.", // MT_WZ_BT_FAIL_NONE
+        L"Controlleren forbandt ikke.", // MT_WZ_BT_FAIL_CONNECT
+        L"Controlleren afbrød under testen.", // MT_WZ_BT_FAIL_LOST
+        L"- Flyt den tættere på adapteren og flyt eller sluk andre controllere.", // MT_WZ_BT_TIP_NEAR
+        L"- Nulstil controlleren (se dens manual) og sæt den i parringstilstand igen.", // MT_WZ_BT_TIP_RESET
+        L"- Var den parret før, så slet den gamle parring med Y.", // MT_WZ_BT_TIP_OLD
+        L"GAMLE PARRINGER", // MT_WZ_BT_OLD
+        L"Wi-Fi er slået fra. Når det slås til, bruger AnyLink en kompatibel USB Wi-Fi-adapter som konsollens netværk. Det gælder efter genstart og kan slås fra igen på Wi-Fi-skærmen.", // MT_WZ_W_OFF
+        L"SLÅ WI-FI TIL", // MT_WZ_W_ENABLE
+        L"Wi-Fi er slået til. Genstart konsollen og åbn denne guide igen.", // MT_WZ_W_RESTART
+        L"Ingen kompatibel USB Wi-Fi-adapter fundet. AnyLink styrer ikke konsollens indbyggede Wi-Fi: det sættes op i Xbox 360-indstillingerne.", // MT_WZ_W_NO_ADAPTER
+        L"Ingen driver virkede med denne adapter. Sæt den i igen eller genstart konsollen. Du kan også vælge driver på Wi-Fi-skærmen (Y).", // MT_WZ_W_NO_DRIVER
+        L"Adapterens firmware mangler eller er beskadiget. Installer den fra Indstillinger > Firmware og sæt adapteren i igen.", // MT_WZ_W_FW
+        L"Adapteren svarer ikke. Tag den ud og sæt den i igen.", // MT_WZ_W_ERROR
+        L"Konsollen mangler hukommelse. AnyLink prøver selv igen; det hjælper at lukke spillet.", // MT_WZ_W_MEMORY
+        L"Adapteren starter. Vent et par sekunder.", // MT_WZ_W_STARTING
+        L"Adapter %04X:%04X klar, driver %s, firmware indlæst.", // MT_WZ_W_READY
+        L"Med netværkskabel tilsluttet bruger konsollen kablet. Wi-Fi bruges når der intet kabel er.", // MT_WZ_W_PREFER_CABLE
+        L"Wi-Fi har forrang frem for netværkskablet (net_prefer=wifi i config.ini).", // MT_WZ_W_PREFER_WIFI
+        L"WI-FI-SKÆRM", // MT_WZ_W_SCREEN
+        L"Vælg dit netværk og tryk A.", // MT_WZ_W_PICK
+        L"Netværk: %s", // MT_WZ_W_JOINING
+        L"Forbundet. Tester adresse (DHCP), navne (DNS) og internet.", // MT_WZ_W_TESTING
+        L"Tilsluttet og internettet virker. Netværket er gemt.", // MT_WZ_W_OK
+        L"Forbundet til netværket, men konsollen bruger kablet, så internet over Wi-Fi blev ikke testet. Tag kablet ud og tryk X for at teste.", // MT_WZ_W_CABLE
+        L"Der er en adresse, men navneserveren (DNS) svarer ikke. Tjek at routeren har internet samt konsollens DNS-indstilling.", // MT_WZ_W_DNS
+        L"DNS svarer, men ikke testserveren. Internettet virker muligvis fint: serveren kan være nede eller blokeret på dit netværk.", // MT_WZ_W_NOREPLY
+        L"Netværket svarede med en anden side. Det kræver måske login i en browser, hvilket konsollen ikke kan.", // MT_WZ_W_PORTAL
+        L"Adgangskoden ser ud til at være forkert. Tryk A for at indtaste den igen.", // MT_WZ_W_KEY
+        L"Signalet er for svagt eller netværket holdt op med at svare. Flyt adapter eller router tættere på.", // MT_WZ_W_SIGNAL
+        L"Routeren afviste forbindelsen (kode %u). Tjek dens filtre og enhedsgrænse.", // MT_WZ_W_REJECTED
+        L"Forbundet til netværket, men routeren gav ingen adresse (DHCP). Genstart routeren eller tjek dens enhedsgrænse.", // MT_WZ_W_DHCP
+        L"Adapteren stoppede eller blev taget ud.", // MT_WZ_W_LOST
+        L"Netværket nåede ikke at forbinde i tide. Prøv igen tættere på routeren.", // MT_WZ_W_TIMEOUT
+        L"BEHOLD NETVÆRK", // MT_WZ_W_KEEP
+        L"KASSER", // MT_WZ_W_DISCARD
+        L"BACKUP OG GENDANNELSE", // MT_BK_TITLE
+        L"Gem dine AnyLink-indstillinger i en fil og indlæs dem senere, på denne konsol eller en anden.", // MT_BK_INTRO
+        L"OPRET EN BACKUP", // MT_BK_NEW
+        L"GENDAN EN BACKUP", // MT_BK_RESTORE
+        L"En gendannelse venter. Den anvendes når konsollen genstarter. Ændringer inden da kan gå tabt.", // MT_BK_PENDING
+        L"FJERN VENTENDE GENDANNELSE", // MT_BK_DROP
+        L"Gem på", // MT_BK_WHERE
+        L"Adgangskoder og parringer", // MT_BK_SECRETS
+        L"Wi-Fi-adgangskoder og controller-parringer gemmes IKKE. Navnene på dine netværk og controllere gemmes.", // MT_BK_NO_SECRETS
+        L"Adgangskoder og parringer gemmes krypteret med en sætning du vælger. Glemmer du den, kan ingen gendanne dem.", // MT_BK_WITH_SECRETS
+        L"OPRET", // MT_BK_CREATE
+        L"KODESÆTNING", // MT_BK_PHRASE
+        L"INDTAST SÆTNINGEN IGEN", // MT_BK_PHRASE_AGAIN
+        L"Mindst 8 tegn. Et par uafhængige ord er bedre end én kort kode.", // MT_BK_PHRASE_HINT
+        L"Sætningen skal være på mindst 8 tegn.", // MT_BK_PHRASE_SHORT
+        L"De to sætninger er ikke ens. Intet blev gemt.", // MT_BK_PHRASE_DIFF
+        L"Arbejder. Fjern ikke drevet.", // MT_BK_WORKING
+        L"Backup gemt i:", // MT_BK_DONE
+        L"Den indeholder ingen adgangskoder eller parringer.", // MT_BK_DONE_PLAIN
+        L"Adgangskoder og parringer er krypteret. Gem sætningen: AnyLink gemmer den ikke.", // MT_BK_DONE_SEALED
+        L"Linjer som AnyLink ikke kender og udelod, hvis de er private: %u", // MT_BK_OMITTED
+        L"Ukendte linjer, kun gemt i den krypterede del når muligt: %u", // MT_BK_OMITTED_SEALED
+        L"Der er ingen backups. AnyLink leder efter dem i %s på hvert drev.", // MT_BK_EMPTY
+        L"Vælg en backup. Dem med (auto) blev oprettet før en gendannelse.", // MT_BK_PICK
+        L"auto", // MT_BK_AUTO
+        L"Den har ingen adgangskoder eller parringer. Dine nuværende bevares.", // MT_BK_HAS_PLAIN
+        L"Den har krypterede adgangskoder og parringer. Uden sætningen kan du gendanne resten.", // MT_BK_HAS_SEALED
+        L"Parrede enheder: %s", // MT_BK_PADS
+        L"Indstillinger", // MT_BK_I_SETTINGS
+        L"Wi-Fi-netværk", // MT_BK_I_WIFI
+        L"Spilprofiler", // MT_BK_I_PROFILES
+        L"Controller-tildelinger", // MT_BK_I_MAPPINGS
+        L"Bluetooth-parringer", // MT_BK_I_PAIRING
+        L"INDTAST SÆTNINGEN", // MT_BK_ENTER_PHRASE
+        L"GENDAN DET VALGTE", // MT_BK_APPLY
+        L"Slå mindst én del til.", // MT_BK_NONE_MARKED
+        L"Oprettet med en nyere AnyLink. Nogle indstillinger virker måske ikke her.", // MT_BK_W_NEWER
+        L"Indeholder ukendte data. Ukendte indstillinger bevares som de er; ukendte filer springes over.", // MT_BK_W_UNKNOWN
+        L"Konsoltype eller dashboard er anderledes. Værdierne fra denne konsol bevares.", // MT_BK_W_CONSOLE
+        L"Parringerne stammer fra en anden Bluetooth-adapter. De controllere skal parres igen.", // MT_BK_W_ADAPTER
+        L"Netværk der vil bede om adgangskode igen: %u", // MT_BK_W_NO_KEY
+        L"Ikke alt kan være der. Dine nuværende data bevares, og noget udelades.", // MT_BK_W_FULL
+        L"Først kopieres dine indstillinger til en anden fil på AnyLink-drevet. Gendannelsen sker ved genstart: indtil da ændres intet, og det du ændrer nu kan gå tabt.", // MT_BK_CONFIRM
+        L"Den kopi har ingen adgangskoder eller parringer. Denne gendannelse sletter dem ikke.", // MT_BK_CONFIRM_PLAIN
+        L"I den kopi er adgangskoder og parringer krypteret med samme sætning.", // MT_BK_CONFIRM_SEALED
+        L"GENDAN", // MT_BK_PREPARE
+        L"Klar. Genstart konsollen for at anvende. Hvis noget ikke stemmer bagefter, gendan backuppen mærket (auto).", // MT_BK_READY
+        L"SENERE", // MT_BK_LATER
+        L"FJERN", // MT_BK_REMOVE
+        L"Annulleret. Intet blev ændret.", // MT_BK_E_CANCEL
+        L"Alt er allerede ens. Der er intet at gendanne.", // MT_BK_E_NOTHING
+        L"De nuværende AnyLink-indstillinger kunne ikke læses. Intet blev ændret.", // MT_BK_E_READ
+        L"Drevet mangler eller tillader ikke skrivning. Tjek det og prøv igen.", // MT_BK_E_DRIVE
+        L"Der er ikke nok fri plads på drevet. Intet blev ændret.", // MT_BK_E_SPACE
+        L"Filen kunne ikke skrives. Drevet kan være fuldt, skrivebeskyttet eller fjernet. Dine indstillinger blev ikke ændret.", // MT_BK_E_WRITE
+        L"Konsollen gav ingen tilfældige tal, så intet blev krypteret eller gemt.", // MT_BK_E_RANDOM
+        L"Filen er for stor til en backup.", // MT_BK_E_BIG
+        L"Sætningen er forkert, eller den krypterede del er ændret. Intet krypteret blev gendannet.", // MT_BK_E_PHRASE
+        L"Denne backup er beskadiget. Intet blev ændret.", // MT_BK_E_DAMAGED
+        L"Denne backup kræver en nyere AnyLink. Opdater og prøv igen.", // MT_BK_E_NEWER
+        L"Denne fil er ikke en AnyLink-backup.", // MT_BK_E_OTHER
+        L"AnyLink er ved at installere eller opdatere. Afslut det først og prøv igen.", // MT_BK_E_BUSY
+        L"Internet fra telefon via USB", // MT_TETHER
+        L"Bruger data eller Wi-Fi fra en Android-telefon. Slå USB-internetdeling til på telefonen efter konsollen er startet. Eksperimentel.", // MT_TETHER_HINT
+        L"Genstart konsollen for at anvende. Ikke tilgængelig i fejlsikret tilstand eller Cloud-tilstand.", // MT_TETHER_RESTART
+        L"Ingen telefon. Tilslut den og slå USB-internetdeling til.", // MT_TETHER_NONE
+        L"Telefon fundet, starter...", // MT_TETHER_STARTING
+        L"Forbundet via telefonen.", // MT_TETHER_CONNECTED
+        L"Telefonen svarer, men melder ingen forbindelse.", // MT_TETHER_NO_DATA
+        L"Wi-Fi er i brug og har forrang.", // MT_TETHER_WAIT_WIFI
+        L"Telefonen startede ikke. Slå USB-internetdeling fra og til igen.", // MT_TETHER_ERROR
+        L"Ikke nok hukommelse. Prøver selv igen.", // MT_TETHER_LOW_MEMORY
+        L"Ikke tilgængelig på denne konsol eller ved denne start.", // MT_TETHER_UNAVAILABLE
+        L"NY ENHED, IKKE I TABELLERNE", // MT_NEWDEV
+        L"Denne start: normal.", // MT_CG_NOW_NORMAL
+        L"Denne start: Cloud-tilstand", // MT_CG_NOW_CLOUD
+        L"Cloud-tilstand", // MT_CG_MODE
+        L"ÉN GANG", // MT_CG_ONCE
+        L"ALTID", // MT_CG_ALWAYS
+        L"Hele AnyLink virker, men spil fra GodStix og NexusPlay starter måske ikke eller fryser konsollen.", // MT_CG_H_OFF
+        L"Næste start er til cloud-spil. Starten derefter er normal igen helt automatisk.", // MT_CG_H_ONCE
+        L"Hver start er til cloud-spil, indtil du ændrer det her.", // MT_CG_H_ALWAYS
+        L"I Cloud-tilstand er der ingen spillyd på Bluetooth- eller USB-hovedtelefoner, ingen AmpJack, intet USB Wi-Fi og intet Guide-panel, og andre controllere end Xbox når ikke frem til spillet.", // MT_CG_LOSES
+        L"Ændringer gælder fra næste start. Når du afslutter et cloud-spil, gå ikke tilbage til dashboard: sluk konsollen helt. At forlade spillet kan give rød ring.", // MT_CG_AFTER
+        L"Test: start også", // MT_CG_TEST
+        L"INTET", // MT_CG_T_NONE
+        L"USB-PATCHES", // MT_CG_T_KERNEL
+        L"CONTROLLERE", // MT_CG_T_PADS
+        L"GUIDE-PANEL", // MT_CG_T_GUIDE
+        L"Lad den stå på INTET for at spille. Den bruges til at finde hvilken del af AnyLink der driller: Cloud-tilstand starter med denne ene del tilføjet. Starter spillet ikke eller fryser konsollen, sluk den og noter delen.", // MT_CG_TEST_HELP
+        L"FORBINDER", // MT_BT_ST_CONNECTING
+        L"AFBRYDER", // MT_BT_ST_CLOSING
+        L"FEJLEDE", // MT_BT_ST_FAILED
+        L"Tryk på knappen på controlleren", // MT_BT_PRESS_PAD
+        L"SKÆRMFORMAT", // MT_CFG_SCREEN_SHAPE
+        L"TEKSTSTØRRELSE", // MT_CFG_TEXT_SIZE
+        L"NORMAL", // MT_TEXT_NORMAL
+        L"STOR", // MT_TEXT_LARGE
+        L"Ser det rigtigt ud? Uden bekræftelse vender forrige indstilling tilbage om %u s.", // MT_SCREEN_ASK
+        L"BEHOLD", // MT_SCREEN_KEEP
+        L"FORRIGE SKÆRMINDSTILLING GENDANNET", // MT_SCREEN_REVERTED
+        L"GENSTART ENHEDER", // MT_DV_TITLE
+        L"ALLE", // MT_DV_ALL
+        L"USB-LYD", // MT_DV_AUDIO
+        L"USB-CONTROLLERE", // MT_DV_PADS
+        L"VENT", // MT_DV_WAIT
+        L"INGEN", // MT_DV_ABSENT
+        L"KLAR", // MT_DV_READY
+        L"DELT", // MT_DV_SHARED
+        L"INTET SVAR", // MT_DV_NO_ANSWER
+        L"Genstarter de USB-enheder som AnyLink 360 styrer, uden at tage dem ud. USB-drev, hubs samt Xbox 360- og Xbox One-controllere røres aldrig.", // MT_DV_HELP
+        L"En enhed kom ikke tilbage. Konsollen kan ikke afbryde strømmen til en USB-port: sluk konsollen, tag enheden ud i 10 sekunder, sæt den i igen og tænd.", // MT_DV_POWER
+        L"Genstart nu? Lyd, netværk eller controllere kan stoppe i op til et halvt minut. De kommer selv tilbage.", // MT_DV_ASK
+        L"Controlleren du bruger afhænger af den og vil afbryde. Kommer den ikke tilbage, så tryk på dens knap.", // MT_DV_ASK_PAD
+        L"NEJ", // MT_DV_NO
+        L"JA", // MT_DV_YES
+        L"Genstarter. Du kan forlade denne skærm: den gør sig selv færdig.", // MT_DV_RUNNING
+        L"Ikke muligt i Cloud-tilstand eller under et cloud-spil.", // MT_DV_CLOUD
+        L"En opdatering hentes eller kopieres. Prøv igen når den er færdig.", // MT_DV_UPDATE
+        L"Konsollen er stadig ved at starte. Prøv igen om et par sekunder.", // MT_DV_BOOT
+        L"DELT: en del af enheden tilhører ikke AnyLink 360, f.eks. et USB-drev. Den blev ikke rørt.", // MT_DV_SHARED_HELP
+        L"Lukker enhederne. Konsollen genstarter nu.", // MT_DV_CLOSING
+        L"MANAGER-LYDE", // MT_CFG_SOUNDS
+        L"LYDSTYRKE FOR LYDE", // MT_CFG_SOUND_VOLUME
+        L"KONSOL-PLUGINS", // MT_PL_TITLE
+        L"INDLÆST", // MT_PL_LOADED
+        L"DEAKTIVERET", // MT_PL_OFF
+        L"FIL MANGLER", // MT_PL_MISSING
+        L"%s læser denne fil, når konsollen starter.", // MT_PL_READS
+        L"Ikke i brug: %s læses først.", // MT_PL_SHADOW
+        L"Ingen launch.ini eller pploader.ini fundet på harddisk, USB eller hukommelsesenheder. Ligger din på et USB-drev, sæt det i og åbn skærmen igen.", // MT_PL_NONE
+        L"A deaktiverer det valgte plugin eller aktiverer det igen. Dets fil slettes ikke.", // MT_PL_HELP
+        L"Deaktiver dette plugin? Det bliver på listen så du kan aktivere det igen, og en kopi af ini gemmes som .anylink.bak. Gælder efter genstart.", // MT_PL_ASK_OFF
+        L"Aktiver dette plugin igen? Det vender tilbage til sit slot eller det første frie. Gælder efter genstart.", // MT_PL_ASK_ON
+        L"Dette er AnyLink. Efter genstart virker dets controllere, Bluetooth og netværk ikke: hav en Xbox 360-controller klar. For at aktivere igen, åbn denne Manager og vend tilbage hertil.", // MT_PL_ASK_SELF
+        L"JA, DEAKTIVER", // MT_PL_YES_OFF
+        L"JA, AKTIVER", // MT_PL_YES_ON
+        L"Gemt. Det gælder når konsollen genstarter.", // MT_PL_DONE
+        L"Med ABadAvatar eller XeUnshackle skal exploitet køres igen efter genstart.", // MT_PL_RERUN
+        L"Denne launch.ini ligger i konsollens interne flash, hvor AnyLink ikke skriver. Ændr den med DashLaunch.", // MT_PL_FLASH
+        L"Filen blev ændret siden læsning. Intet blev rørt; tjek listen og prøv igen.", // MT_PL_E_CHANGED
+        L"Alle 5 slots er i brug. Deaktiver et andet plugin først.", // MT_PL_E_FULL
+        L"Denne ini kan ikke læses eller ændres sikkert: beskadiget, UTF-16 eller over 16 KB. Intet blev rørt.", // MT_PL_E_READ
+        L"Ændringen kunne ikke gemmes. Tjek at drevet har fri plads og ikke er skrivebeskyttet.", // MT_PL_E_WRITE
+        L"Konsoldatoen er forkert (f.eks. 2005). Tryk Y i Hastighedstest for at synkronisere uret.", // MT_M_TLS_CLOCK_BAD
+        L"SYNK. UR", // MT_CLOCK_SYNC_BTN
+        L"SYNK. UR...", // MT_CLOCK_SYNCING
+        L"UR SYNKRONISERET", // MT_CLOCK_SYNC_OK
+        L"UR-SYNK. FEJLEDE", // MT_CLOCK_SYNC_FAIL
+        L"DASHBOARD VED AFSLUTNING", // MT_CFG_EXIT_DASH
     }
 };
 
 const wchar_t* const kLangNames[ML_COUNT] = {
-    L"English", L"Español", L"Português", L"Français", L"Русский", L"Polski", L"Deutsch", L"简体中文"
+    L"English", L"Español", L"Português", L"Français", L"Русский", L"Polski", L"Deutsch", L"简体中文", L"Dansk"
 };
 
 int g_lang = ML_EN;
@@ -9380,7 +10595,7 @@ const char* g_utf8[ML_COUNT][MT_COUNT];
 const char* g_names[ML_COUNT];
 bool g_ready = false;
 
-// Solo BMP: basta para los 8 idiomas. out = NULL solo mide.
+// Solo BMP: basta para los 9 idiomas. out = NULL solo mide.
 size_t ToUtf8(const wchar_t* s, char* out) {
     size_t n = 0u;
     for (; *s; ++s) {
@@ -9454,7 +10669,7 @@ const char* MText(ManagerText id) {
 }
 
 const char* MLangCode(int lang) {
-    static const char* const kCodes[ML_COUNT] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH" };
+    static const char* const kCodes[ML_COUNT] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH", "DA" };
     return kCodes[ValidLang(lang)];
 }
 

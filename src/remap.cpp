@@ -76,10 +76,6 @@ void Remap_GetAll(u8* outTargets) {
     memcpy(outTargets, g_map, REMAP_COUNT);
 }
 
-void Remap_SetAll(const u8* targets) {
-    if (!targets) return;
-    memcpy(g_map, targets, REMAP_COUNT);
-}
 
 bool Remap_IsCustom() {
     u8 any = g_swapAB;
@@ -225,28 +221,6 @@ bool Remap_GetGuitarMode() {
     return g_guitarMode != 0u;
 }
 
-const char* Remap_TargetName(u8 target) {
-    switch (target) {
-        case REMAP_UP: return "D-PAD UP";
-        case REMAP_DOWN: return "D-PAD DOWN";
-        case REMAP_LEFT: return "D-PAD LEFT";
-        case REMAP_RIGHT: return "D-PAD RIGHT";
-        case REMAP_START: return "START";
-        case REMAP_BACK: return "BACK";
-        case REMAP_LTHUMB: return "LEFT STICK (L3)";
-        case REMAP_RTHUMB: return "RIGHT STICK (R3)";
-        case REMAP_LB: return "LB";
-        case REMAP_RB: return "RB";
-        case REMAP_A: return "A";
-        case REMAP_B: return "B";
-        case REMAP_X: return "X";
-        case REMAP_Y: return "Y";
-        case REMAP_GUIDE: return "GUIDE";
-        case REMAP_LT: return "LT";
-        case REMAP_RT: return "RT";
-        default: return "?";
-    }
-}
 
 bool Remap_Load(const char* appsDir) {
     if (!appsDir) return false;

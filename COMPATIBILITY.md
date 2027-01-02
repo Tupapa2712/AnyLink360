@@ -1,6 +1,6 @@
-﻿# AnyLink 360 v6.1 - Compatibility and known limitations
+﻿# AnyLink 360 v6.2 - Compatibility and known limitations
 
-**Version 6.1 has been tested on one console so far** (RGH with Aurora, AIC8800D80 Wi-Fi + Bluetooth adapter). The short tables are in the [README](README.md#compatibility). This page has the details.
+**Version 6.2 has been tested on one console so far** (JTAG with Aurora, RTL8153 network adapter, AIC8800D80 Wi-Fi adapter and TP-Link UB500). The short tables are in the [README](README.md#compatibility). This page has the details.
 
 | Status | What it means |
 |---|---|
@@ -19,7 +19,7 @@ This page is updated with what people report. Models with open reports are in [K
 | Console without a hard drive (`Usb0:`) | the one for your console | Works | One user report. |
 | Peer Pressure + pploader | `AnyLink360_PeerPressure.xex` | Experimental | See [Known reports](#known-reports). |
 | Kernels 17349 and 17511 | the one for your console | Works | |
-| Cloud gaming (GodStix / NexusPlay) | the one for your console | Works | Needs Cloud Gaming Mode. Leaving it can cause crashes: **turn the console off completely afterwards**. |
+| Cloud gaming (GodStix / NexusPlay) | the one for your console | Works | Detected by itself since 6.2. Tested with GodStix; NexusPlay not tested yet with 6.2. |
 
 ## Other plugins
 
@@ -55,6 +55,7 @@ To turn any plugin off without deleting it, use **Settings → CONSOLE PLUGINS**
 | GameCube, with the Wii U / Switch adapter (`057E:0337`) | Works | Up to four players. WaveBird has no vibration. |
 | Other GameCube adapters in PC mode | Works | Seen as a generic pad. Use the "Wii U" switch if there is one. |
 | raphnet Wii adapters | Works | |
+| Google Stadia, by Bluetooth | Needs confirmation | Fixed in 6.2. The Capture and Assistant buttons do nothing. |
 | 8BitDo | Works | Cable, 2.4 GHz and Bluetooth, depending on the model. |
 | GameSir | Works | Cable, 2.4 GHz and Bluetooth, depending on the model. |
 | Flydigi, EasySMX, Razer, GuliKit, iPega and other brands | Works | Depends on the model and its mode. The iPega PG-9218 takes 10 to 15 seconds after start. |
@@ -73,22 +74,22 @@ To turn any plugin off without deleting it, use **Settings → CONSOLE PLUGINS**
 
 ## Known reports
 
-These models have an open report. Version 6.0 has changes for many of them, and we are waiting for their owners to confirm. If you have one, tell us how it goes.
+These models have an open report. Versions 6.0 and 6.2 have changes for many of them, and we are waiting for their owners to confirm. If you have one, tell us how it goes.
 
 | Device | What was reported | Issue |
 |---|---|---|
 | Some Xbox Series pads | Froze the console by cable; not found by Bluetooth | [#37](https://github.com/Tupapa2712/AnyLink360/issues/37) |
-| DualShock 4 | PS button and XBGuard menu | [#35](https://github.com/Tupapa2712/AnyLink360/issues/35) |
+| DualShock 4 and DualSense | Holding the PS button, and the XBGuard menu. Not solved in 6.2 | [#35](https://github.com/Tupapa2712/AnyLink360/issues/35) |
 | DualSense / DualSense Edge by cable | Disconnects on its own | [#44](https://github.com/Tupapa2712/AnyLink360/issues/44) |
 | Flydigi Vader 4 Pro, Direwolf 4, Dunefox | Connected, but no buttons in Xbox 360 mode | [#38](https://github.com/Tupapa2712/AnyLink360/issues/38), [#40](https://github.com/Tupapa2712/AnyLink360/issues/40), [#71](https://github.com/Tupapa2712/AnyLink360/issues/71) |
 | Razer Wolverine V2 | Not found, or stops when a game starts | [#34](https://github.com/Tupapa2712/AnyLink360/issues/34), [#51](https://github.com/Tupapa2712/AnyLink360/issues/51) |
 | Fantech Revolver II | Buttons mixed up | [#32](https://github.com/Tupapa2712/AnyLink360/issues/32), [#45](https://github.com/Tupapa2712/AnyLink360/issues/45) |
 | GameSir G7 HE | Disconnects in original Xbox games | [#70](https://github.com/Tupapa2712/AnyLink360/issues/70) |
 | EasySMX D10 | Buttons pressed on their own | [#65](https://github.com/Tupapa2712/AnyLink360/issues/65) |
-| NexiGo NS32 (`057E:2009`) | Connects and disconnects in a loop | [#55](https://github.com/Tupapa2712/AnyLink360/issues/55) |
+| NexiGo NS32 (`057E:2009`) | Connected and disconnected in a loop. Fixed in 6.2, waiting for confirmation | [#55](https://github.com/Tupapa2712/AnyLink360/issues/55) |
 | Orbita OT-PCG19 (`20BC:5500`), ShanWan Twin (`2563:0555`), Data Frog Y3A (`0810:0001`) | Receiver not found | [#61](https://github.com/Tupapa2712/AnyLink360/issues/61), [#53](https://github.com/Tupapa2712/AnyLink360/issues/53), [#79](https://github.com/Tupapa2712/AnyLink360/issues/79) |
 | Genius TwinWheel | Not detected | [#74](https://github.com/Tupapa2712/AnyLink360/issues/74) |
-| Google Stadia controller by Bluetooth | No input | [#76](https://github.com/Tupapa2712/AnyLink360/issues/76) |
+| Google Stadia controller by Bluetooth | No input. Fixed in 6.2, waiting for confirmation | [#76](https://github.com/Tupapa2712/AnyLink360/issues/76) |
 | Sony Platinum PS4 headset | Noise and low volume | [#78](https://github.com/Tupapa2712/AnyLink360/issues/78) |
 | RTL8153 behind a USB hub | Freezes the console | [#59](https://github.com/Tupapa2712/AnyLink360/issues/59) |
 | TP-Link UB600 plugged in before power on | Not found | [#73](https://github.com/Tupapa2712/AnyLink360/issues/73) |
@@ -125,7 +126,7 @@ Turn them on in the Manager (USB Ethernet). Only these are used:
 
 ## Wi-Fi (experimental)
 
-**Only the AIC8800D80 has been confirmed on a console** (6.0, RGH): it connects on 5 GHz with about 5 Mbps download. The other chips have not been tested. Wi-Fi is off by default. Turn it on in the Manager, in **WI-FI**.
+**The AIC8800D80 is confirmed on our console**: on 5 GHz it reached 96 Mbps with 6.2 (about 5 Mbps with 6.0). Users have also connected with RTL8812BU and RTL8821AU adapters. We have not tested the other chips. Wi-Fi is off by default. Turn it on in the Manager, in **WI-FI**.
 
 | Chip | Band | USB IDs |
 |---|---|---|
@@ -157,7 +158,8 @@ Only the AIC8800D80 has been tried on a console. Many adapters with these chips 
 - Home networks: open, WPA2 and WPA3. **Not** WEP, WPA, TKIP or company networks.
 - WPA3 does not work with AIC8800, and some older WPA3 routers need WPA2 allowed.
 - Much slower than the number on the box. A cable is better for online play.
-- One Wi-Fi adapter at a time. A USB network cable adapter goes first.
+- One Wi-Fi adapter at a time. A USB network cable adapter goes first. Do not put both in the same pair of USB ports: in our test they disconnected each other.
+- Realtek: routers that only use 802.11b do not connect since 6.2.
 - **Your Wi-Fi password is saved without encryption** (`wifi.ini`). Anyone with the drive can read it.
 
 ### AIC8800D80 files
@@ -166,7 +168,7 @@ Its nine firmware files are included in the package and installed with the rest.
 
 ## Android phone as internet connection (experimental)
 
-In the Manager: **WI-FI → Phone internet over USB**, then restart. Turn on USB tethering on the phone **after** the console has started. It does not run while Wi-Fi is in use, in safe mode or in Cloud Gaming Mode. iPhone is not supported.
+In the Manager: **WI-FI → Phone internet over USB**, then restart. Turn on USB tethering on the phone **after** the console has started. It does not run while Wi-Fi is in use or in safe mode. iPhone is not supported.
 
 ## Safe start
 

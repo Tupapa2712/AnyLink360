@@ -181,7 +181,6 @@ bool NicArbiter_MayRun(NicOwner who) { return NicTurn_MayRun(&g_turn, who); }
 bool NicArbiter_Acquire(NicOwner who) { return NicTurn_Acquire(&g_turn, who); }
 void NicArbiter_Release(NicOwner who) { NicTurn_Release(&g_turn, who); }
 void NicArbiter_SetWanted(NicOwner who) { NicTurn_SetWanted(&g_turn, who); }
-NicOwner NicArbiter_Holder() { return NicTurn_Holder(&g_turn); }
 void NicArbiter_ReportUsbCable(bool up) { InterlockedExchange(&g_usbCableUp, up ? 1 : 0); }
 bool NicArbiter_UsbCableUp() { return InterlockedCompareExchange(&g_usbCableUp, 0, 0) != 0; }
 

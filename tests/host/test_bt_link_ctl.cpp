@@ -469,7 +469,33 @@ static void TestLastUsed() {
     RemoveDirectoryA("build\\x9b_cfg");
 }
 
+// #35: al apagar la consola los mandos tardaban 20 s en apagarse.
+static u32 Supervision(u16 h) {
+    u32 v = 0;
+    for (int i = 0; i < g_cmds; ++i) {
+        const Cmd& c = g_cmd[i];
+        u16 w[2];  // BT_LE16 da la vuelta tambien en PC
+        memcpy(w, c.p, 4);
+        if (c.op == 0x0C37u && c.n == 4 && BT_LE16(w[0]) == h) v = BT_LE16(w[1]);
+    }
+    return v;
+}
+static void TestSupervision() {
+    BtStack& s = Fresh();
+    Pad(s, 1, 0x11);                                    // el mando llama
+    CHECK(Supervision(0x11) == 8000u);                  // 5 s
+    Fresh();
+    CHECK(s.BeginConnection(Dev(2, false)));            // lo llama la consola
+    EvConn(s, 2, 0x12);
+    CHECK(Supervision(0x12) == 8000u);
+    Fresh();
+    CHECK(s.BeginConnection(Dev(3, true)));             // audio: sigue en 20 s
+    EvConn(s, 3, 0x13);
+    CHECK(Supervision(0x13) == 32000u);
+}
+
 int main() {
+    TestSupervision();
     TestOnePadLeavesOthers();
     TestTwoAtOnce();
     TestNoAnswer();

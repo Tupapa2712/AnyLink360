@@ -15,6 +15,7 @@
 #include "hid_device_class_policy.h"
 #include "hid_stability_policy.h"
 #include "input_probe_policy.h"
+#include "rumble_policy.h"
 
 #include <string.h>
 
@@ -1444,10 +1445,10 @@ void Xv_Tick() {
                 if (left  > 0u) left  = (left  > 21845u) ? 65535u : static_cast<u16>(left  * 3u);
                 if (right > 0u) right = (right > 21845u) ? 65535u : static_cast<u16>(right * 3u);
             }
-            // Escala de vibracion configurable desde el Manager (0..100 %).
-            const u16 vibScale = static_cast<u16>(Config_GetVibrationScale());
-            const u16 sLeft  = static_cast<u16>((static_cast<u32>(left)  * vibScale) / 100u);
-            const u16 sRight = static_cast<u16>((static_cast<u32>(right) * vibScale) / 100u);
+            // Escala de vibracion configurable desde el Manager (0..200 %).
+            const u8 vibScale = Config_GetVibrationScale();
+            const u16 sLeft  = Rumble_Scale(left, vibScale);
+            const u16 sRight = Rumble_Scale(right, vibScale);
             if (st == static_cast<LONG>(XV_SRC_USB))     HidUsb_SetSlotRumble(sl, sLeft, sRight, playerIdx);
             else if (st == static_cast<LONG>(XV_SRC_BT)) BtHid_SetSlotRumble(sl, sLeft, sRight, playerIdx);
             else if (st == static_cast<LONG>(XV_SRC_BLE))     BleHogp_SetRumble(sLeft, sRight);

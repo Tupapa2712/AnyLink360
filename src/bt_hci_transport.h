@@ -17,18 +17,12 @@ class BtHciTransport {
 public:
     BtHciTransport();
 
-    // Inicializa el adaptador con HCI_Reset, aplicando quirks si es clon CSR
-    // o cargando el parche de firmware si es Realtek/Broadcom/Intel.
-    bool InitializeAdapter(const BtAdapterProfile& profile, const char* appsDir);
     void Shutdown();
 
-    bool StartInquiryScan();
-    bool StopInquiryScan();
     bool IsReady() const { return m_ready; }
 
 private:
     bool SendHciCommand(u16 opcode, const u8* params, u8 paramLen);
-    bool LoadFirmwareFromDisk(const char* appsDir, const char* firmwareFilename);
 
     bool m_ready;
     BtAdapterProfile m_activeProfile;

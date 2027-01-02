@@ -1,7 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * The headset panel's words in the 8 languages of AnyLink 360 (hud_state.lang; the numbers are
- * lang.h's: 0 EN, 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH). Included by hud_panel.c only.
+ * The headset panel's words in the 9 languages of AnyLink 360 (hud_state.lang; the numbers are
+ * lang.h's: 0 EN, 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH, 8 DA). Included by hud_panel.c only.
  *
  * One byte per character, so every width in hud_panel.h still holds: 0x80 + k is glyph k of
  * HT_FONT (the accented and Cyrillic capitals the 5 x 7 font lacks; a Cyrillic letter that
@@ -11,7 +11,7 @@
 #ifndef XBOX360_HUD_TEXT_H
 #define XBOX360_HUD_TEXT_H
 
-#define HT_LANGS 8
+#define HT_LANGS 9
 
 static const u8 HT_FONT[][7] = {
 	{ 0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00 }, /* ' */
@@ -65,6 +65,9 @@ static const u8 HT_FONT[][7] = {
 	{ 0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02 }, /* ( */
 	{ 0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08 }, /* ) */
 	{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F }, /* _ */
+	{ 0x0F, 0x14, 0x14, 0x1E, 0x14, 0x14, 0x17 }, /* Æ */
+	{ 0x0F, 0x13, 0x15, 0x15, 0x15, 0x19, 0x1E }, /* Ø */
+	{ 0x04, 0x00, 0x0E, 0x11, 0x1F, 0x11, 0x11 }, /* Å */
 };
 
 enum hud_text {
@@ -645,6 +648,70 @@ static const char *const HT_TEXT[HT_LANGS][HT_COUNT] = {
 		"\301\263\300\220\301\261\300\224", /* 麦克风关 */
 		"\300\303\301\255", /* 录音 */
 		"\301\253\301\255", /* 静音 */
+	},
+	{ /* DA */
+		"BALANCE",
+		"LYDSTYRKE",
+		"MEDH\264R", /* MEDHØR */
+		"MIKROFON",
+		"ST\264JFILTER", /* STØJFILTER */
+		"TESTTONE",
+		"HOLD-VOL.",
+		"HOLDKANAL",
+		"MIK.-TEST",
+		"PROFIL",
+		"SURROUND",
+		"BAS",
+		"MELLEM",
+		"DISKANT",
+		"SURROUND-DEMO",
+		"< MERE SPIL            MERE CHAT >",
+		"ALT HVAD DU H\264RER", /* ALT HVAD DU HØRER */
+		"DIN EGEN STEMME I DINE \264RER", /* DIN EGEN STEMME I DINE ØRER */
+		"HVOR H\264JT DIT HOLD H\264RER DIG", /* HVOR HØJT DIT HOLD HØRER DIG */
+		"H\264JERE FJERNER MERE BAGGRUNDSST\264J", /* HØJERE FJERNER MERE BAGGRUNDSSTØJ */
+		"EN FAST TONE TIL AT TESTE LYDEN",
+		"LYDSTYRKE FOR HOLDCHAT",
+		"KANAL FOR HOLDCHAT",
+		"> OPTAG OG PR\264V ST\264JFILTERET", /* > OPTAG OG PRØV STØJFILTERET */
+		"EQUALIZER FOR ALT HVAD DU H\264RER", /* EQUALIZER FOR ALT HVAD DU HØRER */
+		"SPILLETS 5.1-LYD OMKRING DIG",
+		"MERE ELLER MINDRE TRYK OG DYBDE",
+		"MERE ELLER MINDRE STEMME OG FYLDE",
+		"MERE ELLER MINDRE GLANS OG DETALJER",
+		"> AFSPIL 40 SEKUNDERS SURROUND",
+		"TAL NU.   > AFSPIL   < KASSER",
+		"DET ER DIG.   > PAUSE   < KASSER",
+		"> FORTS\263T                < KASSER", /* > FORTSÆT                < KASSER */
+		"> AFSPIL IGEN            < KASSER",
+		"TRYK P\265 SHARE FOR AT SL\265 MIK. TIL", /* TRYK PÅ SHARE FOR AT SLÅ MIK. TIL */
+		"AUTO: HOLDER STEMMEN P\265 ET NIVEAU", /* AUTO: HOLDER STEMMEN PÅ ET NIVEAU */
+		"SKIFT SURROUND OVENFOR.  > STOP",
+		"INGEN LYDPROFILER INSTALLERET",
+		"SPILLET SOM DET ER MIXET. U\263NDRET", /* SPILLET SOM DET ER MIXET. UÆNDRET */
+		"DIN EGEN LYD: INDSTIL HERUNDER",
+		"OPTAGER",
+		"AFSPILLER",
+		"PAUSE",
+		"DIT KLIP",
+		"FRA",
+		"TIL",
+		"AUTO",
+		"LIGE",
+		"LYDL\264S", /* LYDLØS */
+		"KLAR",
+		"SPIL",
+		"CHAT",
+		" SEK",
+		"AFSPIL",
+		"NEUTRAL",
+		"TILPASSET",
+		"HEADSET",
+		"INTET HEADSET",
+		"MIK. TIL",
+		"MIK. FRA",
+		"OPT.",
+		"STUM",
 	},
 };
 

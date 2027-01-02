@@ -105,6 +105,10 @@ bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid) {
     }
 }
 
+bool UsbFilter_AicMayBeRunning(u16 vid, u16 pid, u8 devClass) {
+    return vid == 0x368Bu && pid == 0x8D81u && devClass != 0x08u;
+}
+
 bool UsbFilter_IsAicSemiStorage(u16 vid, u16 pid, u8 devClass) {
     // AIC8800D80 / AICSemi combos que enumeran como unidad CD-ROM/Mass Storage
     // antes de un mode-switch de PC (issue #38).

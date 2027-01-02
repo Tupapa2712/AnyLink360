@@ -757,6 +757,7 @@ static bool BtTryConsumeRecoverCycle(uint32_t& outCycle) {
 // cualquier otro USB conectado). Solo se activa con bt_ohci_rescan=1.
 static volatile LONG g_audioLowLatency = 0;
 static bool          g_preInitBleEnabled = false;
+static int           g_leUsable = -1;       // lo que dijo el adaptador: 1 si, 0 no, -1 sin preguntar
 static u8            g_preInitAudioQuality = 1u;
 static u8            g_preInitColdCtrl = 0xFFu;
 static u8            g_preInitColdPort = 0xFFu;
@@ -3708,7 +3709,11 @@ static void* FindColdBootBtNodeInHub(void* hubNode, u32 ctrlIdx, int depth,
             }
             continue;
         }
-        if (UsbFilter_IsAicSemiStorage(vid, pid, dd->bDeviceClass)) {
+        u8 coldIf = 0u, coldAlt = 0u, coldBy = static_cast<u8>(BT_DETECT_CLASS);
+        // Ya en marcha desde antes del reinicio: lo dice su interfaz Bluetooth, no la clase.
+        const bool aicRunning = hwOk && UsbFilter_AicMayBeRunning(vid, pid, dd->bDeviceClass) &&
+                                IsColdBootBtCandidate(devNode, dd, &coldIf, &coldAlt, &coldBy);
+        if (!aicRunning && UsbFilter_IsAicSemiStorage(vid, pid, dd->bDeviceClass)) {
             const u32 sig = (static_cast<u32>(vid) << 16) | pid;
             if (static_cast<u32>(g_drv.aicSemiObsSig) != sig) {
                 g_drv.aicSemiObsSig      = static_cast<LONG>(sig);
@@ -3723,8 +3728,7 @@ static void* FindColdBootBtNodeInHub(void* hubNode, u32 ctrlIdx, int depth,
             UsbEnetLogic_IsAllowedId(vid, pid, bcd)) {
             continue;
         }
-        u8 coldIf = 0u, coldAlt = 0u, coldBy = static_cast<u8>(BT_DETECT_CLASS);
-        if (IsColdBootBtCandidate(devNode, dd, &coldIf, &coldAlt, &coldBy)) {
+        if (aicRunning || IsColdBootBtCandidate(devNode, dd, &coldIf, &coldAlt, &coldBy)) {
             InterlockedExchange(&g_drv.matchedVidPid, (static_cast<u32>(vid) << 16) | pid);
             g_drv.matchedInterface = coldIf;
             g_drv.matchedAltSetting = coldAlt;
@@ -6726,10 +6730,12 @@ static bool RunHciInitializationSequenceInner() {
     // d5) HCI_Read_Buffer_Size (0x1005) -> MTU ACL y créditos del controlador USB
     u16 ctrlAclLen = 256u;
     u16 ctrlAclNum = 6u;
+    u16 reportedLen = 0u;
+    u16 reportedNum = 0u;
     if (SendHciCommandAndWaitComplete(HCI_OP_READ_BUFFER_SIZE, NULL, 0, evt, evtLen, 1000) &&
         evtLen >= 13 && evt[5] == 0x00u) {
-        u16 reportedLen = BT_READ_LE16(&evt[6]);
-        u16 reportedNum = BT_READ_LE16(&evt[9]);
+        reportedLen = BT_READ_LE16(&evt[6]);
+        reportedNum = BT_READ_LE16(&evt[9]);
         if (reportedLen >= 64u) ctrlAclLen = reportedLen;
         if (reportedNum >= 2u)  ctrlAclNum = reportedNum;
         LogInfo("[BT] HCI Buffer Size: ACL=%uB x %u pkts",
@@ -6788,7 +6794,9 @@ static bool RunHciInitializationSequenceInner() {
     // llegara demasiado pronto podia interferir con el primer HCI_Reset de
     // algunos dongles en arranque en frio.
     g_drv.btStack.SetBleEnabled(g_preInitBleEnabled);
-    if ((g_drv.adapterInfo.quirks & BT_QUIRK_DISABLE_BLE) != 0u) {
+    g_leUsable = -1;
+    if (((g_drv.adapterInfo.quirks | g_drv.adapterInfo.profile.quirks) & BT_QUIRK_DISABLE_BLE) != 0u) {
+        g_leUsable = 0;
         g_drv.btStack.SetBleEnabled(false);
         LogInfo("[BLE] Deshabilitado por quirk del chipset (%s).",
                 g_drv.adapterInfo.chipsetFamily[0] ? g_drv.adapterInfo.chipsetFamily : "generico");
@@ -6798,15 +6806,20 @@ static bool RunHciInitializationSequenceInner() {
     // que no lo soportan se desactivan solos, y adaptadores como el UB4A que
     // si lo soportan conservan BLE (que sigue siendo opt-in en la config).
     bool leSupported = false;
-    if (g_drv.btStack.IsBleEnabled() &&
+    const bool leAsked = g_drv.btStack.IsBleEnabled();
+    if (leAsked &&
         g_drv.adapterInfo.hciVersion >= 0x06u &&
         SendHciCommandAndWaitComplete(0x1003u, NULL, 0, evt, evtLen, 1000) &&
         evtLen >= 14u && evt[5] == 0x00u && (evt[10] & 0x40u) != 0u) {
+        const bool brEdr = (evt[10] & 0x20u) == 0u;
         if (SendHciCommandAndWaitComplete(0x2002u, NULL, 0, evt, evtLen, 1000) &&
             evtLen >= 9u && evt[5] == 0x00u) {
             const u16 leMtu = BT_READ_LE16(&evt[6]);
             const u8 leNum = evt[8];
-            leSupported = (leMtu >= 27u && leNum != 0u);
+            leSupported = HciUsb_LeBuffersUsable(leMtu, leNum, brEdr, reportedLen, reportedNum);
+            if (leSupported && (leMtu == 0u || leNum == 0u)) {
+                LogInfo("[BLE] Buferes compartidos con el Bluetooth clasico.");
+            }
             if (!leSupported) {
                 LogInfo("[BLE] El adaptador anuncia LE pero sin buffers utilizables (%u B x %u).",
                         static_cast<unsigned>(leMtu), static_cast<unsigned>(leNum));
@@ -6825,6 +6838,7 @@ static bool RunHciInitializationSequenceInner() {
             LogInfo("[BLE] LE_Set_Event_Mask no aceptado; se sigue con la mascara por defecto.");
         }
     }
+    if (leAsked) g_leUsable = leSupported ? 1 : 0;
     if (!leSupported && g_drv.btStack.IsBleEnabled()) {
         g_drv.btStack.SetBleEnabled(false);
         LogInfo("[BLE] BLE deshabilitado: el adaptador no reporta soporte LE utilizable.");
@@ -7974,19 +7988,6 @@ void UsbBtDriver::BindAudioCapture(AudioCapture* capture) {
 #endif
 }
 
-void UsbBtDriver::StopAudioForExit() {
-#ifdef _XBOX
-    __try {
-        g_drv.btStack.StopStreamOnError("salida Manager");
-        // Desconectar el ACL de audio para liberar el dongle antes de Aurora.
-        // Los slots HID son independientes y siguen enlazados.
-        g_drv.btStack.CancelOrDisconnect();
-        LogInfo("[BT-AUDIO] Stream y ACL de audio detenidos antes de lanzar Aurora.");
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-#endif
-}
-
 void UsbBtDriver::PauseAudioForTitleExit(unsigned int pauseMs) {
 #ifdef _XBOX
     __try {
@@ -8025,10 +8026,10 @@ void UsbBtDriver::SetBleEnabled(bool enabled) {
                 enabled ? "ACTIVADO" : "desactivado");
         return;
     }
-    if (enabled && g_drv.adapterInfo.hciReady &&
+    if (enabled && (g_leUsable == 0 || (g_leUsable < 0 &&
         ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_CSR_FAKE_CLONE) != 0 ||
-         g_drv.adapterInfo.hciVersion < 0x06u)) {
-        LogInfo("[BLE] Omitido para este adaptador (CSR clone o HCI < 4.0).");
+         g_drv.adapterInfo.hciVersion < 0x06u)))) {
+        LogInfo("[BLE] Omitido para este adaptador (sin LE utilizable, CSR clone o HCI < 4.0).");
         enabled = false;
     }
     g_drv.btStack.SetBleEnabled(enabled);
@@ -10322,14 +10323,6 @@ void UsbBtDriver::GetLastError(u32& outUsbdStatus, char* outText, int outCap) co
 #endif
 }
 
-bool UsbBtDriver::IsDriverRegistered() const {
-#ifdef _XBOX
-    return InterlockedCompareExchange(&g_drv.driverRegistered, 0, 0) != 0;
-#else
-    return false;
-#endif
-}
-
 bool UsbBtDriver::IsAdapterConnected() const {
 #ifdef _XBOX
     return g_drv.device != NULL &&
@@ -10460,14 +10453,6 @@ int UsbBtDriver::GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount)
         }
     }
     return copied;
-#else
-    return 0;
-#endif
-}
-
-int UsbBtDriver::GetDiscoveredCount() const {
-#ifdef _XBOX
-    return static_cast<int>(InterlockedCompareExchange(&g_drv.discoveredCount, 0, 0));
 #else
     return 0;
 #endif

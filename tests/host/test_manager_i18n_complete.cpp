@@ -117,7 +117,8 @@ static void TestTables() {
        static_cast<int>(ML_EN) == static_cast<int>(LANG_EN) && static_cast<int>(ML_ES) == static_cast<int>(LANG_ES) &&
        static_cast<int>(ML_PT) == static_cast<int>(LANG_PT) && static_cast<int>(ML_FR) == static_cast<int>(LANG_FR) &&
        static_cast<int>(ML_RU) == static_cast<int>(LANG_RU) && static_cast<int>(ML_PL) == static_cast<int>(LANG_PL) &&
-       static_cast<int>(ML_DE) == static_cast<int>(LANG_DE) && static_cast<int>(ML_ZH) == static_cast<int>(LANG_ZH), "mismo orden de idiomas en Manager y plugin");
+       static_cast<int>(ML_DE) == static_cast<int>(LANG_DE) && static_cast<int>(ML_ZH) == static_cast<int>(LANG_ZH) &&
+       static_cast<int>(ML_DA) == static_cast<int>(LANG_DA), "mismo orden de idiomas en Manager y plugin");
     for (int lang = 0; lang < ML_COUNT; ++lang) {
         Lang_Set(static_cast<u8>(lang));
         ck(strcmp(Lang_Code(static_cast<u8>(lang)), MLangCode(lang)) == 0, "mismo codigo de idioma", MLangCode(lang));
@@ -138,7 +139,7 @@ static void TestTables() {
 // tocar ni la letra ni la linea de arriba.
 static void TestCapitals() {
     static const unsigned kAccented[] = {
-        0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6,
+        0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6,
         0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0x106, 0x143, 0x15A, 0x179, 0x17B, 0x401, 0x419 };
     char d[32];
     for (size_t i = 0; i < sizeof(kAccented) / sizeof(kAccented[0]); ++i) {
@@ -163,7 +164,7 @@ static void TestCapitals() {
         ck(from <= 2.56f * s || from == 3.0f, "el signo llega a la linea de arriba");     // paso de linea: 10,56 filas
     }
     std::vector<unsigned> others;
-    others.push_back(0xC7); others.push_back(0x104); others.push_back(0x118); others.push_back(0x141); others.push_back(0xDF);
+    others.push_back(0xC6); others.push_back(0xC7); others.push_back(0xD8); others.push_back(0x104); others.push_back(0x118); others.push_back(0x141); others.push_back(0xDF);
     for (unsigned c = 0x410; c <= 0x42F; ++c) if (c != 0x419) others.push_back(c);
     for (size_t i = 0; i < others.size(); ++i) {
         _snprintf(d, sizeof(d) - 1, "U+%04X", others[i]);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "manager_https.h"
+#include "manager_clock.h"
 #include "ui_msg.h"
 
 #include "XboxTLS.h"
@@ -377,45 +378,13 @@ static int FetchOnce(const char* url,
     if (!ResolveHost(u.host, ip, sizeof(ip), errorText, errorCap, cancel, cancelUser)) return 0;
     if (speedWindow && speedWindow->result) strcpy(speedWindow->result->ip, ip);
 
-    XboxTLSContext ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    SetSpeedPhase(speedWindow, "tls-contexto");
-    if (!XboxTLS_CreateContext(&ctx, u.host)) {
-        SetErr(errorText, errorCap, MT_M_TLS_INIT);
-        return 0;
-    }
-    ctx.hashAlgo = XboxTLS_Hash_SHA256;
-    g_tlsLastError[0] = '\0';
-    if (!AddTrustAnchors(&ctx, errorText, errorCap)) {
-        XboxTLS_Free(&ctx);
-        return 0;
-    }
-    SetSpeedPhase(speedWindow, "tcp");
-    const bool connected = speedWindow
-        ? XboxTLS_ConnectTimed(&ctx, ip, u.host, u.port, speedWindow->handshakeTimeoutMs,
-                               cancel, cancelUser)
-        : XboxTLS_Connect(&ctx, ip, u.host, u.port);
-    if (!connected) {
-        const char* stage = speedWindow ? "TCP" : "TLS";
-        if (g_tlsLastError[0]) {
-            SetErr(errorText, errorCap, MT_M_CONNECT_FAIL_WHY,
-                   stage, u.host, g_tlsLastError);
-        } else {
-            SetErr(errorText, errorCap, MT_M_CONNECT_FAIL, stage, u.host);
-        }
-        XboxTLS_Free(&ctx);
-        return 0;
-    }
-    if (speedWindow) {
-        SetSpeedPhase(speedWindow, "tls-handshake");
-        if (!XboxTLS_Handshake(&ctx)) {
-            SetErr(errorText, errorCap, MT_M_TLS_HANDSHAKE, u.host, g_tlsLastError);
-            XboxTLS_Free(&ctx);
-            return 0;
+    if (!ManagerClock_IsSystemClockValid()) {
+        unsigned int effDays = 0u, effSecs = 0u;
+        if (!ManagerClock_GetEffectiveBearSSLTime(&effDays, &effSecs)) {
+            ManagerClock_SyncNow(false, NULL, 0u, cancel, cancelUser);
         }
     }
 
-    SetSpeedPhase(speedWindow, "http-peticion");
     char request[8192];
     const int reqLen = _snprintf(request, sizeof(request) - 1u,
         "GET %s HTTP/1.1\r\n"
@@ -426,15 +395,83 @@ static int FetchOnce(const char* url,
         u.path, u.host, ANYLINK_RELEASE_VERSION_STR);
     if (reqLen <= 0 || static_cast<size_t>(reqLen) >= sizeof(request)) {
         SetErr(errorText, errorCap, MT_M_REQ_LONG);
-        XboxTLS_Free(&ctx);
         return 0;
     }
-    if (XboxTLS_Write(&ctx, request, reqLen) != reqLen) {
-        SetErr(errorText, errorCap, MT_M_TLS_SEND,
-               g_tlsLastError[0] ? ": " : "", g_tlsLastError);
-        XboxTLS_Free(&ctx);
-        return 0;
+
+    XboxTLSContext ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    bool tlsOk = false;
+    for (int tlsAttempt = 0; tlsAttempt < 2; ++tlsAttempt) {
+        memset(&ctx, 0, sizeof(ctx));
+        SetSpeedPhase(speedWindow, "tls-contexto");
+        if (!XboxTLS_CreateContext(&ctx, u.host)) {
+            SetErr(errorText, errorCap, MT_M_TLS_INIT);
+            return 0;
+        }
+        ctx.hashAlgo = XboxTLS_Hash_SHA256;
+        g_tlsLastError[0] = '\0';
+        if (!AddTrustAnchors(&ctx, errorText, errorCap)) {
+            XboxTLS_Free(&ctx);
+            return 0;
+        }
+        unsigned int effDays = 0u, effSecs = 0u;
+        if (ManagerClock_GetEffectiveBearSSLTime(&effDays, &effSecs)) {
+            XboxTLS_SetValidationTime(&ctx, effDays, effSecs);
+        }
+        SetSpeedPhase(speedWindow, "tcp");
+        const bool connected = speedWindow
+            ? XboxTLS_ConnectTimed(&ctx, ip, u.host, u.port, speedWindow->handshakeTimeoutMs,
+                                   cancel, cancelUser)
+            : XboxTLS_Connect(&ctx, ip, u.host, u.port);
+        if (!connected) {
+            const char* stage = speedWindow ? "TCP" : "TLS";
+            if (g_tlsLastError[0]) {
+                SetErr(errorText, errorCap, MT_M_CONNECT_FAIL_WHY,
+                       stage, u.host, g_tlsLastError);
+            } else {
+                SetErr(errorText, errorCap, MT_M_CONNECT_FAIL, stage, u.host);
+            }
+            XboxTLS_Free(&ctx);
+            return 0;
+        }
+        if (speedWindow) {
+            SetSpeedPhase(speedWindow, "tls-handshake");
+            if (!XboxTLS_Handshake(&ctx)) {
+                const int errCode = XboxTLS_GetLastError(&ctx);
+                XboxTLS_Free(&ctx);
+                if (errCode == 54) { // BR_ERR_X509_EXPIRED
+                    if (tlsAttempt == 0) {
+                        ManagerLog("[TLS] Error 54 (BR_ERR_X509_EXPIRED); intentando sincronizar reloj y reintentar...");
+                        if (ManagerClock_SyncNow(true, NULL, 0u, cancel, cancelUser)) continue;
+                    }
+                    SetErr(errorText, errorCap, MT_M_TLS_CLOCK_BAD);
+                    return 0;
+                }
+                SetErr(errorText, errorCap, MT_M_TLS_HANDSHAKE, u.host, g_tlsLastError);
+                return 0;
+            }
+        }
+
+        SetSpeedPhase(speedWindow, "http-peticion");
+        if (XboxTLS_Write(&ctx, request, reqLen) != reqLen) {
+            const int errCode = XboxTLS_GetLastError(&ctx);
+            XboxTLS_Free(&ctx);
+            if (errCode == 54) { // BR_ERR_X509_EXPIRED
+                if (tlsAttempt == 0) {
+                    ManagerLog("[TLS] Error 54 en envio (BR_ERR_X509_EXPIRED); intentando sincronizar reloj y reintentar...");
+                    if (ManagerClock_SyncNow(true, NULL, 0u, cancel, cancelUser)) continue;
+                }
+                SetErr(errorText, errorCap, MT_M_TLS_CLOCK_BAD);
+                return 0;
+            }
+            SetErr(errorText, errorCap, MT_M_TLS_SEND,
+                   g_tlsLastError[0] ? ": " : "", g_tlsLastError);
+            return 0;
+        }
+        tlsOk = true;
+        break;
     }
+    if (!tlsOk) return 0;
 
     char header[8192];
     SetSpeedPhase(speedWindow, "http-cabeceras");
@@ -576,7 +613,7 @@ static int FetchOnce(const char* url,
 
     unsigned long long received = static_cast<unsigned long long>(bodyAvail);
     if (!stopBody && (!hasContentLength || received < contentLength)) {
-        unsigned char chunk[4096];
+        unsigned char chunk[16384];     // un registro TLS completo
         for (;;) {
             if (cancel && cancel(cancelUser)) {
                 SetErr(errorText, errorCap, MT_M_CANCELLED);

@@ -14,12 +14,6 @@ u32 BtChipset_Le32(const u8* p) {
            (static_cast<u32>(p[2]) << 16) | (static_cast<u32>(p[3]) << 24);
 }
 
-u8 BtChipset_EventStatus(const u8* evt, u16 len) {
-    if (!evt || len < 6u) return 0xFFu;
-    if (evt[0] != 0x0Eu) return 0xFFu;
-    return evt[5];
-}
-
 bool BtChipset_SendHciWait(BtChipsetContext* ctx, u16 opcode, const u8* params, u8 plen,
                            u8* evt, u16 evtCap, u16* evtLen, u32 timeoutMs) {
     if (!ctx || !ctx->sendHciCmdWait) return false;

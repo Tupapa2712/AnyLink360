@@ -46,7 +46,6 @@ public:
     void ResetReader(AudioReaderId reader);
 
     bool IsHookInstalled() const;
-    bool IsCaptureActive() const;
     void GetStats(AudioCaptureStats& outStats) const;
     void GetLiveLevels(u16& outLeft, u16& outRight) const;
 

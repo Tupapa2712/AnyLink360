@@ -86,8 +86,6 @@ struct KbmProfileSummary {
 
 void Kbm_ResetDefaults(KbmConfig& cfg);
 void Kbm_ApplyPreset(KbmConfig& cfg, u8 preset);
-const char* Kbm_PresetName(u8 preset);
-const char* Kbm_KeyName(u16 usage);
 
 bool Kbm_Init(const char* appsDir);
 bool Kbm_Load(const char* appsDir, KbmConfig& cfg);
@@ -118,9 +116,6 @@ bool         Kbm_SaveTitleProfile(unsigned int titleId, const char* name);
 bool         Kbm_LoadTitleProfile(unsigned int titleId);
 bool         Kbm_DeleteTitleProfile(unsigned int titleId);
 bool         Kbm_DuplicateTitleProfile(unsigned int srcTitleId, unsigned int dstTitleId, const char* name);
-unsigned int Kbm_GetProfileCount();
-bool         Kbm_GetProfileAt(unsigned int index, KbmProfileSummary& out);
-bool         Kbm_GetProfileSummary(unsigned int titleId, KbmProfileSummary& out);
 bool         Kbm_BuildProfilesText(char* out, size_t outSize);
 
 void Kbm_UpdateKeyboard(const HidKeyboardState& kb);
@@ -138,7 +133,6 @@ u32  Kbm_GetLastKeySeq();
 // Modificadores pulsados ahora (bit1 Mayus izq, bit5 der, bit6 AltGr).
 u8   Kbm_GetModifiers();
 u32  Kbm_GetLastMouseSeq();
-u32  Kbm_GetGeneration();
 
 // Decodificadores de boot protocol (BT/teclados y ratones sin descriptor).
 bool Hid_DecodeKeyboardBoot(const u8* report, u16 len, HidKeyboardState& kb);

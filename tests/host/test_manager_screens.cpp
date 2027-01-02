@@ -620,9 +620,6 @@ static void Bk(ManagerApp& a, BackupStep s) {
 #define BKS(n, s) SCENE(n) { Bk(a, s); }
 BKS(BkMenu, BS_MENU) BKS(BkNew, BS_NEW) BKS(BkWork, BS_WORK) BKS(BkDone, BS_DONE) BKS(BkList, BS_LIST) BKS(BkOpen, BS_OPEN)
 BKS(BkWarn, BS_WARN) BKS(BkConfirm, BS_CONFIRM) BKS(BkReady, BS_READY) BKS(BkError, BS_ERROR)
-SCENE(Cloud) { Go(a, SCREEN_CLOUD); a.m_cloudScreen.m_state = a.m_cloudScreen.m_opened = 0ul; a.m_cloudScreen.m_cursor = 0; }
-SCENE(CloudTest) { Cloud(a); a.m_cloudScreen.m_state = 0x15ul | (2ul << 5) | (2ul << 2); a.m_cloudScreen.m_cursor = 1; }
-SCENE(CloudOnce) { Cloud(a); a.m_cloudScreen.m_state = 2ul; }
 SCENE(Devices) { Go(a, SCREEN_DEVICES); a.m_devices.m_state = 0x80053425ul; a.m_devices.m_cursor = 1; a.m_devices.m_ask = false; }
 SCENE(DevicesAsk) { Devices(a); a.m_devices.m_ask = a.m_devices.m_pad = true; a.m_devices.m_yes = false; }
 SCENE(DevicesOn) { Devices(a); a.m_devices.m_state = 0xC0011123ul; }
@@ -654,7 +651,7 @@ static const Scene kScenes[] = {
     S(ProfilesTest), S(BtwAdapter), S(BtwType), S(BtwHow), S(BtwSearch), S(BtwPick), S(BtwConnect), S(BtwTest), S(BtwDone), S(BtwHelp),
     S(BtwOld), S(BtwConfirm), S(BtwCable), S(BtwNoDongle), S(WiwCheck), S(WiwNoDriver), S(WiwNets), S(WiwConnect), S(WiwTest), S(WiwOk),
     S(WiwKey), S(BkMenu), S(BkNew), S(BkWork), S(BkDone), S(BkList), S(BkOpen), S(BkWarn), S(BkConfirm), S(BkReady), S(BkError),
-    S(Cloud), S(CloudTest), S(OskPass), S(OskSsid), S(CloudOnce), S(ProfilesPad), S(ProfilesPadTest), S(PadWizPad), S(RemapWizard), S(RemapCapture), S(KbmWizard),
+    S(OskPass), S(OskSsid), S(ProfilesPad), S(ProfilesPadTest), S(PadWizPad), S(RemapWizard), S(RemapCapture), S(KbmWizard),
     S(MousehookList), S(Inst3Slot),
 #ifndef HASH_ONLY
     S(ConfigScreen), S(ConfigSounds), S(ScreenTrial), S(Devices), S(DevicesAsk), S(DevicesOn), S(Plugins), S(PluginsAsk), S(PluginsDone),

@@ -22,7 +22,6 @@ void Compat_LogSharing(void* self, unsigned int bootTitleId);
 unsigned int Compat_CloudModules();  // PASSIVE_LEVEL; bits de kCloudModules (cloud_compat_policy.h)
 void Compat_SetActiveDir(const char* appsDir); // unidad activa (dir del plugin/config)
 bool Compat_HasConflict();          // solo drivers HID ajenos reales
-bool Compat_HasForeignHidDriver();  // hiddriver360 / equivalente cargado
 bool Compat_IsModuleLoaded(const char* moduleName); // p. ej. hidmouse.xex / t240.xex
 bool Compat_IsUsbdSecPatchActive(); // DPC-safe (cacheado en Compat_Scan)
 void Compat_SetUsbdSecPatchActive(bool active);

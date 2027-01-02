@@ -4,11 +4,11 @@
 // Textos del plugin, para leer y corregir. NO se compila en el plugin: despues de tocar
 // algo hay que ejecutar
 //   python scripts\gen_lang.py
-// que escribe src\lang_utf8.inc, la version UTF-8 que si va dentro (la mitad de sitio).
+// que escribe src\lang_utf8.inc, la version UTF-8 comprimida que si va dentro.
 // test_lang_texts compara las dos y falla si no dicen lo mismo.
 #include "lang.h"
 
-// Indice: LangText. Las 8 lenguas completas; EN es el idioma por defecto.
+// Indice: LangText. Las 9 lenguas completas; EN es el idioma por defecto.
 static const wchar_t* const kLangSource[LANG_COUNT][LT_COUNT] = {
     // ------------------------------------------------------------------ EN
     {
@@ -969,5 +969,125 @@ static const wchar_t* const kLangSource[LANG_COUNT][LT_COUNT] = {
         L"请拔下 10 秒", // LT_PN_UNPLUG
         L"云游戏中不可用", // LT_PN_NOT_CLOUD
         L"正在更新", // LT_PN_NOT_UPDATE
+    },
+    // ------------------------------------------------------------------ DA
+    {
+        L"AnyLink 360 indlæst", // LT_LOADED
+        L"AnyLink 360 fejlsikret tilstand", // LT_SAFE_MODE
+        L"AnyLink 360: USB-Bluetooth-fejl (se log)", // LT_BT_ERROR
+        L"AnyLink 360: USB-lyd tilsluttet", // LT_USB_AUDIO_ON
+        L"AnyLink 360: USB-lyd afbrudt", // LT_USB_AUDIO_OFF
+        L"AnyLink 360: USB/HID-pluginkonflikt (se Manager)", // LT_CONFLICT
+        L"AnyLink 360: %.34s tilsluttet", // LT_HID_CONNECTED
+        L"AnyLink 360: %.34s afbrudt", // LT_HID_DISCONNECTED
+        L"AnyLink 360: HID-fejl: %s", // LT_HID_FAILED
+        L"AnyLink 360: HID-pladser fyldt (maks. %u)", // LT_HID_SLOT_LIMIT
+        L"AnyLink 360: Bluetooth-enhed afbrudt", // LT_BT_DEVICE_DISCONNECTED
+        L"AnyLink 360: Grænse for BT-controllere nået", // LT_BT_LIMIT
+        L"AnyLink 360: Bluetooth ACL OK", // LT_BT_ACL_OK
+        L"AnyLink 360: Bluetooth-fejl (se log)", // LT_BT_ERROR_GENERIC
+        L"AnyLink 360: Bluetooth-lydkanal lukket", // LT_BT_AUDIO_CLOSED
+        L"AnyLink 360: Bluetooth A2DP-lyd aktiv", // LT_BT_AUDIO_ACTIVE
+        L"AnyLink 360: HFP/SCO støttes ikke, tilbage til A2DP", // LT_BT_HFP_FALLBACK
+        L"AnyLink 360: AVDTP/Bluetooth-timeout", // LT_BT_TIMEOUT
+        L"AnyLink 360: beskyttet fejl (se log)", // LT_ERR_PROTECTED
+        L"AnyLink 360: afbryder BT-controllere", // LT_BT_DISCONNECT_PADS
+        L"AnyLink 360: fabriksindstillinger gendannet", // LT_FACTORY_RESTORED
+        L"AnyLink 360: BT-adapter klar", // LT_BT_ADAPTER_READY
+        L"AnyLink 360: fejl ved start af BT-søgning", // LT_BT_SCAN_ERROR
+        L"AnyLink 360: timeout for Bluetooth-søgning", // LT_BT_SCAN_TIMEOUT
+        L"AnyLink 360: søgning fuldført (%d fundet)", // LT_BT_SCAN_DONE
+        L"AnyLink 360: firmware mangler i Apps\\AnyLink 360\\firmware", // LT_BT_FIRMWARE_MISSING
+        L"AnyLink 360: Bluetooth-adapter fundet", // LT_BT_ADAPTER_DETECTED
+        L"AnyLink 360: Bluetooth-adapter afbrudt", // LT_BT_ADAPTER_LOST
+        L"AnyLink 360: fejlsikret (boot.lock). Genstart konsollen", // LT_SAFE_MODE_AUTO
+        L"AnyLink 360: Bluetooth-dongle ikke fundet. Sæt den i igen", // LT_BT_RECONNECT_ADAPTER
+        L"Lyd", // LT_GP_SOUND
+        L"Mikrofon", // LT_GP_MIC
+        L"Bluetooth-status ikke tilgængelig.", // LT_GP_BT_UNAVAILABLE
+        L"Ingen gemte enheder.", // LT_GP_NO_SAVED
+        L"Afbryd", // LT_GP_DISCONNECT
+        L"Forbind", // LT_GP_CONNECT
+        L"Skift", // LT_GP_CHANGE
+        L"Enhed %d/%d\n%s\n%s\nStatus: %s\nType: %s", // LT_GP_DEVICE_FMT
+        L"Forbundet", // LT_GP_CONNECTED
+        L"Afbrudt", // LT_GP_DISCONNECTED
+        L"Lyd", // LT_GP_TYPE_AUDIO
+        L"Lydstyrke", // LT_GP_VOL_TITLE
+        L"Højere +10", // LT_GP_VOL_UP
+        L"Lavere -10", // LT_GP_VOL_DOWN
+        L"Lydløs", // LT_GP_MUTE
+        L"TIL", // LT_GP_ON
+        L"Mikrofon: %u%%  %s", // LT_GP_MIC_FMT
+        L"BT: %s\nLyd: BT %u%% / USB %u%%\nMikrofon: %u%%%s", // LT_GP_MAIN_FMT
+        L"forbundet", // LT_GP_ST_CONNECTED
+        L"klar", // LT_GP_ST_READY
+        L"ingen adapter", // LT_GP_ST_NO_ADAPTER
+        L"Afbryd BT-controllere", // LT_GP_DISCONNECT_PADS
+        L"Lyd / Mikro", // LT_GP_AUDIO_MIC
+        L"Åbn Manager", // LT_GP_OPEN_MANAGER
+        L"AnyLink 360 Manager blev ikke fundet på HDD/USB.", // LT_GP_MGR_NOT_FOUND
+        L"AnyLink: Cloud-tilstand (uden AmpJack og Bluetooth-lyd)", // LT_CLOUD_MODE
+        L"USB-porten afviste enheden", // LT_HID_ERR_USB
+        L"dens data kunne ikke læses", // LT_HID_ERR_DESC
+        L"den har ingen knapper at læse", // LT_HID_ERR_NO_INPUT
+        L"AnyLink 360: AmpJack GIP-lyd aktiv", // LT_AJ_AUDIO
+        L"AnyLink 360: Xbox Wireless Adapter klar", // LT_AJ_XW_READY
+        L"AnyLink 360: Firmware til Xbox Wireless Adapter mangler", // LT_AJ_XW_NO_FW
+        L"Kopier xone_dongle_02fe.bin til Apps\\AnyLink 360\\firmware", // LT_AJ_COPY_02FE
+        L"Kopier xone_dongle_02e6.bin til Apps\\AnyLink 360\\firmware", // LT_AJ_COPY_02E6
+        L"AnyLink 360: Xbox-controller tilsluttet", // LT_AJ_PAD_ON
+        L"AnyLink 360: alle 4 controllerpladser er optaget", // LT_AJ_SLOTS_FULL
+        L"AnyLink 360: Headset-mikrofon slået fra", // LT_AJ_MIC_OFF
+        L"AnyLink 360: Headset-mikrofon slået til", // LT_AJ_MIC_ON
+        L"AnyLink 360: opstartsfejl, minimal start (%d). Se Manager", // LT_SAFE_BOOT
+        L"AnyLink 360: XeUnshackle USB-patchen er ikke aktiv", // LT_SEC_MISSING
+        L"AnyLink 360: automatisk tildeling: %.23s", // LT_PAD_AUTO_MAP
+        L"AnyLink 360: spilprofil %.30s", // LT_PROFILE_ON
+        L"AnyLink 360: opdatering fortrudt. Genstart konsollen", // LT_UPDATE_UNDONE
+        L"AnyLink 360: for lidt hukommelse til USB-lyd, prøver igen", // LT_MEM_LOW_AUDIO
+        L"AnyLink 360: for lidt hukommelse til Wi-Fi, prøver igen", // LT_MEM_LOW_WIFI
+        L"AnyLink 360: lav hukommelse. Tilslut USB-Ethernet senere", // LT_MEM_LOW_ENET
+        L"AnyLink 360: lav hukommelse til mobilnet, prøver igen", // LT_MEM_LOW_TETHER
+        L"AnyLink 360: et andet plugin bruger Guide, panel fra", // LT_YIELD_GUIDE
+        L"AnyLink 360: andet plugin styrer controllere, AnyLink fra", // LT_YIELD_PADS
+        L"Hurtigpanel", // LT_PN_PANEL
+        L"Udgang", // LT_PN_OUTPUT
+        L"Mikrofonstyrke", // LT_PN_GAIN
+        L"Niveau nu", // LT_PN_LEVEL
+        L"Indgang", // LT_PN_INPUT
+        L"Flere valg i Manager", // LT_PN_MORE
+        L"Forbinder", // LT_PN_CONNECTING
+        L"Afbryder", // LT_PN_CLOSING
+        L"Fejlede", // LT_PN_FAILED
+        L"Tryk på knappen på controlleren", // LT_PN_PRESS
+        L"Par ny enhed", // LT_PN_PAIR
+        L"Søger", // LT_PN_SEARCHING
+        L"Søg igen", // LT_PN_AGAIN
+        L"Fjern", // LT_PN_REMOVE
+        L"Afbryd?", // LT_PN_ASK_OFF
+        L"Fjern? Parringen slettes", // LT_PN_ASK_DEL
+        L"Ja", // LT_PN_YES
+        L"Nej", // LT_PN_NO
+        L"Fra", // LT_PN_OFF
+        L"Afslut", // LT_PN_EXIT
+        L"Tilbage", // LT_PN_BACK
+        L"Forbind igen", // LT_PN_RECONNECT
+        L"Netværk", // LT_PN_NETWORK
+        L"Signal", // LT_PN_SIGNAL
+        L"Juster", // LT_PN_ADJUST
+        L"Ingen", // LT_PN_NONE
+        L"Auto", // LT_PN_AUTO
+        L"Genstart enheder", // LT_PN_RESTART
+        L"Alle", // LT_PN_ALL
+        L"USB-lyd", // LT_PN_USB_AUDIO
+        L"USB-controllere", // LT_PN_USB_PADS
+        L"Genstart? Controller kan afbrydes", // LT_PN_ASK_RST
+        L"Vent", // LT_PN_WAIT
+        L"Klar", // LT_PN_READY
+        L"Delt, udeladt", // LT_PN_SHARED
+        L"Tag ud i 10 s", // LT_PN_UNPLUG
+        L"Ikke under cloud-spil", // LT_PN_NOT_CLOUD
+        L"Opdatering i gang", // LT_PN_NOT_UPDATE
     }
 };

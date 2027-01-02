@@ -9,6 +9,14 @@
 
 typedef bool (*XboxTcpCancelFn)(void*);
 
+// Descargas: con los 16 KB de fabrica la velocidad queda en 16 KB por ida y vuelta.
+// 64240 = 44 segmentos de 1460 y cabe en la ventana TCP sin escalado.
+// Llamar antes de connect()/listen(). Si falla, sigue el tamano de fabrica.
+static inline int XboxTcpBigReceive(SOCKET sock) {
+    const int bytes = 64240;
+    return setsockopt(sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&bytes), sizeof(bytes));
+}
+
 // The worker owns the socket, including across cancellation.
 static inline int XboxTcpWait(SOCKET sock, bool write, DWORD started, DWORD timeoutMs,
                               XboxTcpCancelFn cancel, void* user) {

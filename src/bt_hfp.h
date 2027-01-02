@@ -50,12 +50,9 @@ public:
     void OnSyncConnComplete(const u8* evt, u16 len);
     void OnConnRequestSco(const u8* evt, u16 len);
     void OnDisconnectHandle(u16 handle);
-    void OnScoRxPcm8k(const u8* data, u16 len);
 
     void Tick(u32 elapsedMs);
 
-    // Ring buffer SPSC para micrófono del auricular (8 kHz mono 16-bit PCM nativo PowerPC)
-    void   PushMicPcm16(const short* samples, size_t count);
     size_t ReadMicPcm16(short* dst, size_t maxSamples);
 
     bool ConsumeFallbackNeeded();

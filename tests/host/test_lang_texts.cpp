@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Los textos del plugin van en UTF-8 dentro de la imagen y se convierten al elegir idioma:
-// cada uno sale identico al de src\lang_texts.h en los 7 idiomas, tambien sin memoria.
+// Los textos del plugin van en UTF-8 comprimido dentro de la imagen y se convierten al elegir idioma:
+// cada uno sale identico al de src\lang_texts.h en los 9 idiomas, tambien sin memoria.
 #include "x12a_test.h"
 #include <windows.h>
 #include "src/sys_mem.h"
 static int g_live = 0;
 static bool g_noMem = false;
-static void* FakeAlloc(unsigned n) { if (g_noMem) return NULL; ++g_live; void* const p = malloc(n); memset(p, 0xCD, n); return p; }
+static int g_allowed = -1;      // reservas que aun salen bien; -1: todas
+static void* FakeAlloc(unsigned n) { if (g_noMem || g_allowed == 0) return NULL; if (g_allowed > 0) --g_allowed; ++g_live; void* const p = malloc(n); memset(p, 0xCD, n); return p; }
 static void FakeFree(void* p) { if (p) { --g_live; free(p); } }
 #define SysMem_Alloc FakeAlloc
 #define SysMem_Free FakeFree
@@ -50,6 +51,41 @@ static void TestNoMemory() {
     CHECK(Lang_Set(LANG_RU) && wcscmp(LT(LT_SAFE_BOOT), kLangSource[LANG_RU][LT_SAFE_BOOT]) == 0);
     for (int i = 0; i < 20000; ++i) { Lang_Set(static_cast<u8>(i % LANG_COUNT)); if (g_live > LANG_COUNT) { CHECK(!"crece"); break; } }
     Drop();
+}
+
+// Memoria para abrir el idioma pero no para guardarlo: sigue el anterior y no se pierde nada.
+static void TestHalfMemory() {
+    CHECK(Lang_Set(LANG_EN) && g_live == 1);
+    g_allowed = 1;
+    CHECK(!Lang_Set(LANG_DA) && g_live == 1 && wcscmp(LT(LT_SAFE_BOOT), kLangSource[LANG_EN][LT_SAFE_BOOT]) == 0);
+    g_allowed = -1;
+    CHECK(Lang_Set(LANG_DA) && g_live == 2 && wcscmp(LT(LT_SAFE_BOOT), kLangSource[LANG_DA][LT_SAFE_BOOT]) == 0);
+    Drop();
+}
+
+// Cada idioma cortado o con un byte cambiado: se rechaza o sale otra cosa, sin salir del bufer.
+static void TestPacked() {
+    static char out[8192 + 16]; static unsigned char bad[8192];
+    unsigned raw = 0u, packed = 0u;
+    for (int l = 0; l < LANG_COUNT; ++l) {
+        const LangPack& p = kLangPack[l];
+        raw += p.rawBytes; packed += p.bytes;
+        CHECK(p.rawBytes <= 8192u && p.bytes < p.rawBytes);
+        CHECK(Lang_Unpack(p.data, p.bytes, out, p.rawBytes));
+        CHECK(!Lang_Unpack(p.data, p.bytes - 1u, out, p.rawBytes) && !Lang_Unpack(p.data, 0u, out, p.rawBytes));
+        CHECK(!Lang_Unpack(p.data, p.bytes, out, p.rawBytes - 64u));
+        for (unsigned i = 0u; i < p.bytes; ++i) {
+            memcpy(bad, p.data, p.bytes);
+            bad[i] = static_cast<unsigned char>(bad[i] ^ (1u << (i & 7u)));
+            const unsigned cap = p.rawBytes - (i % 50u);
+            memset(out + cap, 0x5A, 16);
+            Lang_Unpack(bad, p.bytes, out, cap);
+            bool clean = true;
+            for (int k = 0; k < 16; ++k) clean = clean && out[cap + k] == 0x5A;
+            CHECK(clean);
+        }
+    }
+    printf("  %u bytes de textos en %u\n", raw, packed);
 }
 
 // UTF-8 roto o tabla cortada: se rechaza y nunca se sale del buffer.
@@ -120,6 +156,6 @@ static void TestLength() {
 }
 
 int main() {
-    TestLength(); TestSame(); TestNoMemory(); TestBroken();
+    TestLength(); TestSame(); TestNoMemory(); TestHalfMemory(); TestPacked(); TestBroken();
     return Finish("test_lang_texts");
 }

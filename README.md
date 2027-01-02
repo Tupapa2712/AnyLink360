@@ -8,22 +8,23 @@ An Xbox 360 normally accepts only accessories made for it. AnyLink 360 is a free
 
 **[⬇ Download the latest version](https://github.com/Tupapa2712/AnyLink360/releases/latest)** · **[☕ Support the project on Ko-fi](https://ko-fi.com/tupapa2712)**
 
-> 🔌 **New in 6.1:** turn the console's plugins on and off from the Manager, and Simplified Chinese (简体中文). [See what is new](#new-in-61).
+> 🚀 **New in 6.2:** much faster internet (up to **152 Mbps** by USB network cable and **96 Mbps** by 5 GHz Wi-Fi in our tests), cloud gaming without a special mode, Google Stadia controllers, Danish and many fixes. [See what is new](#new-in-62).
 >
-> 📶 **New in 6.0: 5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. It is still being tested and may have errors. [See which adapters are compatible](#compatible-wi-fi-adapters).
+> 📶 **5 GHz Wi-Fi with a USB adapter (experimental).** Connect your Xbox 360 to your 5 GHz or 2.4 GHz home network without a cable. It is still being tested and may have errors. [See which adapters are compatible](#compatible-wi-fi-adapters).
 
 ## What you can do with it
 
 <img src="aurora_assets/cover_front_600x849.png" alt="AnyLink 360 cover" width="240" align="right">
 
-- **Play with other controllers:** PlayStation (from PS2 to PS5), Xbox One / Series, Switch, Wii, GameCube, 8BitDo, GameSir and more, by cable, Bluetooth or 2.4 GHz receiver.
+- **Play with other controllers:** PlayStation (from PS2 to PS5), Xbox One / Series, Switch, Wii, GameCube, Google Stadia, 8BitDo, GameSir and more, by cable, Bluetooth or 2.4 GHz receiver.
 - **Use your own headset or speakers:** Bluetooth or USB.
 - **Play GameCube and Wii games with their own controllers** in the [HarissaCube](https://github.com/kernel64/HarissaCube) emulator.
 - **Use guitars and drums** in Guitar Hero and Rock Band.
 - **Use a keyboard and mouse.**
 - **Go online** with a USB network cable adapter or a USB Wi-Fi adapter, on **5 GHz** and 2.4 GHz networks (experimental).
+- **Play in the cloud** with GodStix or NexusPlay: AnyLink detects them by itself.
 
-You set everything up in the **Manager**, an app that is installed on the console. It is available in English, Spanish, Portuguese, French, Russian, Polish, German and Simplified Chinese (简体中文).
+You set everything up in the **Manager**, an app that is installed on the console. It is available in English, Spanish, Portuguese, French, Russian, Polish, German, Danish and Simplified Chinese (简体中文).
 
 ## What you need
 
@@ -49,7 +50,7 @@ Copy your `launch.ini` (or `pploader.ini`) to your PC first. Then choose **one**
 
 ### Without internet, from the console
 
-`AnyLink360_Manager_v6.1.zip` has everything: the Manager, the plugins for every console type and the firmware.
+`AnyLink360_Manager_v6.2.zip` has everything: the Manager, the plugins for every console type and the firmware.
 
 1. Download it from the [latest release](https://github.com/Tupapa2712/AnyLink360/releases/latest) and extract it to the root of the console's drive (`Hdd1:\`, or `Usb0:\` without a hard drive). Keep the folders as they are.
 2. On the console, open **AnyLink 360 Manager** (`Apps\AnyLink 360 Manager\default.xex`) and choose **Install**, with **LOCAL FILES (OFFLINE)** as the source.
@@ -70,7 +71,7 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 <details>
 <summary><b>Install by hand (no internet needed)</b></summary>
 
-1. Extract `AnyLink360_Manager_v6.1.zip` to the root of your drive (`Hdd1:\`, or `Usb0:\` without a hard drive). It has all the files, firmware included.
+1. Extract `AnyLink360_Manager_v6.2.zip` to the root of your drive (`Hdd1:\`, or `Usb0:\` without a hard drive). It has all the files, firmware included.
 2. In `Apps\AnyLink 360 Manager`, take the plugin for your console:
    - RGH / JTAG: `AnyLink360_RGH.xex`
    - XeUnshackle: `AnyLink360_XeUnshackle.xex`
@@ -87,7 +88,7 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 
 ## Update from 5.3 or earlier
 
-> **Already on 6.0?** Open the Manager, go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING** and restart. Or run the new Windows installer. The steps below are for older versions.
+> **Already on 6.0 or 6.1?** Open the Manager, go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING** and restart. Or run the new Windows installer. The steps below are for older versions.
 
 **Already have AnyLink 360 on your console?** You do not need a clean install, and your settings stay.
 
@@ -98,12 +99,12 @@ If you use other controller, Bluetooth, USB audio or USB network plugins, remove
 The console needs internet. **The update has two parts: do not stop after the first one.**
 
 1. Open your current **AnyLink 360 Manager** and go to **Settings → ACTUALIZAR (GITHUB)**. That line is in Spanish in every language. Press **A**.
-2. Wait. The plugin and the Manager are updated, and the 6.1 Manager opens.
+2. Wait. The plugin and the Manager are updated, and the 6.2 Manager opens.
 3. **Restart the console** and open the Manager again.
 4. Install the remaining files:
    - If it says **ANYLINK 360 IS INCOMPLETE**, press **A**.
    - If it does not, go to **Settings → UPDATE (GITHUB) → UPDATE EVERYTHING**.
-5. **Restart the console** once more. The Manager should say **PLUGIN ACTIVE**, and **Settings → UPDATE (GITHUB)** should show **v6.1.0**.
+5. **Restart the console** once more. The Manager should say **PLUGIN ACTIVE**, and **Settings → UPDATE (GITHUB)** should show **v6.2.0**.
 
 The first part does not save a version to go back to, so keep the copy you made.
 
@@ -111,7 +112,40 @@ These steps are for the 5.3 Manager. If yours is older and something looks diffe
 
 ### From a Windows PC
 
-Run `AnyLink360_Installer.exe` 6.1 and follow the [installation steps](#from-a-windows-pc-recommended). It updates everything at once and can go back to the previous version.
+Run `AnyLink360_Installer.exe` 6.2 and follow the [installation steps](#from-a-windows-pc-recommended). It updates everything at once and can go back to the previous version.
+
+## New in 6.2
+
+### 🚀 Faster internet
+
+| Speed test in the Manager, same console | Before | 6.2 |
+|---|---|---|
+| USB network cable adapter (RTL8153) | 24 Mbps | **130 to 152 Mbps** |
+| 5 GHz Wi-Fi (AIC8800D80) | about 5 Mbps | **96 Mbps** |
+
+In real use, a 9 GB game download in GodStix takes about 30 minutes by 5 GHz Wi-Fi. Your results depend on your adapter, router and internet connection. The cable improvement is for downloads inside the Manager. The Wi-Fi improvement is for the whole console, with every compatible adapter.
+
+### ☁️ Cloud gaming without a special mode
+
+AnyLink detects GodStix and NexusPlay by itself. There is nothing to turn on, and Cloud Gaming Mode is no longer in the Manager. Tested with GodStix, 5 GHz Wi-Fi and Bluetooth audio at the same time.
+
+### 🎮 Controllers and sound
+
+- **Google Stadia** by Bluetooth, **Flydigi Vader 4 Pro** by Bluetooth and wired **Switch Pro style** controllers that connected without buttons or kept disconnecting.
+- Newer Bluetooth controllers that did not appear with some adapters.
+- PS4 and PS5: they turn off sooner after the console, and the touchpad can be the Guide button. Vibration goes up to 200 %.
+- Bluetooth speakers and headphones that showed "Error" when connecting.
+
+We do not have all these devices. If you have one, [tell us](#help) how it goes.
+
+### 🛠 Also new
+
+- The console's clock sets itself from the internet, so updates no longer fail with "Error 54".
+- 2.4 GHz Wi-Fi: no more false "wrong password", and it connects the first time more often.
+- Choose which dashboard opens when you leave the Manager.
+- **Danish**, the ninth language.
+- The Manager's FTP works: port 2121, while the Manager is open, only from your home network.
+- The plugin uses less memory than 6.1, with more features.
 
 ## New in 6.1
 
@@ -157,22 +191,23 @@ The big news in 6.0. Plug in a compatible USB Wi-Fi adapter, open **WI-FI** in t
 
 ### Compared with earlier versions
 
-| | 5.3 and earlier | 6.0 and 6.1 |
+| | 5.3 and earlier | 6.0 to 6.2 |
 |---|---|---|
-| **Internet** | USB network cable adapter | Also **5 GHz and 2.4 GHz Wi-Fi** by USB (experimental), and an Android phone by USB cable |
+| **Internet** | USB network cable adapter | Also **5 GHz and 2.4 GHz Wi-Fi** by USB (experimental), and an Android phone by USB cable. Much faster in 6.2 |
 | **Controllers** | Known models | Automatic buttons for 381 more models, and an assistant for the rest |
 | **Nintendo** | One GameCube controller per adapter | Four GameCube controllers, Wii Classic Controller and Wii U Pro |
 | **HarissaCube emulator** | No special support | Automatic buttons for Wii and GameCube controllers |
 | **Guitars and drums** | Seen as a normal controller | Seen as a guitar or drums, plus Rock Band 4 guitars for Xbox One |
 | **Settings** | The same for every game | A profile for each game, and backup to a USB stick |
-| **Console plugins** | Edit `launch.ini` by hand | New in 6.1: see them and turn them on or off in the Manager |
-| **Languages** | 7 | 8 in 6.1, with Simplified Chinese |
+| **Cloud gaming** | Special mode and restart | New in 6.2: detected by itself |
+| **Console plugins** | Edit `launch.ini` by hand | Since 6.1: see them and turn them on or off in the Manager |
+| **Languages** | 7 | 9, with Simplified Chinese and Danish |
 | **Updates** | Plugin and Manager | Everything at once, and you can go back |
 | **If the console does not start** | Remove the plugin from a PC | Safe start after two failed starts |
 
-**6.1 is new.** So far it has been tested on one console: an RGH with an AIC8800D80 Wi-Fi adapter. Most new features still need confirmation. If you prefer an earlier version, use [6.0.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v6.0.0) or [5.3.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v5.3.0).
+**6.2 is new.** So far it has been tested on one console: a JTAG with an RTL8153 network adapter, an AIC8800D80 Wi-Fi adapter and a TP-Link UB500. Many fixes still need confirmation. If you prefer an earlier version, use [6.1.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v6.1.0), [6.0.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v6.0.0) or [5.3.0](https://github.com/Tupapa2712/AnyLink360/releases/tag/v5.3.0).
 
-Full list of changes: [6.1](RELEASE_NOTES_v6.1.md) and [6.0](RELEASE_NOTES_v6.0.md).
+Full list of changes: [6.2](RELEASE_NOTES_v6.2.md), [6.1](RELEASE_NOTES_v6.1.md) and [6.0](RELEASE_NOTES_v6.0.md).
 
 ## Compatibility
 
@@ -191,6 +226,7 @@ Full list of changes: [6.1](RELEASE_NOTES_v6.1.md) and [6.0](RELEASE_NOTES_v6.0.
 | **Wii U Pro Controller** | Bluetooth | Works |
 | **GameCube**, with the Wii U / Switch adapter | USB | Works, up to 4 players |
 | **Original Xbox**, with an adapter | USB | Works |
+| **Google Stadia** | Bluetooth | New in 6.2. Waiting for confirmation |
 | **8BitDo** | Cable, 2.4 GHz, Bluetooth | Works |
 | **GameSir** | Cable, 2.4 GHz, Bluetooth | Works |
 | **Flydigi, EasySMX, Razer, GuliKit, iPega** and other brands | Cable, 2.4 GHz, Bluetooth | Works. The connection depends on the model |
@@ -213,7 +249,7 @@ There are many models and firmware versions. If yours gives you trouble, [open a
 
 | Chip | Status |
 |---|---|
-| **AICSemi AIC8800D80** | **Works**: confirmed on a console with 5 GHz, and with its Bluetooth on at the same time. No WPA3 |
+| **AICSemi AIC8800D80** | **Works**: confirmed on a console with 5 GHz at 96 Mbps, and with its Bluetooth on at the same time. No WPA3 |
 | **Realtek** RTL8811CU, RTL8821CU, RTL8812BU, RTL8822BU, RTL8822CU | Testing |
 | **Realtek** RTL8811AU, RTL8812AU, RTL8821AU | Testing |
 | **MediaTek** MT7921AU, MT7612U, MT7632U | Testing |
@@ -225,7 +261,9 @@ Your network must be open or use WPA2 or WPA3. WEP, WPA and TKIP do not work. [E
 
 ## Good to know
 
-- **Cloud gaming (GodStix / NexusPlay):** turn on **Cloud Gaming Mode** in the Manager and restart. Leaving this mode can cause crashes, so when you finish, **turn the console off completely** and then on again.
+- **Cloud gaming (GodStix / NexusPlay):** nothing to turn on since 6.2. If the console misbehaves after you leave, turn it off completely and then on again.
+- **Use one network adapter at a time.** A USB Wi-Fi adapter and a USB network cable adapter in the same pair of USB ports can disconnect each other. If you want both plugged in, put one at the front and one at the back.
+- **Aurora's FTP does not open with a USB network adapter?** Close Aurora and open it again.
 - **Wi-Fi password:** it is saved on the console without encryption.
 - **The console does not start well?** Hold **LB + RB** while it starts. If that is not enough, remove the AnyLink line from `launch.ini` (or `pploader.ini`) on your PC.
 - **Go back:** both the Windows installer and the Manager have **Go back to the previous version**.

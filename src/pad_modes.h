@@ -35,7 +35,6 @@ bool PadModes_Save();
 // Perfil activo ahora: 0 = modo Xbox.
 u32  PadModes_ActiveProfile();
 const char* PadModes_ProfileName(u32 profile);
-u32  PadModes_ProfileTitle(u32 profile);
 
 // Traducen el estado propio del mando. st llega con la salida de siempre y solo se cambia
 // donde el modo lo pide. Devuelven true si se aplico un perfil de emulador.

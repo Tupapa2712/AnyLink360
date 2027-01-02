@@ -127,6 +127,7 @@ Sin `ANYLINK_WIFI_AIC=1` nada de esto se compila. Los `.bat` lo activan; para qu
 
 - Reinicio de la consola sin cortar la corriente del USB: el adaptador puede seguir como 8D81. AnyLink lo
   usa tal cual, sin recargar. Linux en ese caso lo manda de vuelta a la ROM.
-- Un 368B:8D81 en marcha que ya estaba conectado antes de cargar el plugin lo sigue apartando la
-  búsqueda en frío, que solo ve la clase del dispositivo: hay que reconectarlo.
+- Un 368B:8D81 en marcha que ya estaba conectado antes de cargar el plugin se usa si la búsqueda en frío
+  puede leer sus interfaces y una es Bluetooth. Si de verdad está en modo almacenamiento junto a otras
+  unidades USB, se sigue apartando para no tocar esas unidades: hay que desenchufarlo y volver a enchufarlo.
 - La convivencia con tráfico Wi-Fi está sin probar en consola: [AIC8800_WIFI.md](AIC8800_WIFI.md).

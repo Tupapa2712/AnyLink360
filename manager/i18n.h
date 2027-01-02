@@ -2,7 +2,7 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// Textos del Manager en 8 idiomas. 0 = EN por defecto.
+// Textos del Manager en 9 idiomas. 0 = EN por defecto.
 // ---------------------------------------------------------------------------
 
 enum ManagerLang {
@@ -14,7 +14,8 @@ enum ManagerLang {
     ML_PL = 5,
     ML_DE = 6,
     ML_ZH = 7,      // chino simplificado
-    ML_COUNT = 8
+    ML_DA = 8,      // danes
+    ML_COUNT = 9
 };
 
 enum ManagerText {
@@ -1206,6 +1207,12 @@ enum ManagerText {
     MT_PL_E_FULL,
     MT_PL_E_READ,
     MT_PL_E_WRITE,
+    // 6.2: sincronizacion de fecha y hora (evita TLS error 54)
+    MT_M_TLS_CLOCK_BAD,
+    MT_CLOCK_SYNC_BTN,
+    MT_CLOCK_SYNCING,
+    MT_CLOCK_SYNC_OK,
+    MT_CLOCK_SYNC_FAIL,
     // Dashboard al que se sale
     MT_CFG_EXIT_DASH,
     MT_COUNT

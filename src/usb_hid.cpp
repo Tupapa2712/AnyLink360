@@ -182,6 +182,7 @@ struct HidUsbSlot {
     volatile LONG padSeq;
     volatile LONG notifyConnected;
     volatile LONG notifyFailed;
+    DWORD failMs;           // cuando fallo; 0 = aviso ya dado
     volatile LONG notifyDetached;
     volatile LONG pendingErrorLog;
     volatile LONG lastErrorStatus;
@@ -2059,7 +2060,9 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
                  idx, static_cast<unsigned>(InterlockedCompareExchange(&s.lastErrorStatus, 0, 0)));
     }
 
+    static DWORD lastPadMs = 0u;
     if (InterlockedExchange(&s.notifyConnected, 0) != 0) {
+        lastPadMs = AnyLink_NowMs();
         wchar_t msg[160];
         wchar_t name[64];
         Utf8ToWideSafe(name, 64u, s.name);
@@ -2082,12 +2085,23 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
                 Hid_ProtocolName(s.info.protocol));
     }
 
+    // Un mando que cambia de modo falla una vez y vuelve bien (#38): el aviso en pantalla
+    // espera 4 s y se calla si entretanto se fue o conecto.
     if (InterlockedExchange(&s.notifyFailed, 0) != 0) {
+        LogError("[HID-USB] slot %d fallo: %s", idx, s.lastError);
+        s.failMs = AnyLink_NowMs();
+        if (s.failMs == 0u) s.failMs = 1u;
+    }
+    if (s.failMs != 0u && (InterlockedCompareExchange(&s.removing, 0, 0) != 0 || !s.device ||
+                           (lastPadMs != 0u && static_cast<LONG>(lastPadMs - s.failMs) >= 0))) {
+        s.failMs = 0u;
+    }
+    if (s.failMs != 0u && AnyLink_NowMs() - s.failMs >= 4000u) {
+        s.failMs = 0u;
         wchar_t msg[200];
         _snwprintf(msg, 199, LT(LT_HID_FAILED), HidErrorText(s.lastError));
         msg[199] = L'\0';
         ShowConsoleNotification(msg);
-        LogError("[HID-USB] slot %d fallo: %s", idx, s.lastError);
     }
 
     if (InterlockedExchange(&s.notifyDetached, 0) != 0) {
@@ -3004,6 +3018,7 @@ void HidUsb_AddDevice(void* device) {
         InterlockedExchange(&slot->padSeq, 0);
         InterlockedExchange(&slot->notifyConnected, 0);
         InterlockedExchange(&slot->notifyFailed, 0);
+        slot->failMs = 0u;
         InterlockedExchange(&slot->notifyDetached, 0);
         InterlockedExchange(&slot->pendingErrorLog, 0);
         InterlockedExchange(&slot->lastErrorStatus, 0);

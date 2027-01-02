@@ -308,6 +308,8 @@ void BtStack::Reset() {
     m_l2capTxErrLogCount       = 0;
     m_localSeid                = 1u;
     m_remoteSeid               = 0u;
+    m_sinkCount                = 0u;
+    m_sinkNext                 = 0u;
     m_sampleRate               = 48000;
     m_bitpool                  = 32u;
     m_minBitpool               = 2u;
@@ -806,6 +808,18 @@ void BtStack::StopStreamOnError(const char* reason) {
         DisconnectAclHandle(m_aclHandle);
     }
     LogError("[BT-A2DP] Stream detenido por error: %s", reason ? reason : "error USB");
+}
+
+// Tiempo sin noticias hasta dar el enlace por perdido (unidades de 0,625 ms).
+// Al apagar la consola el mando sigue encendido ese rato: 5 s en mandos (#35);
+// el audio conserva 20 s para no cortarse por una interferencia larga.
+void BtStack::WriteSupervision(u16 aclHandle, bool pad) {
+    u8 p[4];
+    const u16 hLe = BT_LE16(aclHandle);
+    const u16 toLe = BT_LE16(pad ? 0x1F40u : 0x7D00u);
+    memcpy(&p[0], &hLe, 2);
+    memcpy(&p[2], &toLe, 2);
+    m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, p, sizeof(p));
 }
 
 bool BtStack::DisconnectAclHandle(u16 aclHandle) {
@@ -1435,12 +1449,8 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                     m_hidPendingConnect = false;
                     m_hidPendingMs      = 0u;
                     if (status == 0x00u) {
-                        u8 lstoParams[4];
-                        u16 hLe = BT_LE16(handle);
-                        memcpy(&lstoParams[0], &hLe, 2);
-                        lstoParams[2] = 0x00u;
-                        lstoParams[3] = 0x7Du;
-                        m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
+                        const u16 hLe = BT_LE16(handle);
+                        WriteSupervision(handle, true);
 
                         // Desactivar Sniff/Hold/Park tambien en enlaces HID
                         // salientes (antes solo se hacia en los entrantes).
@@ -1492,12 +1502,8 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         }
                         const char* useName = (mIdx >= 0) ? m_savedMeta[mIdx].name : "";
                         if (BtHid_HasFreeSlot()) {
-                            u8 lstoParams[4];
-                            u16 hLe = BT_LE16(handle);
-                            memcpy(&lstoParams[0], &hLe, 2);
-                            lstoParams[2] = 0x00u;
-                            lstoParams[3] = 0x7Du;
-                            m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
+                            const u16 hLe = BT_LE16(handle);
+                            WriteSupervision(handle, true);
 
                             u8 lpParams[4];
                             memcpy(&lpParams[0], &hLe, 2);
@@ -1538,13 +1544,9 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         const bool peripheral = IsPeripheralClassOfDevice(cod) || savedIsHid ||
                                                 IsControllerNameHint(useName);
 
-                        // Link Supervision Timeout a 20s (0x7D00 slots * 0.625ms) y politica sin Sniff/Hold/Park
-                        u8 lstoParams[4];
-                        u16 hLe = BT_LE16(handle);
-                        memcpy(&lstoParams[0], &hLe, 2);
-                        lstoParams[2] = 0x00u;
-                        lstoParams[3] = 0x7Du;
-                        m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
+                        // Link Supervision Timeout y politica sin Sniff/Hold/Park
+                        const u16 hLe = BT_LE16(handle);
+                        WriteSupervision(handle, peripheral && !savedIsAudio);
 
                         u8 lpParams[4];
                         memcpy(&lpParams[0], &hLe, 2);
@@ -1822,9 +1824,15 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     LogInfo("[BT-L2CAP] RFCOMM ConnRsp OK (dcid=0x%04X).", static_cast<unsigned>(dcid));
                     SendL2capConfigReq(dcid, true);
                 }
-            } else if (result == 0x0003u) {
-                LogInfo("[BT-L2CAP] Security Block SCID=0x%04X -> Auth ACL...",
-                        static_cast<unsigned>(scid));
+            } else if (scid == L2CAP_SCID_AVDTP_SIG && m_avdtpSigDcid != 0u) {
+                // El receptor abrio su propio canal a la vez y rechaza el nuestro: vale el suyo.
+            } else if (result == 0x0003u ||
+                       (scid == L2CAP_SCID_AVDTP_SIG && !m_hidDetected &&
+                        !m_encryptionEnabled && !m_authPendingForL2cap)) {
+                // Algunos altavoces no dicen "falta seguridad" (0x0003): rechazan sin mas hasta
+                // estar emparejados. Se empareja y se repite una vez; ya cifrado, no vuelve aqui.
+                LogInfo("[BT-L2CAP] SCID=0x%04X res=%u -> Auth ACL",
+                        static_cast<unsigned>(scid), static_cast<unsigned>(result));
                 m_authPendingForL2cap = true;
                 u8 authParams[2];
                 u16 hLe = BT_LE16(m_aclHandle);
@@ -2101,6 +2109,17 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
     }
 }
 
+// Pregunta al siguiente canal de audio del receptor. false: ya no quedan.
+bool BtStack::TryNextSink() {
+    if (m_sinkNext >= m_sinkCount) return false;
+    m_remoteSeid = m_sinkSeid[m_sinkNext++];
+    m_avdtpStage = AVDTP_STAGE_WAIT_CAPS;
+    LogInfo("[BT-AVDTP] Canal %u (%u/%u)", static_cast<unsigned>(m_remoteSeid),
+            static_cast<unsigned>(m_sinkNext), static_cast<unsigned>(m_sinkCount));
+    const u8 seid = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
+    return SendAvdtpCommand(AVDTP_SIG_GET_CAPABILITIES, &seid, 1);
+}
+
 void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
     if (!data || len < 2u) {
         return;
@@ -2198,9 +2217,14 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
     }
 
     if (msgType == AVDTP_MSG_RESPONSE_REJECT) {
-        u8 errCode = (pLen > 0) ? params[0] : 0xFFu;
-        LogError("[BT-AVDTP] Rechazo remoto en sig=0x%02X err=0x%02X.",
+        u8 errCode = (pLen > 0) ? params[pLen - 1u] : 0xFFu;
+        LogError("[BT-AVDTP] Rechazo sig=0x%02X err=0x%02X",
                  static_cast<unsigned>(sigId), static_cast<unsigned>(errCode));
+        if (((sigId == AVDTP_SIG_GET_CAPABILITIES && m_avdtpStage == AVDTP_STAGE_WAIT_CAPS) ||
+             (sigId == AVDTP_SIG_SET_CONFIGURATION && m_avdtpStage == AVDTP_STAGE_WAIT_SET_CONF)) &&
+            TryNextSink()) {
+            return;
+        }
         m_state        = BT_CONN_FAILED;
         m_streamActive = false;
         ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
@@ -2212,28 +2236,27 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
     }
 
     if (sigId == AVDTP_SIG_DISCOVER && m_avdtpStage == AVDTP_STAGE_WAIT_DISCOVER) {
-        u8 chosenSeid = 0;
-        for (u16 i = 0; i + 1u < pLen; i += 2u) {
-            u8 seid      = static_cast<u8>((params[i] >> 2) & 0x3Fu);
-            u8 mediaType = static_cast<u8>((params[i + 1u] >> 4) & 0x0Fu);
-            u8 tsep      = static_cast<u8>((params[i + 1u] >> 3) & 0x01u); // 1 = Sink
-            if (mediaType == 0x00u && tsep == 0x01u && seid != 0u) {
-                chosenSeid = seid;
-                break;
+        // Un receptor puede anunciar varios canales (AAC, aptX, SBC) en cualquier orden:
+        // se guardan todos, primero los libres, y se prueban hasta dar con el de SBC (#33).
+        m_sinkCount = 0u;
+        m_sinkNext  = 0u;
+        for (u8 inUse = 0u; inUse < 2u; ++inUse) {
+            for (u16 i = 0; i + 1u < pLen && m_sinkCount < sizeof(m_sinkSeid); i += 2u) {
+                u8 seid      = static_cast<u8>((params[i] >> 2) & 0x3Fu);
+                u8 mediaType = static_cast<u8>((params[i + 1u] >> 4) & 0x0Fu);
+                u8 tsep      = static_cast<u8>((params[i + 1u] >> 3) & 0x01u); // 1 = Sink
+                if (mediaType == 0x00u && tsep == 0x01u && seid != 0u &&
+                    ((params[i] >> 1) & 0x01u) == inUse) {
+                    m_sinkSeid[m_sinkCount++] = seid;
+                }
             }
         }
-        if (chosenSeid == 0u) {
-            LogError("[BT-AVDTP] Discover sin endpoint Audio Sink valido.");
+        if (!TryNextSink()) {
+            LogError("[BT-AVDTP] Sin canal de audio");
             m_state = BT_CONN_FAILED;
             ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
             return;
         }
-        m_remoteSeid = chosenSeid;
-        m_avdtpStage = AVDTP_STAGE_WAIT_CAPS;
-        LogInfo("[BT-AVDTP] Discover OK -> Sink SEID=%u. Solicitando Get Capabilities...",
-                static_cast<unsigned>(m_remoteSeid));
-        u8 seidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
-        SendAvdtpCommand(AVDTP_SIG_GET_CAPABILITIES, &seidParam, 1);
     } else if (sigId == AVDTP_SIG_GET_CAPABILITIES && m_avdtpStage == AVDTP_STAGE_WAIT_CAPS) {
         int chosenRate    = 48000;
         bool chosenJoint  = false;
@@ -2287,7 +2310,8 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         }
 
         if (!foundSbc) {
-            LogError("[BT-AVDTP] El dispositivo no anuncio codec Audio SBC.");
+            if (TryNextSink()) return;
+            LogError("[BT-AVDTP] Sin SBC");
             m_state = BT_CONN_FAILED;
             ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
             return;

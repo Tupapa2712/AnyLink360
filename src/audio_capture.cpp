@@ -497,15 +497,6 @@ bool AudioCapture::IsHookInstalled() const {
 #endif
 }
 
-bool AudioCapture::IsCaptureActive() const {
-#ifdef _XBOX
-    return InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0 &&
-           InterlockedCompareExchange(&g_audio.capturedFrames, 0, 0) > 0;
-#else
-    return false;
-#endif
-}
-
 void AudioCapture::GetStats(AudioCaptureStats& outStats) const {
     memset(&outStats, 0, sizeof(outStats));
 #ifdef _XBOX

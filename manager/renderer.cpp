@@ -326,8 +326,6 @@ static int MapCodepointToGlyphIndex(unsigned int cp) {
     if (ext >= 0) return 95 + ext;
     switch (cp) {
         // Respaldo ASCII para otros caracteres Latin-1 o puntuacion externa (nombres BT)
-        case 0x00C5u: return 'A' - 0x20;
-        case 0x00E5u: return 'a' - 0x20;
         case 0x0178u: return 'Y' - 0x20;
         case 0x00A0u: return ' ' - 0x20;
         case 0x2013u: case 0x2014u: return '-' - 0x20;

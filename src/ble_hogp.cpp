@@ -84,6 +84,10 @@ static BleGattClient g_gatt;
 static HidPadState g_pad;
 static HidDeviceInfo g_bleMap;
 static bool g_bleHaveMap = false;
+static u8 g_blePadId = 0;       // Report ID del informe de mando; 0 = el mapa no usa IDs
+static u8 g_blePadBytes = 0;    // lo que ocupa ese informe sin el ID
+static bool g_bleNoId = false;  // visto: las notificaciones llegan sin el ID
+static bool g_stadia = false;
 static bool g_steamBle = false;
 // Ensamblador HOGP Valve Steam Controller BLE (report ID 0x03, segmentos de 18 B).
 static SteamBleState g_steamBleState;
@@ -98,6 +102,8 @@ static int g_connParamLogs = 0;
 static u32 g_connectElapsedMs = 0;
 static u32 g_reports = 0;
 static char g_peerName[64] = "";
+static const u32 kBattPollMs = 60000u;
+static u32 g_battMs = 0;
 
 // Reensamblado L2CAP de la conexion LE (un solo enlace BLE).
 static u8  g_rxBuf[512];
@@ -295,7 +301,7 @@ static bool SendAttPdu(const u8* pdu, u16 len) {
     if (g_sendL2cap && g_handle && pdu && len) {
         const u8 op = pdu[0];
         if (op == 0x02u || op == 0x04u || op == 0x08u || op == 0x0Au ||
-            op == 0x10u || op == 0x12u) {
+            op == 0x0Cu || op == 0x10u || op == 0x12u) {
             if (!g_attPending) g_msAttPending = 0;
             g_attPending = true;
         }
@@ -412,6 +418,35 @@ static void StartEncryption() {
 
 static void GattReportCb(const u8* report, u16 len);
 
+static void FindPadReport() {
+    g_blePadId = g_blePadBytes = 0;
+    int best = 0;
+    for (int i = 0; i < g_bleMap.fieldCount; ++i) {
+        const HidField& f = g_bleMap.fields[i];
+        if (f.reportType != 0u || f.usagePage != 0x01u || f.usage != 0x30u) continue;
+        // Un raton tambien tiene eje X: manda el informe con mas ejes y cruceta.
+        int axes = 1;
+        for (int k = 0; k < g_bleMap.fieldCount; ++k) {
+            const HidField& o = g_bleMap.fields[k];
+            if (o.reportType == 0u && o.reportId == f.reportId && o.usagePage == 0x01u &&
+                ((o.usage >= 0x32u && o.usage <= 0x35u) || o.usage == 0x39u)) ++axes;
+        }
+        if (axes <= best) continue;
+        best = axes;
+        g_blePadId = f.reportId;
+    }
+    for (int i = 0; i < g_bleMap.fieldCount; ++i) {
+        const HidField& f = g_bleMap.fields[i];
+        const u16 end = static_cast<u16>((f.bitOffset + f.bitSize * f.count + 7) / 8);
+        if (f.reportType == 0u && f.reportId == g_blePadId && end <= 64u && end > g_blePadBytes) {
+            g_blePadBytes = static_cast<u8>(end);
+        }
+    }
+    // Stadia: vibracion en el informe de salida 5, dos motores de 16 bits.
+    g_stadia = g_bleMap.hasSimTriggers && g_bleMap.outputFirstId == 5u && g_bleMap.outputFirstBits == 32u;
+    if (g_stadia && !strncmp(g_peerName, "Xbox", 4)) strcpy(g_peerName, "Google Stadia Controller");
+}
+
 static void GattMapCb(const u8* map, u16 len) {
     if (!map || len < 6u) return;
     HidDeviceInfo info;
@@ -422,6 +457,7 @@ static void GattMapCb(const u8* map, u16 len) {
         info.protocol = HID_PROTO_GENERIC;
         g_bleMap = info;
         g_bleHaveMap = true;
+        FindPadReport();
         LogInfo("[BLE-HOGP] Report Map OK: fields=%u reportIds=%u.",
                 static_cast<unsigned>(info.fieldCount),
                 static_cast<unsigned>(info.hasReportIds));
@@ -433,12 +469,18 @@ static void GattMapCb(const u8* map, u16 len) {
 
 static void StartGatt() {
     g_gatt.Reset();
+    if (g_steamBle) g_gatt.LimitReports(1u); // sus datos no van por el teclado y raton HID
+    g_battMs = kBattPollMs - 2000u;          // la primera lectura, a los 2 s
     g_gatt.SetCallbacks(SendAtt, GattMapCb, GattReportCb);
     g_gatt.SetRxMtu(BleLink_ChooseMtu(sizeof(g_rxBuf)));
     g_attPending = false;
     g_gatt.Start();
     g_state = BLE_GATT;
     LogInfo("[BLE-HOGP] Enlace cifrado; descubriendo HID/GATT.");
+}
+
+static bool PeerIsFlydigi() {
+    return strstr(g_peerName, "Flydigi") != 0 || strstr(g_peerName, "Vader") != 0;
 }
 
 static void GattReportCb(const u8* report, u16 len) {
@@ -459,9 +501,17 @@ static void GattReportCb(const u8* report, u16 len) {
         return;
     }
 
+    // Teclado, raton o botones multimedia del mismo mando: no son sus botones.
+    const u8 id = g_gatt.LastReportId();
+    if (g_gatt.ReportCount() > 1u && g_blePadId != 0u && id != 0u && id != g_blePadId) return;
+
     HidPadState st;
     memset(&st, 0, sizeof(st));
     bool ok = false;
+    const bool flydigi = PeerIsFlydigi();
+    const u8* rep = report;     // el informe como lo describe el mapa
+    u16 repLen = len;
+    u8 full[65];
     // Las notificaciones HOGP no llevan Report ID: 16 bytes son el reporte
     // Xbox puro aunque su primer byte (eje X) sea 0x01.
     if (len == 16u) {
@@ -472,7 +522,18 @@ static void GattReportCb(const u8* report, u16 len) {
     if (!ok && g_bleHaveMap) {
         HidPadState mapped;
         memset(&mapped, 0, sizeof(mapped));
-        if (Hid_DecodeGamepad(g_bleMap, report, len, mapped)) {
+        // HOGP no manda el Report ID aunque el mapa lo declare (Stadia, #76): sin el,
+        // el primer dato pasaba por ID. Si algun mando lo manda, se respeta.
+        if (g_blePadId != 0u && len >= g_blePadBytes && len < sizeof(full)) {
+            if (report[0] != g_blePadId) g_bleNoId = true;
+            if (g_bleNoId || len == g_blePadBytes) {
+                full[0] = g_blePadId;
+                memcpy(full + 1, report, len);
+                rep = full;
+                repLen = static_cast<u16>(len + 1u);
+            }
+        }
+        if (Hid_DecodeGamepad(g_bleMap, rep, repLen, mapped)) {
             st = mapped;
             ok = true;
         }
@@ -480,10 +541,16 @@ static void GattReportCb(const u8* report, u16 len) {
     // Respaldo Flydigi Vader/Apex BLE (reporte 0x01 de 15 bytes). El mapa HID
     // ya decodifica los botones estandar cuando esta disponible; esto cubre
     // mandos cuyo Report Map no se pudo leer y el Home de byte 12.
-    if (!ok && len >= 13u && report[0] == 0x01u) {
+    if (!ok && flydigi && rep == report && len >= 12u && len < 15u) { // sin su ID (#38)
+        full[0] = 0x01u;
+        memcpy(full + 1, report, len);
+        rep = full;
+        repLen = static_cast<u16>(len + 1u);
+    }
+    if (!ok && repLen >= 13u && rep[0] == 0x01u && (rep == report || flydigi)) {
         HidPadState fg;
         memset(&fg, 0, sizeof(fg));
-        if (DecodeFlydigiBle(report, len, fg)) {
+        if (DecodeFlydigiBle(rep, repLen, fg)) {
             st = fg;
             ok = true;
         }
@@ -495,8 +562,8 @@ static void GattReportCb(const u8* report, u16 len) {
 
     // El descriptor/decodificador de Flydigi no siempre expone Home. El
     // reporte Bluetooth DInput de 15 bytes lo lleva en byte 12 (0x80).
-    if (len >= 13u && len < 16u && report[0] == 0x01u) {
-        if ((report[12] & 0x80u) != 0u) {
+    if ((rep == report || flydigi) && repLen >= 13u && repLen < 16u && rep[0] == 0x01u) {
+        if ((rep[12] & 0x80u) != 0u) {
             st.buttons |= HID_PAD_GUIDE_BIT;
             st.rawButtons |= HID_RAW_HOME_BIT;
         } else {
@@ -505,7 +572,7 @@ static void GattReportCb(const u8* report, u16 len) {
         }
     }
     st.valid = 1u;
-    TitleProfile_Chain(TPROF_BLE, 0u, PadMap_MacTag(g_peerAddr), g_bleMap, report, len, st);
+    TitleProfile_Chain(TPROF_BLE, 0u, PadMap_MacTag(g_peerAddr), g_bleMap, rep, repLen, st);
     if ((st.buttons & kGuideBit) != 0u && (g_pad.buttons & kGuideBit) == 0u) {
         g_guidePending = true;
     }
@@ -651,10 +718,6 @@ void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd,
     g_sendWait = sendWait;
 }
 
-void BleHogp_SetLocalAddress(const u8 addr[6]) {
-    if (addr) memcpy(g_localAddr, addr, 6);
-}
-
 void BleHogp_Reset() {
     g_state = BLE_IDLE;
     g_handle = 0;
@@ -684,6 +747,8 @@ void BleHogp_Reset() {
     memset(g_peerConfirm, 0, sizeof(g_peerConfirm));
     g_gatt.Reset();
     g_bleHaveMap = false;
+    g_bleNoId = g_stadia = false;
+    g_blePadId = g_blePadBytes = 0;
     memset(&g_bleMap, 0, sizeof(g_bleMap));
 }
 
@@ -1076,7 +1141,7 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
             if (dataLen != 0u) {
                 const u8 op = data[0];
                 if (op == 0x01u || op == 0x03u || op == 0x05u || op == 0x09u ||
-                    op == 0x0Bu || op == 0x11u || op == 0x13u) {
+                    op == 0x0Bu || op == 0x0Du || op == 0x11u || op == 0x13u) {
                     g_attPending = false; // antes de OnPdu: puede enviar otra peticion
                 }
             }
@@ -1105,10 +1170,17 @@ static void ServiceRumble(u32 elapsedMs) {
     if (!noRsp && g_attPending) return; // ATT solo admite una peticion a la vez
 
     u8 rep[8];
-    Rumble_BuildXboxBle(g_rumble.left, g_rumble.right, rep);
+    u16 repLen = sizeof(rep);
+    if (g_stadia) {
+        PutLe16(rep, g_rumble.left);
+        PutLe16(rep + 2, g_rumble.right);
+        repLen = 4u;
+    } else {
+        Rumble_BuildXboxBle(g_rumble.left, g_rumble.right, rep);
+    }
     u8 pdu[24];
-    const size_t n = noRsp ? Ble_AttBuildWriteCmd(pdu, g_gatt.OutputHandle(), rep, sizeof(rep))
-                           : Ble_AttBuildWriteReq(pdu, g_gatt.OutputHandle(), rep, sizeof(rep));
+    const size_t n = noRsp ? Ble_AttBuildWriteCmd(pdu, g_gatt.OutputHandle(), rep, repLen)
+                           : Ble_AttBuildWriteReq(pdu, g_gatt.OutputHandle(), rep, repLen);
     const bool ok = n > 0u && SendAttPdu(pdu, static_cast<u16>(n));
     if (!ok && !noRsp) g_attPending = false; // no salio: nadie va a contestar
     g_rumble.Sent(now, 0u, ok);
@@ -1171,7 +1243,19 @@ void BleHogp_Tick(u32 elapsedMs) {
         g_sendCmd(HCI_OP_DISCONNECT, disc, sizeof(disc));
         g_msSinceConnect = 0; // si no llega el evento, reintentar en 20 s
     }
+    if (g_gatt.IsReady() && g_gatt.BatteryHandle() != 0u) {
+        g_battMs += elapsedMs;
+        if (g_battMs >= kBattPollMs && !g_attPending) {
+            u8 req[4];
+            g_battMs = 0;
+            SendAtt(req, static_cast<u16>(Ble_AttBuildReadReq(req, g_gatt.BatteryHandle())));
+        }
+    }
     ServiceRumble(elapsedMs);
+}
+
+u8 BleHogp_GetBattery() {
+    return g_gatt.Battery();
 }
 
 bool BleHogp_GetPadState(HidPadState& out) {

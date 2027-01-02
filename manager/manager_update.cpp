@@ -960,12 +960,14 @@ bool AnyLinkUpdate_Start(const AnyLinkUpdateRequest& rq) {
     g_pendingLaunchPath[0] = '\0';
     LeaveCriticalSection(&g_lock);
     SetProgressValue(0);
-    HANDLE th = CreateThread(NULL, 256u * 1024u, UpdateThreadProc, NULL, 0u, NULL);
+    HANDLE th = CreateThread(NULL, 256u * 1024u, UpdateThreadProc, NULL, CREATE_SUSPENDED, NULL);
     if (!th) {
         SetSnapshotMsg(ANYLINK_UPDATE_ERROR, MT_M_THREAD_FAIL);
         InterlockedExchange(&g_busy, 0);
         return false;
     }
+    XSetThreadProcessor(th, 4);                         // el dibujo va en el 0 y el USB de red en el 2
+    ResumeThread(th);
     CloseHandle(th);
     return true;
 }

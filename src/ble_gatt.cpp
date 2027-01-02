@@ -60,38 +60,11 @@ bool Ble_ParseAdvData(const u8* data, u8 len, BleAdvInfo& out) {
     return (out.hasName || out.hasHidService);
 }
 
-bool Ble_ParseLeAdvertisingReport(const u8* evt, u16 len, BleAdvInfo& out) {
-    memset(&out, 0, sizeof(out));
-    out.rssi = -127;
-    if (!evt || len < 3) return false;
-    // evt[0]=num_reports, then report 0:
-    // [event_type][addr_type][addr 6][data_len][data...][rssi]
-    const u8 num = evt[0];
-    if (num == 0 || len < 11) return false;
-    out.addrType = evt[2];
-    memcpy(out.addr, &evt[3], 6);
-    const u8 dataLen = evt[9];
-    if (static_cast<u16>(10u + dataLen + 1u) > len) return false;
-    const u8* adv = &evt[10];
-    if (!Ble_ParseAdvData(adv, dataLen, out)) return false;
-    out.rssi = static_cast<signed char>(evt[10 + dataLen]);
-    return true;
-}
-
 size_t Ble_AttBuildMtuReq(u8* out, u16 mtu) {
     if (!out) return 0;
     out[0] = BLE_ATT_MTU_REQ;
     BleWriteLe16(out + 1, mtu);
     return 3;
-}
-
-size_t Ble_AttBuildReadByGroupType(u8* out, u16 start, u16 end, u16 uuid) {
-    if (!out) return 0;
-    out[0] = BLE_ATT_READ_BY_GROUP_REQ;
-    BleWriteLe16(out + 1, start);
-    BleWriteLe16(out + 3, end);
-    BleWriteLe16(out + 5, uuid);
-    return 7;
 }
 
 size_t Ble_AttBuildReadByType(u8* out, u16 start, u16 end, u16 uuid) {
@@ -148,6 +121,10 @@ void BleGattClient::Reset() {
     m_charSearchStart = 0;
     m_cccdRetry = false;
     m_ready = false;
+    m_repMax = kMaxReports;
+    m_repCount = m_repIdx = m_lastId = 0;
+    m_battery = 0xFFu;
+    m_mapLen = 0;
 }
 
 void BleGattClient::SetCallbacks(SendFn send, ReportMapFn mapFn, ReportFn reportFn) {
@@ -163,7 +140,7 @@ void BleGattClient::Send(const u8* pdu, u16 len) {
 void BleGattClient::Start() {
     m_state = ST_MTU;
     u8 pdu[8];
-    const size_t n = Ble_AttBuildMtuReq(pdu, 247);
+    const size_t n = Ble_AttBuildMtuReq(pdu, kOurMtu);
     Send(pdu, static_cast<u16>(n));
 }
 
@@ -176,12 +153,75 @@ void BleGattClient::RequestChars(u16 start) {
 }
 
 void BleGattClient::EnableNotifications() {
-    u8 req[8];
-    const u8 value[2] = { 0x01u, 0x00u }; // notifications
-    const size_t n = Ble_AttBuildWriteReq(req, m_cccdHandle, value, 2);
     m_state = ST_FIND_CCCD;
     m_cccdRetry = false;
+    WriteCccd(m_cccdHandle);
+}
+
+void BleGattClient::WriteCccd(u16 handle) {
+    u8 req[8];
+    const u8 value[2] = { 0x01u, 0x00u }; // notifications
+    m_cccdHandle = handle;
+    const size_t n = Ble_AttBuildWriteReq(req, handle, value, 2);
     Send(req, static_cast<u16>(n));
+}
+
+// Con un solo informe no hace falta saber su ID.
+void BleGattClient::AfterCccd() {
+    if (m_repCount < 2u) {
+        ReadMap();
+        return;
+    }
+    u8 req[4];
+    m_state = ST_READ_REF;
+    const size_t n = Ble_AttBuildReadReq(req, static_cast<u16>(m_repValue[m_repIdx] + (m_cccdRetry ? 1u : 2u)));
+    Send(req, static_cast<u16>(n));
+}
+
+void BleGattClient::NextReport() {
+    if (++m_repIdx < m_repCount) {
+        m_cccdHandle = static_cast<u16>(m_repValue[m_repIdx] + 1u);
+        EnableNotifications();
+    } else {
+        ReadMap();
+    }
+}
+
+void BleGattClient::ReadMap() {
+    if (m_reportMapValue == 0u) {
+        m_state = ST_READY;
+        m_ready = true;
+        return;
+    }
+    u8 req[4];
+    m_mapLen = 0;
+    m_state = ST_READ_MAP;
+    const size_t n = Ble_AttBuildReadReq(req, m_reportMapValue);
+    Send(req, static_cast<u16>(n));
+}
+
+// Una lectura trae como mucho MTU-1 bytes: si llega llena, se pide el resto.
+void BleGattClient::OnMapPart(const u8* data, u16 len) {
+    u16 n = len;
+    if (n > kMapBytes - m_mapLen) n = static_cast<u16>(kMapBytes - m_mapLen);
+    memcpy(m_map + m_mapLen, data, n);
+    m_mapLen = static_cast<u16>(m_mapLen + n);
+    const u16 mtu = m_mtu < kOurMtu ? m_mtu : static_cast<u16>(kOurMtu);
+    if (len == 0u || len + 1u < mtu || m_mapLen >= kMapBytes) {
+        FinishMap();
+        return;
+    }
+    u8 req[5];
+    req[0] = BLE_ATT_READ_BLOB_REQ;
+    BleWriteLe16(req + 1, m_reportMapValue);
+    BleWriteLe16(req + 3, m_mapLen);
+    Send(req, sizeof(req));
+}
+
+void BleGattClient::FinishMap() {
+    if (m_mapLen != 0u && m_mapFn) m_mapFn(m_map, m_mapLen);
+    m_state = ST_READY;
+    m_ready = true;
 }
 
 void BleGattClient::HandleReadByGroup(const u8* pdu, u16 len) {
@@ -212,9 +252,13 @@ void BleGattClient::HandleReadByType(const u8* pdu, u16 len) {
         const u16 uuid = BleReadLe16(pdu + off + 5);
         lastHandle = charHandle;
         if (uuid == 0x2A4Du) {
-            if ((props & 0x10u) && m_reportValue == 0) { // Notify
-                m_reportValue = valueHandle;
-                m_cccdHandle = static_cast<u16>(valueHandle + 1u); // CCCD estandar
+            if ((props & 0x10u) && m_repCount < m_repMax) { // Notify
+                if (m_reportValue == 0) {
+                    m_reportValue = valueHandle;
+                    m_cccdHandle = static_cast<u16>(valueHandle + 1u); // CCCD estandar
+                }
+                m_repId[m_repCount] = 0u;
+                m_repValue[m_repCount++] = valueHandle;
             }
             if ((props & (0x04u | 0x08u)) && m_outputValue == 0) { // Write / WriteNoRsp
                 m_outputValue = valueHandle;
@@ -240,18 +284,24 @@ void BleGattClient::HandleReadByType(const u8* pdu, u16 len) {
 }
 
 void BleGattClient::HandleReadRsp(const u8* pdu, u16 len) {
-    if (m_state == ST_READ_MAP && len > 1 && m_mapFn) {
-        m_mapFn(pdu + 1, static_cast<u16>(len - 1));
-        m_state = ST_READY;
-        m_ready = true;
+    if (m_state == ST_READ_MAP) {
+        OnMapPart(pdu + 1, static_cast<u16>(len - 1));
+    } else if (m_state == ST_READ_REF) {
+        if (len == 3u && pdu[2] == 1u) m_repId[m_repIdx] = pdu[1]; // ID, tipo 1 = entrada
+        NextReport();
+    } else if (m_state == ST_READY && len == 2u && m_batteryValue != 0u && pdu[1] <= 100u) {
+        m_battery = pdu[1];
     }
 }
 
 void BleGattClient::HandleNotification(const u8* pdu, u16 len) {
     if (len < 3) return;
     const u16 handle = BleReadLe16(pdu + 1);
-    if (handle == m_reportValue && m_reportFn) {
+    for (u8 i = 0; i < m_repCount; ++i) {
+        if (handle != m_repValue[i] || !m_reportFn) continue;
+        m_lastId = m_repId[i];
         m_reportFn(pdu + 3, static_cast<u16>(len - 3));
+        break;
     }
 }
 
@@ -274,19 +324,24 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
             HandleReadByType(pdu, len);
             break;
         case BLE_ATT_WRITE_RSP:
-            if (m_state == ST_FIND_CCCD) {
-                if (m_reportMapValue != 0) {
-                    u8 req[4];
-                    const size_t n = Ble_AttBuildReadReq(req, m_reportMapValue);
-                    m_state = ST_READ_MAP;
-                    Send(req, static_cast<u16>(n));
-                } else {
-                    m_state = ST_READY;
-                    m_ready = true;
-                }
-            }
+            if (m_state == ST_FIND_CCCD) AfterCccd();
             break;
         case BLE_ATT_ERROR_RSP:
+            // No negocia el MTU: se sigue con el minimo.
+            if (m_state == ST_MTU) {
+                m_hidStart = 0x0001u;
+                m_hidEnd = 0xFFFFu;
+                RequestChars(m_hidStart);
+                break;
+            }
+            if (m_state == ST_READ_REF) {
+                NextReport();
+                break;
+            }
+            if (m_state == ST_READ_MAP) { // lo que haya llegado
+                FinishMap();
+                break;
+            }
             // "Attribute Not Found" es el final normal del barrido de chars.
             if (m_state == ST_FIND_CHARS && m_reportValue != 0u) {
                 EnableNotifications();
@@ -296,11 +351,11 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
             // (algunos HOGP ponen antes el Report Reference 0x2908).
             if (m_state == ST_FIND_CCCD && !m_cccdRetry && m_reportValue != 0u) {
                 m_cccdRetry = true;
-                m_cccdHandle = static_cast<u16>(m_reportValue + 2u);
-                u8 req[8];
-                const u8 value[2] = { 0x01u, 0x00u };
-                const size_t n = Ble_AttBuildWriteReq(req, m_cccdHandle, value, 2);
-                Send(req, static_cast<u16>(n));
+                WriteCccd(static_cast<u16>(m_repValue[m_repIdx] + 2u));
+                break;
+            }
+            if (m_state == ST_FIND_CCCD && m_repCount > 1u) {
+                NextReport();
                 break;
             }
             // Si ya tenemos el Report de entrada, un descriptor opcional que
@@ -315,6 +370,7 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
             }
             break;
         case BLE_ATT_READ_RSP:
+        case BLE_ATT_READ_BLOB_RSP:
             HandleReadRsp(pdu, len);
             break;
         case BLE_ATT_NOTIFY:

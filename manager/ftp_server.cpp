@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ftp_server.h"
 #include "manager_update.h"
+#include "renderer.h"
+#include "XboxTcp.h"
 
 #include <xtl.h>
 #include <winsockx.h>
@@ -21,6 +23,21 @@ bool   g_loggedIn   = false;
 char   g_cwd[260]   = "Usb0:\\";
 char   g_line[512];
 int    g_lineLen    = 0;
+unsigned long g_peer = 0;       // quien abrio la sesion, en orden de red
+
+// Sin esta marca la consola descarta en silencio a quien intenta conectar: el FTP
+// escuchaba y nadie podia entrar. Antes de bind().
+void AllowIncoming(SOCKET s) {
+    BOOL insecure = TRUE;
+    if (setsockopt(s, SOL_SOCKET, 0x5801, reinterpret_cast<const char*>(&insecure), sizeof(insecure)) != 0)
+        ManagerLog("[FTP] no se pudo permitir la entrada: WSA %d", WSAGetLastError());
+}
+
+// Solo la red de casa: este FTP no comprueba la contrasena.
+bool IsHomeAddress(unsigned long netOrder) {
+    const unsigned long ip = ntohl(netOrder);
+    return (ip >> 24) == 10u || (ip >> 20) == 0xAC1u || (ip >> 16) == 0xC0A8u || (ip >> 16) == 0xA9FEu;
+}
 
 void SendAll(SOCKET s, const char* data, int len) {
     int sent = 0;
@@ -105,6 +122,8 @@ bool CreateDataListener(int& port) {
 
     BOOL yes = TRUE;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof(yes));
+    AllowIncoming(s);
+    XboxTcpBigReceive(s);       // lo hereda la conexion de datos
 
     sockaddr_in a;
     memset(&a, 0, sizeof(a));
@@ -134,7 +153,13 @@ SOCKET AcceptData() {
 
     SOCKET s = INVALID_SOCKET;
     if (select(0, &rd, NULL, NULL, &tv) > 0) {
-        s = accept(g_dataListen, NULL, NULL);
+        sockaddr_in from;
+        int fromLen = sizeof(from);
+        s = accept(g_dataListen, (sockaddr*)&from, &fromLen);
+        if (s != INVALID_SOCKET && from.sin_addr.s_addr != g_peer) {    // otro equipo
+            closesocket(s);
+            s = INVALID_SOCKET;
+        }
     }
     closesocket(g_dataListen);
     g_dataListen = INVALID_SOCKET;
@@ -226,7 +251,7 @@ void HandleRetr(const char* arg) {
     }
     SendLine(g_ctrl, 150, "Opening data connection.");
 
-    static char buf[8192];
+    static char buf[32768];
     DWORD rd = 0;
     while (ReadFile(f, buf, sizeof(buf), &rd, NULL) && rd > 0) {
         SendAll(d, buf, (int)rd);
@@ -256,7 +281,7 @@ void HandleStor(const char* arg) {
     }
     SendLine(g_ctrl, 150, "Opening data connection.");
 
-    static char buf[8192];
+    static char buf[32768];
     int n;
     while ((n = recv(d, buf, sizeof(buf), 0)) > 0) {
         DWORD wr = 0;
@@ -451,6 +476,7 @@ void Ftp_Init() {
 
     BOOL yes = TRUE;
     setsockopt(g_listen, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof(yes));
+    AllowIncoming(g_listen);
 
     sockaddr_in a;
     memset(&a, 0, sizeof(a));
@@ -473,6 +499,7 @@ void Ftp_Init() {
     ioctlsocket(g_listen, FIONBIO, &nb);
 
     g_inited = true;
+    ManagerLog("[FTP] escuchando en el puerto %d", kFtpPort);
 }
 
 void Ftp_Poll() {
@@ -486,8 +513,15 @@ void Ftp_Poll() {
         tv.tv_sec = 0;
         tv.tv_usec = 0;
         if (select(0, &rd, NULL, NULL, &tv) > 0) {
-            g_ctrl = accept(g_listen, NULL, NULL);
+            sockaddr_in from;
+            int fromLen = sizeof(from);
+            g_ctrl = accept(g_listen, (sockaddr*)&from, &fromLen);
+            if (g_ctrl != INVALID_SOCKET && !IsHomeAddress(from.sin_addr.s_addr)) {
+                closesocket(g_ctrl);
+                g_ctrl = INVALID_SOCKET;
+            }
             if (g_ctrl != INVALID_SOCKET) {
+                g_peer = from.sin_addr.s_addr;
                 u_long nb = 1;
                 ioctlsocket(g_ctrl, FIONBIO, &nb);
                 g_lineLen = 0;

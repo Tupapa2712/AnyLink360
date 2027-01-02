@@ -84,6 +84,8 @@ struct AjSlotState {
 static AjSlotState g_ajSlots[kMaxAjPads];
 static volatile LONG g_ajTitleId = 0;
 static volatile LONG g_ajInited = 0;
+static volatile LONG g_ajSubsystemsInited = 0;
+static volatile LONG g_ajDeferredStart = 0;
 static volatile LONG g_ajThreadsRunning = 0;
 static volatile LONG g_ajClaimAllowed = 0;
 static volatile LONG g_ajStopRequested = 0;
@@ -675,6 +677,41 @@ extern "C" unsigned int AmpJack_GetVoiceHooksDoneAtMs(void) {
     return static_cast<unsigned int>(InterlockedCompareExchange(&g_ajVoiceHooksDoneAtMs, 0, 0));
 }
 
+static void EnsureAmpJackFullActive() {
+    if (!InterlockedCompareExchange(&g_ajInited, 0, 0))
+        return;
+    if (InterlockedCompareExchange(&g_ajThreadsRunning, 1, 0) != 0)
+        return;
+
+    InterlockedExchange(&g_ajDeferredStart, 0);
+    g_ajStopRequested = 0;
+
+    if (InterlockedCompareExchange(&g_ajSubsystemsInited, 1, 0) == 0) {
+        xf_init();
+        xq_init();
+        xsv_init();
+        xs_init();
+        xt_init();
+    }
+
+    if (InterlockedCompareExchange(&g_ajHooksEnabled, 0, 0) != 0) {
+        xv_init();
+        panel_init();
+        // hud_init() verifica los 23 opcodes de VdSwap antes de engancharse
+        // (fail-closed automatico si otro plugin modifico VdSwap).
+        hud_init();
+    }
+
+    DWORD tid = 0;
+    ExCreateThread(&g_ajXamThread, 0x8000, &tid, 0, (PVOID)AjXamThread, NULL,
+                   0x2u | ((1u << 4) << 24));
+    ExCreateThread(&g_ajDriverThread, 0x10000, &tid, 0, (PVOID)AjDriverThread, NULL,
+                   0x2u | ((1u << 2) << 24));
+
+    LogInfo("[AmpJack] Worker & XAM headset threads started (hooks=%d).",
+            (int)InterlockedCompareExchange(&g_ajHooksEnabled, 0, 0));
+}
+
 void AmpJack_Initialize(bool safeMode) {
     if (InterlockedCompareExchange(&g_ajInited, 1, 0) != 0)
         return;
@@ -684,6 +721,8 @@ void AmpJack_Initialize(bool safeMode) {
     g_ajStopRequested = 0;
     g_ajNotifyMask = 0;
     g_ajPendingKind = 0;
+    InterlockedExchange(&g_ajSubsystemsInited, 0);
+    InterlockedExchange(&g_ajDeferredStart, 0);
     g_ajHooksEnabled = (safeMode || !Is17559Kernel()) ? 0 : 1;
     // El reclamo USB se permite en cuanto AmpJack esta inicializado, aunque el
     // hilo worker aun no haya arrancado: si el adaptador 045E:02FE/02E6 ya esta
@@ -703,13 +742,8 @@ void AmpJack_Initialize(bool safeMode) {
     // El puente MT76 es independiente del GIP con cable: no debe caerse si xw
     // falla (por ejemplo, si una firma de kernel no coincide).
     int xaErr = xa_bridge_init();
-    xf_init();
-    xq_init();
-    xsv_init();
-    xs_init();
-    xt_init();
 
-    LogInfo("[AmpJack] Initialized (safeMode=%d, krnl17559=%d, xw=%d, xa=%d).",
+    LogInfo("[AmpJack] Initialized (lazy, safeMode=%d, krnl17559=%d, xw=%d, xa=%d).",
             safeMode ? 1 : 0, Is17559Kernel() ? 1 : 0, xwErr, xaErr);
     aj_log_drain(AjLogSink);
 }
@@ -717,26 +751,18 @@ void AmpJack_Initialize(bool safeMode) {
 void AmpJack_StartHooksAndThreads() {
     if (!InterlockedCompareExchange(&g_ajInited, 0, 0))
         return;
-    if (InterlockedCompareExchange(&g_ajThreadsRunning, 1, 0) != 0)
+    if (InterlockedCompareExchange(&g_ajThreadsRunning, 0, 0) != 0)
         return;
 
-    g_ajStopRequested = 0;
-    if (InterlockedCompareExchange(&g_ajHooksEnabled, 0, 0) != 0) {
-        xv_init();
-        panel_init();
-        // hud_init() verifica los 23 opcodes de VdSwap antes de engancharse
-        // (fail-closed automatico si otro plugin modifico VdSwap).
-        hud_init();
+    if (InterlockedCompareExchange(&g_ajAttachedCount, 0, 0) == 0 &&
+        InterlockedCompareExchange(&g_ajPendingKind, 0, 0) == 0) {
+        InterlockedExchange(&g_ajDeferredStart, 1);
+        AmpJack_NotifyVoiceHooksEnd();
+        LogInfo("[AmpJack] En espera bajo demanda (0 hilos/hooks hasta detectar adaptador Xbox Wireless/GIP).");
+        return;
     }
 
-    DWORD tid = 0;
-    ExCreateThread(&g_ajXamThread, 0x8000, &tid, 0, (PVOID)AjXamThread, NULL,
-                   0x2u | ((1u << 4) << 24));
-    ExCreateThread(&g_ajDriverThread, 0x10000, &tid, 0, (PVOID)AjDriverThread, NULL,
-                   0x2u | ((1u << 2) << 24));
-
-    LogInfo("[AmpJack] Worker & XAM headset threads started (hooks=%d).",
-            (int)InterlockedCompareExchange(&g_ajHooksEnabled, 0, 0));
+    EnsureAmpJackFullActive();
 }
 
 void AmpJack_LogTitleTransition(unsigned int oldTitleId, unsigned int newTitleId) {
@@ -807,6 +833,12 @@ static void LogGuitarPolicy() {
 void AmpJack_TickPassive() {
     if (!InterlockedCompareExchange(&g_ajInited, 0, 0))
         return;
+
+    if (InterlockedCompareExchange(&g_ajDeferredStart, 0, 0) != 0 &&
+        (InterlockedCompareExchange(&g_ajAttachedCount, 0, 0) > 0 ||
+         InterlockedCompareExchange(&g_ajPendingKind, 0, 0) != 0)) {
+        EnsureAmpJackFullActive();
+    }
 
     aj_log_drain(AjLogSink);
     LogGuitarPolicy();
@@ -944,10 +976,12 @@ void AmpJack_Shutdown() {
         LogError("[AMPJACK] El hilo no ha parado en 3 s: su memoria se queda reservada.");
         return;
     }
-    xt_shutdown();
+    if (InterlockedExchange(&g_ajSubsystemsInited, 0) != 0) {
+        xt_shutdown();
+        xf_shutdown();
+    }
     xa_bridge_shutdown();
     xw_bridge_shutdown();
-    xf_shutdown();
     aj_log_drain(AjLogSink);
 }
 
@@ -956,8 +990,9 @@ void AmpJack_SetCloudCompatibility(bool enabled) {
     const LONG had = InterlockedExchange(&g_ajCloudCompat, want);
     if (had == want)
         return;
-    if (InterlockedCompareExchange(&g_ajInited, 0, 0) == 0) {
-        LogInfo("[CLOUD-BC] AmpJack no inicializado: sin cambios.");
+    if (InterlockedCompareExchange(&g_ajInited, 0, 0) == 0 ||
+        InterlockedCompareExchange(&g_ajThreadsRunning, 0, 0) == 0) {
+        LogInfo("[CLOUD-BC] AmpJack inactivo/bajo demanda: sin cambios.");
         return;
     }
     if (enabled) {
@@ -1178,7 +1213,8 @@ void AmpJack_OnPadUnbinding(int slot) {
 }
 
 bool AmpJack_NeedsMecAudio() {
-    if (!InterlockedCompareExchange(&g_ajHooksEnabled, 0, 0))
+    if (!InterlockedCompareExchange(&g_ajHooksEnabled, 0, 0) ||
+        InterlockedCompareExchange(&g_ajThreadsRunning, 0, 0) == 0)
         return false;
     return xg_needs_mec_audio() != 0;
 }

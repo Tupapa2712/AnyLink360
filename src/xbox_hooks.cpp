@@ -605,19 +605,6 @@ void UsbdCfgLen_RestorePatch() {
 #endif
 }
 
-bool VerifyOpcodeSignature(const u32* address, u32 expectedOpcode, u32 opcodeMask) {
-    if (!IsMemoryAddressValid(address)) {
-        return false;
-    }
-    u32 word = *address;
-    if (word == 0 || word == 0xFFFFFFFF) {
-        return false;
-    }
-    if (opcodeMask != 0 && ((word & opcodeMask) != (expectedOpcode & opcodeMask))) {
-        return false;
-    }
-    return true;
-}
 
 void LogXex2ModuleImports(
     const char* targetModuleName,

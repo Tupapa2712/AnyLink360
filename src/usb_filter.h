@@ -28,6 +28,9 @@ bool UsbFilter_IsColdBoot24GHzAllowlisted(u16 vid, u16 pid);
 // Microsoft 0x045E y almacenamiento/hubs/audio/BT (filtrados aparte).
 bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid);
 
+// 368B:8D81 que puede estar ya en marcha (reinicio sin cortar la corriente del USB): hay que
+// mirar sus interfaces antes de tomarlo por una unidad (#38).
+bool UsbFilter_AicMayBeRunning(u16 vid, u16 pid, u8 devClass);
 // Detecta dongles AICSemi AIC8800D80 en modo almacenamiento USB/CD-ROM (#38).
 // Este filtro solo diagnostica: el cambio de modo lo decide Msw_Decide
 // (src/wifi/usb_modeswitch.cpp) antes de llegar aqui.

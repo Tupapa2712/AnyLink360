@@ -66,8 +66,6 @@ void UsbdCfgLen_RestorePatch();
 
 void FlushPowerPCCache(void* address, u32 size);
 
-// Verifica firma/opcodes esperados antes de parchear (si mask != 0, valida (word & mask) == expected).
-bool VerifyOpcodeSignature(const u32* address, u32 expectedOpcode, u32 opcodeMask);
 
 // Registra diagnóstico de la tabla de importaciones XEX2 de un módulo cargado (ej. "hud.xex" -> "xam.xex").
 void LogXex2ModuleImports(

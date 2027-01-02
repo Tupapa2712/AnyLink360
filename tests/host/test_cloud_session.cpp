@@ -83,6 +83,10 @@ static void TestSessions() {
                              { kGame, true, true, 0 }, { kGame + 1u, true, true, 0 }, { kAurora, true, false, CLOUD_WHY_KNOWN },
                              { kGame, true, false, 0 } };
     Run("GodStix desde Aurora", kAurora, godstix, 7);
+    const Step nova[] = { { kGodStixNovaTitleId, false, true, CLOUD_WHY_STORE }, { kGame, true, true, 0 },
+                          { kAurora, true, false, CLOUD_WHY_KNOWN } };
+    Run("GodStix Store 2.0.0", kAurora, nova, 3);
+    CHECK(!CloudCompat_CanLearn(kGodStixNovaTitleId));
     const Step nexus[] = { { kNexus, false, true, CLOUD_WHY_STORE }, { 0x41560855u, false, true, 0 }, { kNexus, false, true, 0 },
                            { 0xFFFE07D1u, false, false, CLOUD_WHY_KNOWN } };
     Run("NexusPlay al dashboard oficial", 0xFFFE07D1u, nexus, 4);
@@ -220,9 +224,12 @@ static void TestConfig() {
     sprintf(path, "%s\\config.ini", dir);
     struct Row { const char* text; bool on, once; int test; };
     static const Row kRows[] = {
-        { "cloud_gaming_mode=0\n", false, false, 0 }, { "cloud_gaming_mode=1\n", true, false, 0 },
-        { "cloud_gaming_mode=7\n", true, false, 0 }, { "cloud_gaming_mode=-1\n", true, false, 0 },
-        { "cloud_gaming_mode=2\ncloud_test=3\n", true, true, 3 }, { "cloud_test=9\n", false, false, 0 },
+        { "cloud_gaming_mode=0\n", false, false, 0 }, { "cloud_gaming_mode=1\ncloud_off_v62=1\n", true, false, 0 },
+        { "cloud_off_v62=1\ncloud_gaming_mode=7\n", true, false, 0 }, { "cloud_gaming_mode=-1\ncloud_off_v62=1\n", true, false, 0 },
+        { "cloud_gaming_mode=2\ncloud_test=3\ncloud_off_v62=1\n", true, true, 3 },
+        // Sin la marca viene de antes de la 6.2: se apaga una vez.
+        { "cloud_gaming_mode=1\n", false, false, 0 }, { "cloud_gaming_mode=2\ncloud_test=3\n", false, false, 0 },
+        { "cloud_gaming_mode=1\ncloud_off_v62=0\n", false, false, 0 }, { "cloud_test=9\n", false, false, 0 },
         { "cloud_test=-4\n", false, false, 0 }, { "wifi=0\n", false, false, 0 } };
     for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i) {
         FILE* f = fopen(path, "wb");

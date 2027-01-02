@@ -68,6 +68,7 @@
 #include "voice_sync.h"
 #include "usb_enet.h"
 #include "usb_enet_hooks.h"
+#include "clock_sync.h"
 
 #ifdef _XBOX
 typedef LONG NTSTATUS;
@@ -278,6 +279,8 @@ static volatile LONG g_cloudGamingModeActive = 0;
 static BootProfile g_boot = BootProfile_Make(false, false, 0u);   // lo que se inicio en este arranque
 static u8 g_bootCloudTest = 0;
 static CloudSession g_cloudSession = { false, { 0u, 0u }, 0u, CLOUD_WHY_NONE };    // hilo principal
+static bool g_cloudCompatLatch = false;
+static CloudPause g_cloudPause = { CLOUD_RUN, 0u };
 
 // ---- Arreglos candidatos de salida de Cloud (cloud_exit_fix_*) -------------
 // NO verificados en consola. Todos apagados = comportamiento sin cambios.
@@ -538,6 +541,7 @@ static void StopAll() {
     Xv_Shutdown();
     UsbAudio_Shutdown();
     WifiThread_Shutdown();
+    ClockSync_Shutdown();
     UsbEnet_Shutdown();
     NicArbiter_Shutdown();
     if (g_btDriverPtr) g_btDriverPtr->Shutdown();
@@ -969,7 +973,7 @@ static void UpdateTitleGate() {
     if (s_nextMs != 0 && (now - s_nextMs) < 1000u) return;
     s_nextMs = now;
 
-    static CloudPause s_pause = { CLOUD_RUN, 0u };
+    CloudPause& s_pause = g_cloudPause;
     CloudExitFix_Tick();
     ManagerExit_Tick();
     if (CloudPause_Tick(s_pause, now) == CLOUD_ACT_RESUME) CloudPause_Resume();
@@ -1021,11 +1025,12 @@ static void UpdateTitleGate() {
     Mousehook_OnTitleChanged(titleId);
     Xv_OnTitleChanged();
     {
-        static bool s_cloudCompat = false;
+        bool& s_cloudCompat = g_cloudCompatLatch;
         // Arrancado en modo Cloud, la sesion se decide igual que siempre.
         const bool cloudBoot = InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) != 0;
         const bool askModules = (!cloudBoot || g_bootCloudTest != 0u) &&
-                                (s_cloudCompat || CloudCompat_IsGodStixEntry(titleId));
+                                (s_cloudCompat || CloudCompat_IsGodStixEntry(titleId) ||
+                                 titleId == kGodStixNovaTitleId);
         const unsigned int modules = askModules ? Compat_CloudModules() : 0u;
         const bool cloud = CloudSession_OnTitle(g_cloudSession, cloudBoot, modules != 0u, prevTitleId, titleId);
         LogCloudSession(s_cloudCompat, cloud, prevTitleId, titleId, askModules, modules, now);
@@ -1504,13 +1509,21 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     }
 
     SafeBoot_Enter(SBP_AUDIO);
-    // 4. Instalar captura PCM del sistema en kernel (sin tocar hud.xex ni XAM)
+    // 4. Instalar captura PCM del sistema en kernel (sin tocar hud.xex ni XAM).
+    // Bajo demanda: si aun no hay audio BT/USB/AmpJack, espera en el bucle pasivo
+    // para dejar el Pool del Sistema libre (GsNetIso / juegos exigentes).
     if (initCfg.safeMode) {
         LogInfo("[SAFE] Captura MEC omitida (audio del juego por HDMI/AV intacto).");
     } else if (initCfg.cloudGamingMode) {
         LogInfo("[CLOUD-MODE] Captura MEC omitida (audio Bluetooth/DS4/AmpJack no disponible en este modo).");
-    } else if (!audioCapture.Initialize()) {
-        LogInfo("Captura de audio del sistema no instalada (audio HDMI/AV intacto).");
+    } else if (btDriver.IsStreamActive() || btDriver.GetConnectionState() == BT_CONN_AVDTP_SIGNALING ||
+               btDriver.GetConnectionState() == BT_CONN_A2DP_STREAMING ||
+               btDriver.GetConnectionState() == BT_CONN_HFP_ACTIVE || AmpJack_NeedsMecAudio()) {
+        if (!audioCapture.Initialize()) {
+            LogInfo("Captura de audio del sistema no instalada (audio HDMI/AV intacto).");
+        }
+    } else {
+        LogInfo("[AUDIO] Captura MEC en espera bajo demanda (se activara al conectar audio BT/USB/AmpJack).");
     }
     SafeBoot_Enter(SBP_VOICE);
     if (g_boot.voice) {
@@ -1533,6 +1546,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
     const DWORD bootDoneTick = AnyLink_NowMs();
     DWORD nextStorageRetryTick = bootDoneTick + 2000u;
     LogInfo("Inicializacion headless completada sin errores. IPC v5.0 lista (AnyLink 360 v" ANYLINK_RELEASE_VERSION_TEXT ").");
+    ClockSync_LogBootClock();
     ShowConsoleNotification(LT(initCfg.cloudGamingMode ? LT_CLOUD_MODE : LT_LOADED));
 
     // El arranque se ha escrito linea a linea; desde aqui el disco es cosa de un hilo.
@@ -1927,6 +1941,58 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
 
         Health_Beat(HT_MAIN, "audio del sistema");
         audioCapture.PollTelemetry();
+        // Deteccion en vivo de modulos de nube (ej. GsNetIso.xex cargado dinamicamente por GodStix 2.0.0)
+        {
+            static DWORD s_nextCloudModCheckMs = 0u;
+            if (bootStable &&
+                InterlockedCompareExchange(&g_cloudGamingModeActive, 0, 0) == 0 &&
+                InterlockedCompareExchange(&g_cloudLatchActive, 0, 0) == 0 &&
+                static_cast<LONG>(loopNowTick - s_nextCloudModCheckMs) >= 0) {
+                s_nextCloudModCheckMs = loopNowTick + 1000u;
+                const unsigned int curTid = static_cast<unsigned int>(
+                    InterlockedCompareExchange(&g_currentTitleId, 0, 0));
+                if (curTid != 0u &&
+                    !CloudCompat_IsKnownDashboard(curTid) &&
+                    curTid != g_cloudSession.boot[0] &&
+                    curTid != g_cloudSession.boot[1] &&
+                    !CloudCompat_IsCommercial(curTid)) {
+                    const unsigned int modMask = Compat_CloudModules();
+                    if (modMask != 0u) {
+                        g_cloudSession.active = true;
+                        g_cloudSession.why = CLOUD_WHY_MODULE;
+                        g_cloudCompatLatch = true;
+                        InterlockedExchange(&g_cloudLatchActive, 1);
+                        Kbm_SetCloudSession(true);
+                        CloudPause_OnTitle(g_cloudPause, true, g_cloudExit.safe || g_cloudExit.delayResume,
+                                           g_cloudExit.holdMs, loopNowTick);
+                        InterlockedExchange(&g_cloudPauseState, g_cloudPause.state);
+                        GuidePanel_SetEnabled(false);
+                        AmpJack_SetCloudCompatibility(true);
+                        UsbEnetHooks_SetCloudSession(CloudExitFix_Session());
+                        LogInfo("[CLOUD] Modulo de nube detectado en vivo (0x%08X, mod=0x%X): capas opcionales pausadas.",
+                                curTid, modMask);
+                    }
+                }
+            }
+        }
+        // Activacion bajo demanda de captura MEC cuando hay audio BT, USB o AmpJack
+        if (g_boot.capture && !audioCapture.IsHookInstalled() &&
+            InterlockedCompareExchange(&g_cloudLatchActive, 0, 0) == 0) {
+            const int cs = btDriver.GetConnectionState();
+            bool needMec = btDriver.IsStreamActive() || cs == BT_CONN_AVDTP_SIGNALING ||
+                           cs == BT_CONN_A2DP_STREAMING || cs == BT_CONN_HFP_ACTIVE ||
+                           UsbAudio_IsChannelTestActive() || AmpJack_NeedsMecAudio();
+            if (!needMec) {
+                UsbAudioRuntimeStatus ust;
+                UsbAudio_GetStatus(ust);
+                needMec = ust.attached && ust.enabled;
+            }
+            if (needMec) {
+                if (audioCapture.Initialize()) {
+                    LogInfo("[AUDIO] Captura MEC activada bajo demanda.");
+                }
+            }
+        }
         {
             const DWORD resumeAt = static_cast<DWORD>(InterlockedCompareExchange(&g_mecResumeAtTick, 0, 0));
             if (resumeAt != 0u && static_cast<LONG>(AnyLink_NowMs() - resumeAt) >= 0) {
@@ -2361,7 +2427,7 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_GetHidStatus(struct AnyLink
             bleSlot.model       = HID_MODEL_XBOX_SERIES;
             bleSlot.hidProtocol = HID_PROTO_XINPUT;
             bleSlot.transport   = 2u; // Bluetooth / BLE
-            bleSlot.battery     = 0xFFu;
+            bleSlot.battery     = BleHogp_GetBattery();
             bleSlot.reports     = BleHogp_GetReportCount();
             BleHogp_GetPadState(bleSlot.pad);
             BleHogp_GetDisplayName(bleSlot.name);
@@ -2580,7 +2646,7 @@ extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetGuitarMode(unsigned long
 }
 
 extern "C" unsigned long ANYLINK_IPC_CALL AnyLink360_SetVibrationScale(unsigned long percent) {
-    if (percent > 100u) percent = 100u;
+    if (percent > 200u) percent = 200u;
     Config_SetVibrationScale(static_cast<u8>(percent));
     if (g_cfgLockInit) {
         EnterCriticalSection(&g_cfgLock);

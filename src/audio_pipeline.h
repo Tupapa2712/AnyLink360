@@ -13,11 +13,7 @@ public:
 
     void Configure(u8 audioVol, bool audioMuted, u8 micVol, bool micEnabled, bool micMuted);
 
-    // Escribe muestras PCM de 16 bits aplicando volumen/mute sin asignar memoria dinámica.
-    u32 PushSystemAudioPcm(const short* samples, u32 sampleCount);
 
-    // Extrae una trama lista para codificación SBC / A2DP.
-    u32 PopEncodedFrame(u8* outBuffer, u32 maxBytes);
 
     void Reset();
 

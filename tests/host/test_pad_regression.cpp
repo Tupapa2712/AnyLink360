@@ -20,6 +20,9 @@ bool Hid_DecodeMouseBoot(const u8*, u16, HidMouseState&) { return false; }
 // Sumas obtenidas compilando este mismo archivo con las fuentes de 40d4c0e.
 static const u32 kParser = 0x3F54A98Fu;
 static const u32 kBluetooth = 0x699495ECu;
+// Los informes simples 0x3F de los mandos de Switch antes se tiraban y ahora se leen (#38):
+// sin ellos tiene que salir la suma de siempre, y con ellos esta.
+static const u32 kBluetoothSimple = 0x74C752E5u;
 
 static const u16 kIds[][2] = {
     {0x054C,0x0268}, {0x054C,0x05C4}, {0x054C,0x05C5}, {0x054C,0x09CC}, {0x054C,0x0BA0}, {0x054C,0x0CE6},
@@ -84,6 +87,30 @@ static void Info(HidDeviceInfo& info, u32 id, int d) {
     }
 }
 
+static u32 BluetoothSum(bool simple) {
+    const u32 n = sizeof(kIds) / sizeof(kIds[0]);
+    u8 r[72];
+    g_crc = 0xFFFFFFFFu; g_seed = 2u;
+    for (u32 id = 0; id < n; ++id) for (int d = 0; d < 3; ++d) {
+        BtHid_Reset();
+        BtHidSlot& s = g_slots[0];
+        s.active = 1; s.stage = BTHID_STAGE_READY; s.ready = 1;
+        Info(s.info, id, d);
+        for (int k = 0; k < 400; ++k) {
+            const u16 len = Report(r + 1);
+            r[0] = 0xA1u;
+            // Las respuestas de estado y de lectura no son del mando: ya no se leen como si lo fueran.
+            if (s.info.family == HID_FAMILY_WII_REMOTE && r[1] >= 0x20u && r[1] <= 0x22u) r[1] = 0x35u;
+            if (simple || s.info.family != HID_FAMILY_SWITCH_PRO || r[1] != 0x3Fu)
+                HandleHidIntrData(0, s, r, static_cast<u16>(len + 1u));
+            // La bateria del Wii Remote sale ahora de su informe de estado; antes no se sabia.
+            if (s.info.family == HID_FAMILY_WII_REMOTE) s.pad.battery = 0xFFu;
+            AddPad(s.pad.valid != 0u, s.pad);
+        }
+    }
+    return g_crc;
+}
+
 int main() {
     const u32 n = sizeof(kIds) / sizeof(kIds[0]);
     u8 r[72];
@@ -98,25 +125,10 @@ int main() {
         }
     }
     const u32 a = g_crc;
-    g_crc = 0xFFFFFFFFu; g_seed = 2u;
-    for (u32 id = 0; id < n; ++id) for (int d = 0; d < 3; ++d) {
-        BtHid_Reset();
-        BtHidSlot& s = g_slots[0];
-        s.active = 1; s.stage = BTHID_STAGE_READY; s.ready = 1;
-        Info(s.info, id, d);
-        for (int k = 0; k < 400; ++k) {
-            const u16 len = Report(r + 1);
-            r[0] = 0xA1u;
-            // Las respuestas de estado y de lectura no son del mando: ya no se leen como si lo fueran.
-            if (s.info.family == HID_FAMILY_WII_REMOTE && r[1] >= 0x20u && r[1] <= 0x22u) r[1] = 0x35u;
-            HandleHidIntrData(0, s, r, static_cast<u16>(len + 1u));
-            // La bateria del Wii Remote sale ahora de su informe de estado; antes no se sabia.
-            if (s.info.family == HID_FAMILY_WII_REMOTE) s.pad.battery = 0xFFu;
-            AddPad(s.pad.valid != 0u, s.pad);
-        }
-    }
-    printf("parser 0x%08Xu bluetooth 0x%08Xu\n", a, g_crc);
+    const u32 b = BluetoothSum(false), c = BluetoothSum(true);
+    printf("parser 0x%08Xu bluetooth 0x%08Xu con 0x3F 0x%08Xu\n", a, b, c);
     CHECK(a == kParser);
-    CHECK(g_crc == kBluetooth);
+    CHECK(b == kBluetooth);
+    CHECK(c == kBluetoothSimple);
     return Finish("test_pad_regression");
 }

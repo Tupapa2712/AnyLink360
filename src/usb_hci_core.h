@@ -65,6 +65,14 @@ struct HciUsbEvtReassembler {
 typedef void (*HciUsbAclEmitFn)(void* ctx, const u8* packet, u16 len);
 typedef void (*HciUsbEvtEmitFn)(void* ctx, const u8* evt, u16 len);
 
+// Hay sitio para Bluetooth LE? leLen y leNum: LE_Read_Buffer_Size. Si alguno es 0 el adaptador
+// comparte sus buferes con el Bluetooth clasico (Core, Vol 4, Parte E, 7.8.2): valen entonces los
+// de Read_Buffer_Size (aclLen y aclNum; 0 = no se pudieron leer) si tambien es clasico.
+inline bool HciUsb_LeBuffersUsable(u16 leLen, u8 leNum, bool brEdr, u16 aclLen, u16 aclNum) {
+    if (leLen == 0u || leNum == 0u) return brEdr && aclLen >= 64u && aclNum >= 2u;
+    return leLen >= 27u;
+}
+
 // True si VID/PID esta en la allowlist de dongles (tabla conocida + extra).
 void HciUsb_InitIfInfo(HciUsbIfInfo* info);
 bool HciUsb_IsAllowlistedAdapter(u16 vid, u16 pid);
@@ -92,7 +100,6 @@ bool HciUsb_ValidateAllowlistInterface(const HciUsbIfInfo& info, u16 vid, u16 pi
 // comandos de firmware/reset que conservan su margen minimo).
 u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs);
 
-void HciUsb_AclReasmReset(HciUsbAclReassembler* r);
 void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
                          HciUsbAclEmitFn emit, void* ctx);
 

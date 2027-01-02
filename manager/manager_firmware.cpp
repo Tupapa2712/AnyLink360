@@ -1120,12 +1120,14 @@ bool AnyLinkFirmware_Start(const char* pluginPath) {
     InterlockedExchange(&g_busy, 1);
 
     DWORD tid = 0u;
-    HANDLE th = CreateThread(NULL, 256u * 1024u, FirmwareThreadProc, NULL, 0u, &tid);
+    HANDLE th = CreateThread(NULL, 256u * 1024u, FirmwareThreadProc, NULL, CREATE_SUSPENDED, &tid);
     if (!th) {
         SetStateLocked(ANYLINK_FIRMWARE_ERROR, MT_M_THREAD_FAIL);
         InterlockedExchange(&g_busy, 0);
         return false;
     }
+    XSetThreadProcessor(th, 4);                         // el dibujo va en el 0 y el USB de red en el 2
+    ResumeThread(th);
     CloseHandle(th);
     return true;
 }

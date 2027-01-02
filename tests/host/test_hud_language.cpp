@@ -148,7 +148,7 @@ int main() {
     struct hud_state s;
     static struct hp_canvas en;
     Base(s, HUD_PANEL); Draw(s, 0); en = g_c;
-    s.lang = 8; hp_build(&g_c, &s); ck(memcmp(&en, &g_c, sizeof(en)) == 0, "idioma 8 -> ingles", 8, 0);
+    s.lang = HT_LANGS; hp_build(&g_c, &s); ck(memcmp(&en, &g_c, sizeof(en)) == 0, "idioma fuera de rango -> ingles", HT_LANGS, 0);
     s.lang = 255; hp_build(&g_c, &s); ck(memcmp(&en, &g_c, sizeof(en)) == 0, "idioma 255 -> ingles", 7, 0);
     ck(strcmp(HT_TEXT[0][HT_MIC_MUTED], "MIC MUTED") == 0,
        "textos en ingles de siempre", 0, 0);

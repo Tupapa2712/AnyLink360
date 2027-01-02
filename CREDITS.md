@@ -199,6 +199,9 @@ DGKYNG1, Far-Lengthiness8497, seba89ice, xxmarkallenxx.
 
 In particular:
 
+- **xegexa** ([#98](https://github.com/Tupapa2712/AnyLink360/pull/98), [#99](https://github.com/Tupapa2712/AnyLink360/pull/99), [#100](https://github.com/Tupapa2712/AnyLink360/pull/100), [#101](https://github.com/Tupapa2712/AnyLink360/pull/101), [#102](https://github.com/Tupapa2712/AnyLink360/pull/102)): dashboard on exit, menu highlight, and the Wi-Fi speed, password and 2.4 GHz join fixes, integrated in v6.2.
+- **AbrahamOro** ([#87](https://github.com/Tupapa2712/AnyLink360/pull/87)): faster start of wired Switch Pro controllers, integrated in v6.2.
+- **kartavkun** ([#104](https://github.com/Tupapa2712/AnyLink360/pull/104)): reported adapters that share their Bluetooth LE buffers; fixed in v6.2 in a different way.
 - **nobodys-coder** ([#73](https://github.com/Tupapa2712/AnyLink360/issues/73)): found why an adapter plugged in at power on was missed.
 - **ANmatri** ([#48](https://github.com/Tupapa2712/AnyLink360/issues/48)): analysis with a diff for Bluetooth LE and firmware loading, integrated in v5.0.
 - **matkds** (#48): analysis of Realtek firmware that was never found.

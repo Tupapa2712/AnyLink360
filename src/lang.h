@@ -4,7 +4,8 @@
 #include "bt_chipset_db.h"
 
 // ---------------------------------------------------------------------------
-// Idiomas: 0 EN (por defecto), 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH (chino simplificado).
+// Idiomas: 0 EN (por defecto), 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH (chino simplificado),
+// 8 DA (danish / dansk).
 // Un solo ajuste para avisos, panel de la Guia, HUD de AmpJack y Manager: la
 // clave language= de config.ini (lang_setting.h). Mismo orden que ManagerLang.
 // ---------------------------------------------------------------------------
@@ -18,7 +19,8 @@ enum Lang {
     LANG_PL = 5,
     LANG_DE = 6,
     LANG_ZH = 7,
-    LANG_COUNT = 8
+    LANG_DA = 8,
+    LANG_COUNT = 9
 };
 
 enum LangText {
@@ -152,6 +154,7 @@ const wchar_t* LT(LangText id);
 // Al descargar: retira los bloques y los deja en out[LANG_COUNT] para devolverlos luego.
 int  Lang_TakeMemory(void** out);
 // Conversion de la tabla; aqui para probarla.
+bool     Lang_Unpack(const unsigned char* in, unsigned bytes, char* out, unsigned rawBytes);
 unsigned Lang_DecodeOne(const char** p, wchar_t* out);
 unsigned Lang_Decode(const char* utf8, unsigned bytes, unsigned count, const wchar_t** index, wchar_t* out,
                      unsigned cap);

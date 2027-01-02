@@ -383,60 +383,6 @@ static const char* const kMouseNames[KBM_MOUSE_ACTION_COUNT] = {
     "a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "l3", "r3"
 };
 
-const char* Kbm_PresetName(u8 preset) {
-    switch (preset) {
-        case KBM_PRESET_XENIA:   return "Xenia Default";
-        case KBM_PRESET_SHOOTER: return "Shooter";
-        case KBM_PRESET_CLASSIC: return "Classic";
-        default:                 return "Custom";
-    }
-}
-
-const char* Kbm_KeyName(u16 usage) {
-    switch (usage) {
-        case 0x00: return "---";
-        case 0xE0: return "LCTRL";
-        case 0xE1: return "LSHIFT";
-        case 0xE2: return "LALT";
-        case 0xE3: return "LGUI";
-        case 0xE4: return "RCTRL";
-        case 0xE5: return "RSHIFT";
-        case 0xE6: return "RALT";
-        case 0xE7: return "RGUI";
-        case 0x28: return "ENTER";
-        case 0x29: return "ESC";
-        case 0x2A: return "BKSP";
-        case 0x2B: return "TAB";
-        case 0x2C: return "SPACE";
-        case 0x4A: return "HOME";
-        case 0x4F: return "RIGHT";
-        case 0x50: return "LEFT";
-        case 0x51: return "DOWN";
-        case 0x52: return "UP";
-        default: break;
-    }
-    static char buf[14];
-    if (usage >= 0x04u && usage <= 0x1Du) {
-        buf[0] = static_cast<char>('A' + (usage - 0x04u));
-        buf[1] = '\0';
-        return buf;
-    }
-    if (usage >= 0x1Eu && usage <= 0x26u) {
-        buf[0] = static_cast<char>('1' + (usage - 0x1Eu));
-        buf[1] = '\0';
-        return buf;
-    }
-    if (usage == 0x27u) return "0";
-    if (usage >= 0x3Au && usage <= 0x45u) {
-        _snprintf(buf, sizeof(buf) - 1u, "F%u", static_cast<unsigned>(usage - 0x3Au + 1u));
-        buf[sizeof(buf) - 1u] = '\0';
-        return buf;
-    }
-    _snprintf(buf, sizeof(buf) - 1u, "K%02X", static_cast<unsigned>(usage));
-    buf[sizeof(buf) - 1u] = '\0';
-    return buf;
-}
-
 static u16 ActionMask(u8 action) {
     switch (action) {
         case KBM_A:         return 0x1000u;
@@ -1181,36 +1127,6 @@ bool Kbm_DuplicateTitleProfile(unsigned int srcTitleId, unsigned int dstTitleId,
     return true;
 }
 
-unsigned int Kbm_GetProfileCount() {
-    KbmLock();
-    const unsigned int n = static_cast<unsigned int>(g_profileCount);
-    KbmUnlock();
-    return n;
-}
-
-bool Kbm_GetProfileAt(unsigned int index, KbmProfileSummary& out) {
-    KbmLock();
-    if (index >= static_cast<unsigned int>(g_profileCount)) { KbmUnlock(); return false; }
-    memset(&out, 0, sizeof(out));
-    out.titleId = g_profiles[index].titleId;
-    out.preset = g_profiles[index].cfg.basePreset;
-    CopyNameSanitized(out.name, sizeof(out.name), g_profiles[index].name);
-    KbmUnlock();
-    return true;
-}
-
-bool Kbm_GetProfileSummary(unsigned int titleId, KbmProfileSummary& out) {
-    KbmLock();
-    int idx = FindProfileIndex(titleId);
-    if (idx < 0) { KbmUnlock(); return false; }
-    memset(&out, 0, sizeof(out));
-    out.titleId = g_profiles[idx].titleId;
-    out.preset = g_profiles[idx].cfg.basePreset;
-    CopyNameSanitized(out.name, sizeof(out.name), g_profiles[idx].name);
-    KbmUnlock();
-    return true;
-}
-
 bool Kbm_BuildProfilesText(char* out, size_t outSize) {
     if (!out || outSize < 2u) return false;
     out[0] = '\0';
@@ -1512,7 +1428,6 @@ u8 Kbm_GetLastMouseButton() { KbmLock(); const u8 v = g_lastMouseButton; KbmUnlo
 u8 Kbm_GetModifiers() { KbmLock(); const u8 v = (u8)g_prevModifiers; KbmUnlock(); return v; }
 u32 Kbm_GetLastKeySeq() { KbmLock(); const u32 v = g_lastKeySeq; KbmUnlock(); return v; }
 u32 Kbm_GetLastMouseSeq() { KbmLock(); const u32 v = g_lastMouseSeq; KbmUnlock(); return v; }
-u32 Kbm_GetGeneration() { KbmLock(); const u32 v = g_generation; KbmUnlock(); return v; }
 
 // ---------------------------------------------------------------------------
 // Boot protocol

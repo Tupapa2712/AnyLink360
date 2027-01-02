@@ -1003,7 +1003,7 @@ void AnyLinkInstaller_StartStartupUpdateCheck(const char* pluginPath, unsigned l
     LeaveCriticalSection(&g_lock);
 
     DWORD tid = 0u;
-    HANDLE h = CreateThread(NULL, 256u * 1024u, StartupUpdateCheckThread, NULL, 0u, &tid);
+    HANDLE h = CreateThread(NULL, 256u * 1024u, StartupUpdateCheckThread, NULL, CREATE_SUSPENDED, &tid);
     if (!h) {
         InterlockedExchange(&g_startupUpdBusy, 0);
         EnsureLock();
@@ -1012,6 +1012,8 @@ void AnyLinkInstaller_StartStartupUpdateCheck(const char* pluginPath, unsigned l
         LeaveCriticalSection(&g_lock);
         return;
     }
+    XSetThreadProcessor(h, 4);                         // el dibujo va en el 0 y el USB de red en el 2
+    ResumeThread(h);
     CloseHandle(h);
 }
 
@@ -1164,12 +1166,14 @@ bool AnyLinkInstaller_Start(const AnyLinkInstallerOptions& opts) {
     LeaveCriticalSection(&g_lock);
 
     DWORD tid = 0u;
-    HANDLE h = CreateThread(NULL, 256u * 1024u, InstallerWorkerThread, NULL, 0u, &tid);
+    HANDLE h = CreateThread(NULL, 256u * 1024u, InstallerWorkerThread, NULL, CREATE_SUSPENDED, &tid);
     if (!h) {
         InterlockedExchange(&g_busy, 0);
         SetSnap(ANYLINK_INSTALL_ERROR, 0u, MText(MT_ERROR_WORD), MText(MT_IERR_OTHER));
         return false;
     }
+    XSetThreadProcessor(h, 4);                         // el dibujo va en el 0 y el USB de red en el 2
+    ResumeThread(h);
     CloseHandle(h);
     return true;
 }

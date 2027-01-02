@@ -450,10 +450,6 @@ bool Compat_HasConflict() {
     return g_hasConflict;
 }
 
-bool Compat_HasForeignHidDriver() {
-    return g_foreignHid;
-}
-
 bool Compat_IsModuleLoaded(const char* moduleName) {
 #ifdef _XBOX
     if (!moduleName || moduleName[0] == '\0') return false;

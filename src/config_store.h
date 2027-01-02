@@ -18,7 +18,6 @@ enum BtDeviceKind {
 };
 
 u8 ClassifyBtDeviceKind(u32 classOfDevice);
-const char* BtDeviceKindName(u8 kind);
 
 struct SavedBtDevice {
     char macStr[18];

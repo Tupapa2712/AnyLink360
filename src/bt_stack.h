@@ -264,6 +264,7 @@ public:
     int         GetNegotiatedSampleRate() const { return m_sampleRate; }
     u8          GetNegotiatedBitpool() const { return m_bitpool; }
     u8          GetMinimumBitpool() const { return m_minBitpool; }
+    bool        TryNextSink();
     void        SetMediaPacketUs(u32 us) { m_mediaPacketUs = us; }
     bool        IsJointStereo() const { return m_jointStereo; }
     u16         GetAclHandle() const { return m_aclHandle; }
@@ -277,6 +278,7 @@ public:
     bool SendL2capConfigReqOnHandle(u16 aclHandle, u16 dcid, bool includeMtu);
     bool SendL2capConfigRspOnHandle(u16 aclHandle, u8 sigId, u16 remoteCid);
     bool DisconnectAclHandle(u16 aclHandle);
+    void WriteSupervision(u16 aclHandle, bool pad);
     bool RequestAuthOnHandle(u16 aclHandle);
 
 private:
@@ -384,6 +386,9 @@ private:
 
     u8                 m_localSeid;
     u8                 m_remoteSeid;
+    u8                 m_sinkSeid[8];       // canales de audio del receptor, por orden de prueba
+    u8                 m_sinkCount;
+    u8                 m_sinkNext;
     int                m_sampleRate;
     u8                 m_bitpool;
     u8                 m_minBitpool;

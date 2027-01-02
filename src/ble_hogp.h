@@ -25,7 +25,6 @@ void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd,
                           BleHogpSendHciWaitFn sendWait);
 
 void BleHogp_Reset();
-void BleHogp_SetLocalAddress(const u8 addr[6]);
 bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam = false, const char* peerName = 0);
 bool BleHogp_IsConnecting();
 bool BleHogp_IsConnected();
@@ -38,6 +37,7 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len);
 void BleHogp_Tick(u32 elapsedMs);
 
 bool BleHogp_GetPadState(HidPadState& out);
+u8   BleHogp_GetBattery();                       // 0..100; 0xFF = no se sabe
 bool BleHogp_IsPadReady();
 bool BleHogp_ConsumeGuidePressed();
 void BleHogp_SetRumble(u16 left, u16 right);

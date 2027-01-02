@@ -1257,7 +1257,8 @@ static void TryInstallHooks() {
     // export 421 y conserva el lanzamiento normal cuando no es WMC.
     if (now >= GUIDE_TRAMPOLINE_SETTLE_MS && !g_launchTitleTrampoline.active &&
         !g_launchTrampolineTried && !g_hooks[H_LAUNCH_TITLE_EX].active &&
-        !Config_GetCloudGamingMode()) {
+        !Config_GetCloudGamingMode() &&
+        !g_hooks[H_MSGBOX].active && !g_hooks[H_MSGBOX_XUI].active) {
         // En modo cloud no se instala: E4A exacto no llevaba este hook y es
         // lo que hacia fallar el arranque del juego en modo cloud.
         void* launchTarget = ResolveModuleExport("xam.xex", 421u);

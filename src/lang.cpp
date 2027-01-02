@@ -6,7 +6,9 @@
 
 namespace {
 
-// kLangUtf8[idioma]: los textos seguidos, cada uno con su cero. Generado de lang_texts.h.
+// kLangPack[idioma]: los textos seguidos en UTF-8, cada uno con su cero, comprimidos por
+// separado. Generado de lang_texts.h; el formato esta en scripts/gen_lang.py.
+struct LangPack { const unsigned char* data; unsigned short bytes; unsigned short rawBytes; };
 #include "lang_utf8.inc"
 
 // Un bloque por idioma usado: LT_COUNT punteros y los textos en UTF-16. No se sueltan al
@@ -16,6 +18,36 @@ void* volatile g_active = NULL;     // const wchar_t* [LT_COUNT] del idioma en u
 volatile u8 g_lang = LANG_EN;
 
 } // namespace
+
+static bool TakeBits(const unsigned char* in, unsigned bitCount, unsigned* at, unsigned count, unsigned* value) {
+    if (count > bitCount - *at) return false;
+    unsigned v = 0u;
+    for (; count > 0u; --count, ++*at) v = (v << 1) | ((in[*at >> 3] >> (7u - (*at & 7u))) & 1u);
+    *value = v;
+    return true;
+}
+
+// true solo si llena out justo con rawBytes y gasta toda la entrada. Nunca sale de los bufers.
+bool Lang_Unpack(const unsigned char* in, unsigned bytes, char* out, unsigned rawBytes) {
+    const unsigned bitCount = bytes * 8u;
+    unsigned at = 0u, used = 0u, distBits = 1u;
+    while (used < rawBytes) {
+        unsigned v = 0u, dist = 0u;
+        if (!TakeBits(in, bitCount, &at, 1u, &v)) return false;
+        if (v == 0u) {
+            if (!TakeBits(in, bitCount, &at, 8u, &v)) return false;
+            out[used++] = static_cast<char>(v);
+            continue;
+        }
+        while ((1u << distBits) < used) ++distBits;
+        if (!TakeBits(in, bitCount, &at, distBits, &dist) || !TakeBits(in, bitCount, &at, 5u, &v)) return false;
+        ++dist;
+        v += 3u;
+        if (dist > used || v > rawBytes - used) return false;
+        for (; v > 0u; --v, ++used) out[used] = out[used - dist];
+    }
+    return bitCount - at < 8u;
+}
 
 // Todo el plano basico, que es lo que cabe en un wchar_t de la consola. 0: texto roto.
 unsigned Lang_DecodeOne(const char** p, wchar_t* out) {
@@ -55,11 +87,7 @@ unsigned Lang_Decode(const char* utf8, unsigned bytes, unsigned count, const wch
     return p == end ? used : 0u;
 }
 
-static const void* LoadLang(u8 lang) {
-    void* ready = OnceBuffer_Get(g_table[lang]);
-    if (ready) return ready;
-    const char* const text = kLangUtf8[lang];
-    const unsigned bytes = kLangUtf8Bytes[lang];
+static const void* LoadText(u8 lang, const char* text, unsigned bytes) {
     const unsigned chars = Lang_Decode(text, bytes, LT_COUNT, NULL, NULL, 0u);
     if (chars == 0u) return NULL;
     const unsigned head = LT_COUNT * sizeof(const wchar_t*);
@@ -72,11 +100,22 @@ static const void* LoadLang(u8 lang) {
         return NULL;
     }
     ONCE_BUFFER_SYNC();
-    ready = InterlockedCompareExchangePointer(const_cast<void**>(&g_table[lang]), mem, NULL);
+    void* const ready = InterlockedCompareExchangePointer(const_cast<void**>(&g_table[lang]), mem, NULL);
     if (!ready) return mem;
     SysMem_Free(mem);   // otro hilo llego antes
     ONCE_BUFFER_SYNC();
     return ready;
+}
+
+static const void* LoadLang(u8 lang) {
+    const void* const ready = OnceBuffer_Get(g_table[lang]);
+    if (ready) return ready;
+    const LangPack& pack = kLangPack[lang];
+    char* const text = static_cast<char*>(SysMem_Alloc(pack.rawBytes));     // unos 4 KB, solo mientras se abre
+    if (!text) return NULL;
+    const void* const table = Lang_Unpack(pack.data, pack.bytes, text, pack.rawBytes) ? LoadText(lang, text, pack.rawBytes) : NULL;
+    SysMem_Free(text);
+    return table;
 }
 
 bool Lang_Set(u8 lang) {
@@ -114,6 +153,7 @@ const char* Lang_Code(u8 lang) {
         case LANG_PL: return "PL";
         case LANG_DE: return "DE";
         case LANG_ZH: return "ZH";
+        case LANG_DA: return "DA";
         default: return "EN";
     }
 }

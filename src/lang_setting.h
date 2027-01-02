@@ -4,12 +4,12 @@
 // Ajuste unico de idioma: clave language= de config.ini. Lo leen y escriben el
 // plugin (config_store.cpp) y el Manager (manager_installer.cpp) con esto, asi
 // que el valor significa lo mismo en los dos. Se guarda siempre como numero:
-//   0 EN (por defecto), 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH.
+//   0 EN (por defecto), 1 ES, 2 PT, 3 FR, 4 RU, 5 PL, 6 DE, 7 ZH, 8 DA.
 // El Manager y el instalador hasta la 6.0 W8 escribian el codigo ("ES"), que el
 // plugin no entendia: volvia a ingles y borraba la eleccion. Se sigue leyendo.
 
 static const int LANG_SETTING_DEFAULT = 0;
-static const int LANG_SETTING_COUNT = 8;
+static const int LANG_SETTING_COUNT = 9;
 
 static inline bool LangSetting_IsEnd(const char* p) {
     while (*p == ' ' || *p == '\t') ++p;
@@ -18,7 +18,7 @@ static inline bool LangSetting_IsEnd(const char* p) {
 
 // Indice del idioma, o -1 si el valor no vale (vacio, fuera de rango, texto).
 static inline int LangSetting_Parse(const char* value) {
-    static const char kCodes[LANG_SETTING_COUNT][3] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH" };
+    static const char kCodes[LANG_SETTING_COUNT][3] = { "EN", "ES", "PT", "FR", "RU", "PL", "DE", "ZH", "DA" };
     if (!value) return -1;
     while (*value == ' ' || *value == '\t') ++value;
     if (*value >= '0' && *value <= '9') {

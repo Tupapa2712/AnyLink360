@@ -53,6 +53,8 @@ Por tabla:
 - **Textos.** El bloque de cada idioma usado se conserva: un texto ya entregado no se mueve. Cambiar por los siete
   idiomas sin reiniciar gasta como mucho unos 56 KB. `src/lang_texts.h` es la tabla que se edita; después hay que
   pasar `python scripts/gen_lang.py`, que genera `src/lang_utf8.inc`.
+- **Textos comprimidos (v6.2).** Cada idioma va comprimido por separado en la imagen: 30.903 bytes en 14.026. Al elegirlo se piden
+  unos 4 KB, se abre con `Lang_Unpack`, se pasa a UTF-16 y se devuelven. Si falta memoria o no sale entero, sigue el idioma anterior.
 
 ## Sin memoria
 
@@ -121,7 +123,14 @@ La fase X8A pasó a `/O1` `lang`, `title_gate` y `usb_filter` (636 bytes, ningun
 
 ## Margen de la imagen
 
-Desde el 27/12 (#38, #53, #60 y puertos en frío): 0x1FA000 en las tres variantes, quedan 24.576 bytes. Sale `IMAGE_LOW`, que no impide compilar. Antes de otra función grande hay que liberar sitio.
+Desde el 02/01/2027 (v6.2): 0x1F3000 en las tres variantes, quedan 53.248 bytes. Con las seis solicitudes incorporadas llegó a 0x201000
+(`IMAGE_FAIL`). Lo que lo bajó:
+
+- `mousehook_directaim.cpp` lee su archivo con `fopen`/`fgetc`. Usar `<fstream>` enlazaba la biblioteca de C++: no volver a incluirla en el plugin.
+- `usb_bt_driver`, `mousehook_directaim`, `nic_arbiter`, `bt_hfp` y `usb_enet_hooks` pasan a `/O1`. Red, cifrado, audio, `bt_stack` y
+  `xinput_virtual` siguen en `/O2`.
+- `kPadPids`, `kPadGroups` y `kPluginRows` son `selectany`: una sola copia aunque las incluyan varios archivos.
+- Los textos de los 9 idiomas van comprimidos (17 KB menos).
 
 `scripts/check_image_size.ps1` se ejecuta en cada compilación: escribe el margen, falla con 0x200000 o más (`IMAGE_FAIL`) y avisa si
 quedan menos de 32 KB (`IMAGE_LOW`).
@@ -132,6 +141,6 @@ quedan menos de 32 KB (`IMAGE_LOW`).
   reserva, freno y cierre con sonido en marcha. Lo devuelto queda sin acceso: usarlo detiene la prueba (comprobado
   quitando a propósito la retirada del puntero).
 - `test_mem_tables`: `OnceBuffer`, freno, pilas, informe (2.000 vueltas) y cargador AIC (6.000).
-- `test_lang_texts`: los 76 textos idénticos en los 7 idiomas, UTF-8 roto y sin memoria.
+- `test_lang_texts`: los 117 textos idénticos en los 9 idiomas, comprimido roto, UTF-8 roto y sin memoria.
 - `test_image_size`, `test_boot_undo`, `test_dpc_paths`, `test_sys_mem`.
 - Sin prueba larga propia: los drivers Wi-Fi y Ethernet completos. De ellos se prueba la decisión del freno, no la conexión.

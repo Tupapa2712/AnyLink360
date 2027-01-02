@@ -182,6 +182,9 @@ bool XboxTLS_ConnectTimed(XboxTLSContext* ctx, const char* ip, const char* hostn
                          unsigned int timeoutMs, XboxTLSCancelFn cancel, void* user);
 bool XboxTLS_Handshake(XboxTLSContext* ctx);
 int XboxTLS_GetSocketError(XboxTLSContext* ctx);
+int XboxTLS_GetLastError(XboxTLSContext* ctx);
+// Overrides X.509 validation UTC date/time (days since 0000-01-01, seconds in day).
+void XboxTLS_SetValidationTime(XboxTLSContext* ctx, unsigned int days, unsigned int seconds);
 
 /**
  * @brief Sends encrypted data over the established TLS connection.

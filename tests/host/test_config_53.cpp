@@ -80,7 +80,7 @@ static const Key kNew[] = {
     { "cloud_exit_fix_hold_ms", "12000", "12000,99999" }, { "manager_update_check", "1", "0,1" }, { "profiles", "1", "0,1" },
     { "profile_notice", "0", "0,1" }, { "reboot_close", "1", "0,1" }, { "guitar_pickup", "auto", "auto" },
     { "guitar_subtype", "auto", "auto" }, { "guitar_tilt_on", "*", "*" }, { "guitar_tilt_off", "*", "*" },
-    { "mem_guard_kb", "*", "*" }
+    { "mem_guard_kb", "*", "*" }, { "cloud_off_v62", "1", "1" }
 };
 static const int kNewCount = sizeof(kNew) / sizeof(kNew[0]);
 
@@ -122,16 +122,23 @@ int main(int argc, char** argv) {
     for (const char* p = k53; *p; ) {
         size_t len = 0;
         const char* next = ConfigMerge_NextLine(p, &len);
-        const size_t at = old.find(std::string(p, len) + "\r\n", from);
+        std::string want(p, len);
+        if (want == "cloud_gaming_mode=1") want = "cloud_gaming_mode=0";     // la 6.2 lo apaga una vez
+        const size_t at = old.find(want + "\r\n", from);
         ck(at != std::string::npos, "se pierde o cambia al guardar: " + std::string(p, len));
         if (at != std::string::npos) from = at + len;
         p = next;
     }
     ck(Round(NULL) == old, "guardar otra vez no cambia nada");
+    // Quien lo vuelva a encender a mano despues, lo conserva.
+    std::string again = old;
+    again.replace(again.find("cloud_gaming_mode=0"), 19, "cloud_gaming_mode=1");
+    ck(Value(Round(again.c_str()), "cloud_gaming_mode") == "1", "modo nube encendido a mano");
+    Put(old);
     AnyLinkConfig c;
     LoadAnyLinkConfig(g_dir.c_str(), c);
     ck(c.savedDeviceCount == 2 && c.savedDevices[0].hasLinkKey && c.savedDevices[0].linkKey[15] == 0xFFu && !c.savedDevices[1].hasLinkKey, "dispositivos");
-    ck(c.cloudGamingMode && !c.cloudOnce && c.safeMode && c.language == 4, "ajustes de la 5.3");
+    ck(!c.cloudGamingMode && !c.cloudOnce && c.safeMode && c.language == 4, "ajustes de la 5.3");
 
     printf("%-33s %-10s %-10s %s\n", "clave nueva", "sin ini", "ini 5.3", "vacio | zzz | -1 | 99999 | %s%n%x | FF FE 01");
     for (int i = 0; i < kNewCount; ++i) {

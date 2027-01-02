@@ -117,6 +117,5 @@ bool BtChipset_VerifyPostReset(BtChipsetContext* ctx);
 // Helpers compartidos por modulos (definidos en bt_chipset.cpp).
 bool BtChipset_SendHciWait(BtChipsetContext* ctx, u16 opcode, const u8* params, u8 plen,
                            u8* evt, u16 evtCap, u16* evtLen, u32 timeoutMs);
-u8   BtChipset_EventStatus(const u8* evt, u16 len);
 u16  BtChipset_Le16(const u8* p);
 u32  BtChipset_Le32(const u8* p);

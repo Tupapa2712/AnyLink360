@@ -9,7 +9,7 @@
  * are clamped, never trusted (hud.py show writes them straight from xbdm).
  */
 #include "hud_panel.h"
-#include "hud_text.h" /* the words, in the 8 languages, and their extra glyphs */
+#include "hud_text.h" /* the words, in the 9 languages, and their extra glyphs */
 #include "hud_cjk.h"
 
 /* tests/test_panel.c: every text and shape's box, to prove nothing overlaps or leaves the

@@ -1,8 +1,8 @@
 ======================================================================
-AnyLink 360 v6.1 - Manual Install (English)
+AnyLink 360 v6.2 - Manual Install (English)
 ======================================================================
 
-Version 6.0 has not yet been confirmed on a console. Keep a copy of your
+Version 6.2 has been tested on one console (JTAG). Keep a copy of your
 files before installing or updating (see "Update from 5.3" in README.md).
 
 For most people, AnyLink360_Installer.exe is the easiest way to install.
@@ -14,13 +14,13 @@ from GitHub" to download the newest version.
 This file is for manual installation, including consoles with no internal
 hard drive.
 
-AnyLink360_Manager_v6.1.zip has everything, so no internet is needed: the
+AnyLink360_Manager_v6.2.zip has everything, so no internet is needed: the
 Manager, the plugins for every console type and the firmware. The easiest
 way is to extract it (step 1), open the Manager on the console and choose
 Install with LOCAL FILES (OFFLINE). The steps below do it by hand.
 
 1. EXTRACT THE PACKAGE
-   Extract AnyLink360_Manager_v6.1.zip to the root of the drive:
+   Extract AnyLink360_Manager_v6.2.zip to the root of the drive:
    - Hdd1:\ for an internal hard drive
    - Usb0:\ for a USB-only setup
 

@@ -42,6 +42,12 @@ struct RumbleTiming {
     u8  onlyIfAsked; // no mandar nada hasta que el juego pida vibracion
 };
 
+// Intensidad elegida en el Manager (0..200 %), sin pasar del maximo del motor.
+static inline u16 Rumble_Scale(u16 v, u8 percent) {
+    const u32 r = static_cast<u32>(v) * percent / 100u;
+    return static_cast<u16>(r > 65535u ? 65535u : r);
+}
+
 // Un mando USB. Nunca espera: cada llamada avanza lo que se pueda y vuelve.
 struct UsbRumble {
     enum { kIdle = 0, kSubmit, kFlight };
@@ -191,6 +197,8 @@ struct RadioRumble {
     u8  maybeOn;
     u8  failed;
     u8  player;
+    u8  stopAfter; // pulso sin enviar y el juego ya pidio parar: va el pulso y luego la parada
+    u8  pulse;     // pulso enviado: su parada espera gapMs para que se note
     u16 left, right; // lo que se quiere ahora
     u16 askLeft, askRight; // lo ultimo que pidio el juego
     u32 askMs, sentMs, failMs;
@@ -202,6 +210,14 @@ struct RadioRumble {
 
     // Cada peticion del juego, aunque repita valores.
     void Ask(u32 now, u16 l, u16 r) {
+        // Con el motor parado, un pulso mas corto que gapMs se perdia entero.
+        if (l == 0u && r == 0u && pending != 0u && failed == 0u && maybeOn == 0u &&
+            (left != 0u || right != 0u)) {
+            stopAfter = 1u;
+            askMs = now;
+            return;
+        }
+        stopAfter = 0u;
         left = l;
         right = r;
         askMs = now;
@@ -214,7 +230,7 @@ struct RadioRumble {
         if (!asked && l == askLeft && r == askRight) return;
         askLeft = l;
         askRight = r;
-        if (!resend && everSent != 0u && l == left && r == right) {
+        if (!resend && everSent != 0u && stopAfter == 0u && l == left && r == right) {
             askMs = now;
             return;
         }
@@ -230,7 +246,7 @@ struct RadioRumble {
         }
         if (failed != 0u && (now - failMs) < static_cast<u32>(kRetryMs)) return kNone;
         if (pending != 0u) {
-            const bool urgent = t.strictGap == 0u && ((left == 0u && right == 0u) || pl != player);
+            const bool urgent = t.strictGap == 0u && pulse == 0u && ((left == 0u && right == 0u) || pl != player);
             if (everSent != 0u && !urgent && (now - sentMs) < t.gapMs) return kNone;
             return kNew;
         }
@@ -246,6 +262,10 @@ struct RadioRumble {
         if (!ok) {
             failed = 1u;
             failMs = now;
+            if (stopAfter != 0u) { // un pulso atrasado no vale: queda la parada
+                stopAfter = 0u;
+                left = right = 0u;
+            }
             return; // pending sigue puesto: la parada no se pierde
         }
         failed = 0u;
@@ -254,5 +274,11 @@ struct RadioRumble {
         player = pl;
         sentMs = now;
         maybeOn = (left != 0u || right != 0u) ? 1u : 0u;
+        pulse = stopAfter;
+        if (stopAfter != 0u) {
+            stopAfter = 0u;
+            left = right = 0u;
+            pending = 1u;
+        }
     }
 };

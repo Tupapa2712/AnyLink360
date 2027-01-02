@@ -1082,11 +1082,12 @@ static void ServiceSlotRumble(BtHidSlot& s, u32 now) {
         g_tr.hasSpareCredit && !g_tr.hasSpareCredit()) {
         return;
     }
-    const bool ok = SendSlotRumbleNow(s, s.rumble.left, s.rumble.right, pl);
+    const u16 outL = s.rumble.left, outR = s.rumble.right; // Sent puede dejar ya la parada
+    const bool ok = SendSlotRumbleNow(s, outL, outR, pl);
     s.rumble.Sent(now, pl, ok);
     if (ok) {
-        s.lastLeftMotor  = s.rumble.left;
-        s.lastRightMotor = s.rumble.right;
+        s.lastLeftMotor  = outL;
+        s.lastRightMotor = outR;
         s.lastPlayer     = pl;
     }
 }
@@ -1390,12 +1391,40 @@ static void ReadPadSnapshot(const BtHidSlot& s, HidPadState& out) {
     }
 }
 
+// Informe simple 0x3F de un mando de Switch, pasado al completo 0x30 para leerlo igual.
+static bool SwitchSimpleToFull(const u8* r, u16 len, u8 out[12]) {
+    if (len < 12u) return false;
+    const u8 a = r[1], b = r[2], h = r[3];
+    memset(out, 0, 12);
+    out[0] = 0x30u;
+    out[3] = static_cast<u8>(((a & 0x04u) >> 2) | ((a & 0x08u) >> 2) | ((a & 0x01u) << 2) | ((a & 0x02u) << 2) |
+                             ((a & 0x20u) << 1) | (a & 0x80u));                 // Y X B A R ZR
+    out[4] = static_cast<u8>((b & 0x33u) | ((b & 0x04u) << 1) | ((b & 0x08u) >> 1)); // - + R3 L3 Home Captura
+    out[5] = static_cast<u8>(((a & 0x10u) << 2) | ((a & 0x40u) << 1));          // L ZL
+    if (h >= 3u && h <= 5u) out[5] |= 0x01u;
+    if (h <= 1u || h == 7u) out[5] |= 0x02u;
+    if (h >= 1u && h <= 3u) out[5] |= 0x04u;
+    if (h >= 5u && h <= 7u) out[5] |= 0x08u;
+    for (int i = 0; i < 2; ++i) { // 16 bits con Y hacia abajo -> 12 bits con Y hacia arriba
+        const u8* p = r + 4 + i * 4;
+        const u32 x = (p[0] | (static_cast<u32>(p[1]) << 8)) >> 4;
+        const u32 y = 4095u - ((p[2] | (static_cast<u32>(p[3]) << 8)) >> 4);
+        u8* q = out + 6 + i * 3;
+        q[0] = static_cast<u8>(x);
+        q[1] = static_cast<u8>((x >> 8) | ((y & 0x0Fu) << 4));
+        q[2] = static_cast<u8>(y >> 4);
+    }
+    return true;
+}
+
 static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len) {
     if (!payload || len < 2u) return;
     if (payload[0] != 0xA1u) return; // HIDP DATA | INPUT
 
     const u8* rep = payload + 1;
-    const u16 repLen = static_cast<u16>(len - 1u);
+    u16 repLen = static_cast<u16>(len - 1u);
+    bool switchSimple = false;
+    u8 switchRep[12];
 
     DevReport_CaptureInput(DEVREP_SRC_BT, idx, rep, repLen);
 
@@ -1415,10 +1444,11 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         if (rep[0] == 0x30u) {
             s.switchFull = 1u; // ya esta en modo completo: sticks de 12 bits
         } else if (rep[0] == 0x3Fu) {
-            // Reporte simple (solo botones/cruceta, sin sticks). Se ignora
-            // hasta que el subcomando 0x03 0x30 active el modo 0x30; antes se
-            // decodificaba como generico y el mando "se volvia loco".
-            return;
+            // Informe simple. Hay mandos compatibles que no pasan al completo aunque se
+            // pida: ignorarlo los dejaba conectados y sin botones (#38). Con el generico
+            // el mando "se volvia loco": se lee con su propio formato.
+            if (s.switchFull || s.info.model == HID_MODEL_JOYCON || repLen < 12u) return;
+            switchSimple = true;
         }
     }
 
@@ -1545,6 +1575,10 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         s.info.protocol = HID_PROTO_PS4;
         s.info.hasReportIds = 1u;
     }
+    if (switchSimple && SwitchSimpleToFull(rep, repLen, switchRep)) {
+        rep = switchRep;
+        repLen = sizeof(switchRep);
+    }
     if (s.info.family == HID_FAMILY_GENERIC && s.info.fieldCount == 0u) {
         if (rep[0] == 0x31u && repLen >= 12u) {
             s.info.family = HID_FAMILY_PS5;
@@ -1627,7 +1661,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
 
     if (decoded) {
         const u8 knownBatt = Hid_ExtractKnownBattery(s.info.vid, s.info.pid, s.info, rep, repLen);
-        if (knownBatt != 0xFFu) st.battery = knownBatt;
+        if (knownBatt != 0xFFu && !switchSimple) st.battery = knownBatt; // el simple no la trae
         if (wii && s.wiiHasCal) {
             WiiCalib_Apply(rep, repLen, s.wiiCal, st.leftX, st.leftY);
         }
@@ -2349,14 +2383,6 @@ bool BtHid_IsSlotReadyWithData(u32 index) {
     return InterlockedCompareExchange(const_cast<volatile LONG*>(&s.reports), 0, 0) > 0;
 }
 
-bool BtHid_GetGamepadState(HidPadState& out) {
-    for (u32 i = 0u; i < static_cast<u32>(BT_HID_MAX_SLOTS); ++i) {
-        if (BtHid_GetSlotGamepadState(i, out)) return true;
-    }
-    memset(&out, 0, sizeof(out));
-    return false;
-}
-
 bool BtHid_GetSlotStatus(u32 index, HidUsbStatus& out) {
     memset(&out, 0, sizeof(out));
     if (index >= static_cast<u32>(BT_HID_MAX_SLOTS)) return false;
@@ -2395,10 +2421,6 @@ u32 BtHid_GetDeviceCount() {
 
 u32 BtHid_GetGeneration() {
     return static_cast<u32>(InterlockedCompareExchange(&g_generation, 0, 0));
-}
-
-bool BtHid_ConsumeGuidePressed() {
-    return InterlockedExchange(&g_guideLatched, 0) != 0;
 }
 
 bool BtHid_ConsumeSlotGuidePressed(u32 index) {

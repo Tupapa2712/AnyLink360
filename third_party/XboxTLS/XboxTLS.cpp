@@ -112,6 +112,8 @@ struct XboxTLSInternal {
     XboxTLSCancelFn cancel;
     void* cancelUser;
     int socketError;
+    uint32_t validDays;
+    uint32_t validSeconds;
     br_x509_trust_anchor anchors[MAX_ANCHORS];   // Trust anchor certificates
     int anchor_count;                            // Count of loaded anchors
     unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];    // TLS I/O buffer
@@ -159,9 +161,12 @@ const br_hash_class* XboxTLS_GetHashVTable(XboxTLSHash hash) {
 static int tls_socket_io(XboxTLSInternal* ic, unsigned char* readBuf, const unsigned char* writeBuf,
                          size_t len) {
     for (;;) {
+        // Con limite de tiempo el socket no bloquea: se intenta primero y solo se
+        // espera con select() cuando no hay nada, que ahorra una llamada por lectura.
         if (ic->timeoutMs) {
-            ic->socketError = XboxTcpWait(ic->sock, writeBuf != NULL, ic->ioStarted,
-                                         ic->timeoutMs, ic->cancel, ic->cancelUser);
+            if (ic->cancel && ic->cancel(ic->cancelUser)) ic->socketError = WSAEINTR;
+            else if (GetTickCount() - ic->ioStarted >= ic->timeoutMs) ic->socketError = WSAETIMEDOUT;
+            else ic->socketError = 0;
             if (ic->socketError != 0) return -1;
         }
         const int rc = writeBuf ? send(ic->sock, reinterpret_cast<const char*>(writeBuf), (int)len, 0)
@@ -169,6 +174,9 @@ static int tls_socket_io(XboxTLSInternal* ic, unsigned char* readBuf, const unsi
         if (rc > 0) return rc;
         ic->socketError = rc == 0 ? WSAECONNRESET : WSAGetLastError();
         if (!ic->timeoutMs || ic->socketError != WSAEWOULDBLOCK) return -1;
+        ic->socketError = XboxTcpWait(ic->sock, writeBuf != NULL, ic->ioStarted,
+                                     ic->timeoutMs, ic->cancel, ic->cancelUser);
+        if (ic->socketError != 0) return -1;
     }
 }
 
@@ -366,6 +374,8 @@ bool XboxTLS_ConnectTimed(XboxTLSContext* ctx, const char* ip, const char* hostn
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&ioTimeoutMs, sizeof(ioTimeoutMs));
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&ioTimeoutMs, sizeof(ioTimeoutMs));
 
+    XboxTcpBigReceive(sock);
+
     sockaddr_in sa;
     sa.sin_family = AF_INET;
     sa.sin_port = htons(port);
@@ -396,6 +406,9 @@ bool XboxTLS_ConnectTimed(XboxTLSContext* ctx, const char* ip, const char* hostn
     }
 
     br_x509_minimal_init(&ic->xc, hash, ic->anchors, ic->anchor_count);
+    if (ic->validDays != 0u) {
+        br_x509_minimal_set_time(&ic->xc, ic->validDays, ic->validSeconds);
+    }
     br_x509_minimal_set_rsa(&ic->xc, br_rsa_pkcs1_vrfy_get_default());
     br_x509_minimal_set_ecdsa(&ic->xc, br_ec_get_default(), br_ecdsa_vrfy_asn1_get_default());
 
@@ -433,6 +446,19 @@ bool XboxTLS_Handshake(XboxTLSContext* ctx) {
 
 int XboxTLS_GetSocketError(XboxTLSContext* ctx) {
     return static_cast<XboxTLSInternal*>(ctx->internal)->socketError;
+}
+
+int XboxTLS_GetLastError(XboxTLSContext* ctx) {
+    if (!ctx || !ctx->internal) return -1;
+    XboxTLSInternal* ic = static_cast<XboxTLSInternal*>(ctx->internal);
+    return br_ssl_engine_last_error(&ic->sc.eng);
+}
+
+void XboxTLS_SetValidationTime(XboxTLSContext* ctx, unsigned int days, unsigned int seconds) {
+    if (!ctx || !ctx->internal) return;
+    XboxTLSInternal* ic = static_cast<XboxTLSInternal*>(ctx->internal);
+    ic->validDays = static_cast<uint32_t>(days);
+    ic->validSeconds = static_cast<uint32_t>(seconds);
 }
 
 

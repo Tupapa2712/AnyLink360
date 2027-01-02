@@ -190,8 +190,6 @@ public:
     u8   GetLinkView(const char* macStr) const;
     bool IsUserHeld(const char* macStr) const;
     u32  GetConnectedAddrs(u8 (*out)[6], u32 cap) const;   // los que ya funcionan
-    // Detiene A2DP/HFP antes de lanzar Aurora (evita pantalla negra con audio).
-    void StopAudioForExit();
     // Pausa A2DP y MEC durante una transicion de titulo (Manager -> Aurora)
     // manteniendo conectado el enlace ACL/AVDTP de los auriculares BT.
     void PauseAudioForTitleExit(unsigned int pauseMs);
@@ -227,14 +225,12 @@ public:
     ) const;
     void GetLastError(u32& outUsbdStatus, char* outText, int outCap) const;
 
-    bool IsDriverRegistered() const;
     bool IsAdapterConnected() const;
     bool IsAdapterReady() const;
     bool IsScanning() const;
 
 void GetAdapterInfo(BtAdapterInfo& outInfo) const;
     int  GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount) const;
-    int  GetDiscoveredCount() const;
 
     // Permite a main.cpp sincronizar la barra de estado de guide_hook sin modificar guide_hook.cpp.
     bool ConsumeAdapterStateChanged(DetectedBtDevice& outDev);

@@ -85,12 +85,6 @@ unsigned int ParseLineId(const char* line) {
 
 } // namespace
 
-void TitleGate_Reset() {
-    g_exceptionCount = 0;
-    g_seenCount = 0;
-    memset(g_exceptions, 0, sizeof(g_exceptions));
-    memset(g_seen, 0, sizeof(g_seen));
-}
 
 void TitleGate_SetAppsDir(const char* appsDir) {
     g_appsDir[0] = '\0';
@@ -201,9 +195,6 @@ bool TitleGate_SetExcluded(unsigned int titleId, bool excluded) {
     return true;
 }
 
-bool TitleGate_Remove(unsigned int titleId) {
-    return TitleGate_SetExcluded(titleId, false);
-}
 
 int TitleGate_Count() {
     return g_exceptionCount;
@@ -242,7 +233,3 @@ unsigned int TitleGate_GetSeenAt(int idx) {
     return g_seen[idx];
 }
 
-unsigned int TitleGate_ParseId(const char* text) {
-    if (!text) return 0u;
-    return ParseLineId(text);
-}

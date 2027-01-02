@@ -476,6 +476,9 @@ static void TestColdBootAllowlistAndAicSemi() {
 
     ck(UsbFilter_IsAicSemiStorage(0x368Bu, 0x8D81u, 0x08u), "#38 AICSemi 368B:8D81 storage detected");
     ck(UsbFilter_IsAicSemiStorage(0xA69Cu, 0x5721u, 0x08u), "#38 AICSemi A69C:5721 storage detected");
+    ck(UsbFilter_AicMayBeRunning(0x368Bu, 0x8D81u, 0xEFu) && UsbFilter_AicMayBeRunning(0x368Bu, 0x8D81u, 0x00u) &&
+       !UsbFilter_AicMayBeRunning(0x368Bu, 0x8D81u, 0x08u) && !UsbFilter_AicMayBeRunning(0xA69Cu, 0x5721u, 0x00u),
+       "#38 AIC8800 left running by a warm reboot is checked by its interfaces");
     ck(!UsbFilter_IsAicSemiStorage(0x2357u, 0x0604u, 0xE0u), "#38 Realtek 2357:0604 is NOT AICSemi storage");
 }
 

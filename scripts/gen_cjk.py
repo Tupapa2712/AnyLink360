@@ -106,14 +106,15 @@ def manager(fonts):
 
 
 def lang_texts():
-    block = read("src/lang_texts.h").split("// ------------------------------------------------------------------ ZH")[1]
+    block = read("src/lang_texts.h").split("// ------------------------------------------------------------------ ZH")[1].split("\n    }", 1)[0]
     return {k: v for v, k in re.findall(r'L"((?:[^"\\]|\\.)*)", // (LT_\w+)', block)}
 
 
 def hud(fonts, lt):
     rel = "src/ampjack/xbox360/hud_text.h"
     text = read(rel)
-    head, body = text.split("\t{ /* ZH", 1)
+    head, rest = text.split("\t{ /* ZH", 1)
+    body, tail = rest.split("\n\t},", 1)
     words = re.findall(r'^\t\t"[^\n]*", /\* (.*?) \*/$', body, re.M)
     chars = {c for t in words for c in t if wide(c)}
     # El panel de pestanas pinta tambien textos de lang_texts.h.
@@ -165,7 +166,7 @@ def hud(fonts, lt):
         return s
     body = re.sub(r'^\t\t"[^\n]*", /\* (.*?) \*/$',
                   lambda m: '\t\t"%s", /* %s */' % (code(m.group(1)), m.group(1)), body, flags=re.M)
-    write(rel, head + "\t{ /* ZH" + body)
+    write(rel, head + "\t{ /* ZH" + body + "\n\t}," + tail)
     return len(chars)
 
 

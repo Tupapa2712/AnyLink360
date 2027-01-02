@@ -4,6 +4,7 @@
 #include "net_bridge.h"
 #include "net_bridge_core.h"
 #include "../anylink_time.h"
+#include "../clock_sync.h"
 #include "../logger.h"
 #include "../nic_arbiter.h"
 
@@ -507,6 +508,7 @@ void NetBridge_Service(u32 nowMs) {
     if (up != g_shownLink) {
         g_shownLink = up;
         LogInfo("[NET] Enlace Wi-Fi %s para la consola.", up ? "arriba" : "abajo");
+        if (up) ClockSync_NotifyLinkUp("wifi/movil-usb");    // Wi-Fi USB y movil por USB pasan por aqui
     }
     TellLink(200u);
     if (nowMs - g_statsMs >= kStatsMs) {

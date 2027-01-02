@@ -13,6 +13,7 @@ int main() {
         "ODWR\303\223\304\206 O\305\232 X MYSZY",   // PL
         "MAUS-X INVERTIEREN",   // DE
         "\345\217\215\350\275\254\351\274\240\346\240\207 X \350\275\264",   // ZH
+        "INVERTER MUS X",   // DA
     };
     const char* const mouseStick[ML_COUNT] = {   // UTF-8 en octal
         "MOUSE TO RIGHT STICK",   // EN
@@ -23,6 +24,7 @@ int main() {
         "MYSZ NA PRAWY DR\304\204\305\273EK",   // PL
         "MAUS AUF RECHTEN STICK",   // DE
         "\351\274\240\346\240\207\346\216\247\345\210\266\345\217\263\346\221\207\346\235\206",   // ZH
+        "MUS TIL H\303\230JRE STICK",   // DA
     };
     int failures = 0;
     for (int lang = 0; lang < ML_COUNT; ++lang) {

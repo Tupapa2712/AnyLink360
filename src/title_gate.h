@@ -19,7 +19,6 @@
 static const int TITLE_GATE_MAX_EXCEPTIONS = 32;
 static const int TITLE_GATE_MAX_SEEN       = 64;
 
-void TitleGate_Reset();
 void TitleGate_SetAppsDir(const char* appsDir);
 
 // Carga/guarda exceptions.ini y seen_titles.txt. El llamador debe serializar
@@ -33,7 +32,6 @@ bool TitleGate_SaveSeen();
 bool TitleGate_IsExcluded(unsigned int titleId);
 // Devuelve true si la lista cambio (nuevo o actualizado).
 bool TitleGate_SetExcluded(unsigned int titleId, bool excluded);
-bool TitleGate_Remove(unsigned int titleId);
 
 int  TitleGate_Count();
 unsigned int TitleGate_GetAt(int idx);
@@ -44,5 +42,3 @@ bool TitleGate_IsSeen(unsigned int titleId);
 int  TitleGate_SeenCount();
 unsigned int TitleGate_GetSeenAt(int idx);
 
-// Acepta "0x415607D1", "415607D1" o "415607D1 " (1..8 digitos hex).
-unsigned int TitleGate_ParseId(const char* text);

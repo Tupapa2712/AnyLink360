@@ -2116,20 +2116,12 @@ bool SteamBle_HandleReport(SteamBleState& st, const u8* report, u16 len, HidPadS
     return false;
 }
 
-bool DecodeXboxGip(const u8* report, u16 len, HidPadState& pad) {
-    return DecodeXboxGipInternal(report, len, pad);
-}
-
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad) {
     return DecodeXboxBtInternal(data, dataLen, pad);
 }
 
 bool DecodeFlydigiBle(const u8* report, u16 len, HidPadState& pad) {
     return DecodeFlydigiBleInternal(report, len, pad);
-}
-
-bool DecodeXboxXid(const u8* report, u16 len, HidPadState& pad) {
-    return DecodeXboxXidInternal(report, len, pad);
 }
 
 bool DecodeWiiRemote(const u8* report, u16 len, HidPadState& pad) {

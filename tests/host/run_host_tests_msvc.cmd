@@ -77,6 +77,7 @@ call :t test_manager_fw_copy
 rem Estabilidad en sesiones largas (X12a)
 call :t test_acl_credits
 call :t test_bt_link_ctl
+call :t test_bt_a2dp_sink
 call :t test_guide_tabs
 call :t test_dev_restart
 call :t test_bt_rx_path
@@ -124,7 +125,6 @@ call :t test_pad_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub m
 rem Asistentes de emparejar y de Wi-Fi (X5)
 call :t test_wizard_bt "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\wizard_bt.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\wizard_ui.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
 call :t test_tether_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\wifi_text.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
-call :t test_cloud_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\cloud_screen.cpp manager\wizard_ui.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
 call :t test_device_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\device_screen.cpp manager\wizard_ui.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
 call :t test_plugin_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\plugin_screen.cpp manager\wizard_ui.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
 call :t test_wizard_wifi "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\wizard_wifi.cpp manager\wifi_text.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\wizard_ui.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
@@ -134,7 +134,7 @@ set BKUP=manager\backup_crypto.cpp manager\backup_format.cpp manager\backup_data
 call :t test_backup_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_stub manager\backup_screen.cpp %BKUP% src\mousehook\camera_learn.cpp manager\wifi_text.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\wizard_ui.cpp manager\i18n.cpp manager\compact_ui.cpp manager\renderer.cpp manager\stb_image_impl.cpp %BSSL%"
 call :t test_backup "%BKUP% src\mousehook\camera_learn.cpp %BSSL%"
 rem Todas las pantallas del Manager: 7 modos de video, dos tamanos de texto y 7 idiomas (X9C)
-call :t test_manager_screens "/O2 /EHa /DPADSCREEN_TEST /DOSK_TEST /DXDK_APP /DSCREEN_PROBE /DGetTickCount=FakeTickCount /Itests\host /Itests\host\xdk_stub /Ithird_party\XboxTLS manager\backup_screen.cpp manager\cloud_screen.cpp manager\device_screen.cpp manager\plugin_screen.cpp manager\ipc_client.cpp manager\osk.cpp manager\osk_view.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\profile_cfg.cpp manager\profile_screen.cpp manager\ui_msg.cpp manager\wifi_text.cpp manager\wizard_bt.cpp manager\wizard_ui.cpp manager\wizard_wifi.cpp manager\compact_ui.cpp manager\i18n.cpp manager\renderer.cpp manager\stb_image_impl.cpp src\mousehook\camera_learn.cpp third_party\qrcodegen\qrcodegen.c %BKUP% %BSSL% /link user32.lib"
+call :t test_manager_screens "/O2 /EHa /DPADSCREEN_TEST /DOSK_TEST /DXDK_APP /DSCREEN_PROBE /DGetTickCount=FakeTickCount /Itests\host /Itests\host\xdk_stub /Ithird_party\XboxTLS manager\backup_screen.cpp manager\device_screen.cpp manager\plugin_screen.cpp manager\ipc_client.cpp manager\osk.cpp manager\osk_view.cpp manager\pad_art.cpp manager\pad_view.cpp manager\pad_cfg.cpp manager\pad_wizard.cpp manager\pad_draw.cpp manager\pad_screen.cpp manager\profile_cfg.cpp manager\profile_screen.cpp manager\ui_msg.cpp manager\wifi_text.cpp manager\wizard_bt.cpp manager\wizard_ui.cpp manager\wizard_wifi.cpp manager\compact_ui.cpp manager\i18n.cpp manager\renderer.cpp manager\stb_image_impl.cpp src\mousehook\camera_learn.cpp third_party\qrcodegen\qrcodegen.c %BKUP% %BSSL% /link user32.lib"
 rem Teclado en pantalla (X3)
 call :t test_osk "/DOSK_TEST /Itests\host\xdk_stub manager\osk.cpp manager\osk_view.cpp manager\i18n.cpp manager\renderer.cpp manager\stb_image_impl.cpp"
 rem Perfiles por juego (X4)
@@ -143,6 +143,7 @@ call :t test_profile_screen "/DPADSCREEN_TEST /DSCREEN_PROBE /Itests\host\xdk_st
 rem Actualizador por conjunto (X1)
 call :t test_hack_detect
 call :t test_variant_select
+call :t test_clock_sync
 call :t test_manager_semver
 call :t test_manager_update_verify "/Tcsrc\ampjack\core\sha256.c /Tcsrc\ampjack\micro-ecc\uECC.c"
 call :t test_manager_rollback /Tcsrc\ampjack\core\sha256.c

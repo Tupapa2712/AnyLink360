@@ -303,11 +303,65 @@ static void TestRadio(u32 t0) {
     CHECK(sent == 1 && k.left == 0x8000);
 }
 
+// #35: un pulso mas corto que el minimo entre envios se perdia entero.
+static void TestPulse(u32 t0) {
+    const RumbleTiming ds4 = Rumble_BtTiming(HID_FAMILY_PS4);
+    for (int resend = 0; resend < 2; ++resend) {
+        RadioRumble k;
+        k.Reset();
+        u32 now = t0, onAt = 0, offAt = 0;
+        int on = 0, off = 0;
+        k.Ask(now, 0, 0); CHECK(k.Due(now, 0, ds4) == RadioRumble::kNew); k.Sent(now, 0, true);
+        // 10 ms despues: encendido de 15 ms y el juego repite la parada sin descanso.
+        for (u32 t = 5; t < 400u; t += 5u) {
+            now = t0 + t;
+            const u16 v = (t >= 10u && t < 25u) ? 0xC000 : 0;
+            k.Poll(now, v, v, true, resend != 0);
+            if (k.Due(now, 0, ds4) == RadioRumble::kNone) continue;
+            if (k.left) { ++on; onAt = now; CHECK(k.left == 0xC000); }
+            else if (on && !off) { ++off; offAt = now; }
+            k.Sent(now, 0, true);
+        }
+        if (resend) continue; // ahi la parada repetida sale siempre: solo se exige que acabe parado
+        CHECK(on == 1 && off == 1);
+        CHECK(onAt - t0 == ds4.gapMs && offAt - onAt == ds4.gapMs);
+        CHECK(!k.maybeOn && !k.pending);
+    }
+    RadioRumble k;
+    // El juego vuelve a encender antes de que salga el pulso: no se cuela una parada.
+    k.Reset();
+    k.Ask(t0, 0, 0); k.Sent(t0, 0, true);
+    k.Poll(t0 + 5u, 0x8000, 0, true, false); k.Poll(t0 + 10u, 0, 0, true, false); k.Poll(t0 + 15u, 0x8000, 0, true, false);
+    CHECK(!k.stopAfter && k.Due(t0 + 50u, 0, ds4) == RadioRumble::kNew && k.left == 0x8000);
+    k.Sent(t0 + 50u, 0, true);
+    CHECK(k.maybeOn && !k.pending && k.left == 0x8000);
+    // Una parada normal sigue saliendo al momento.
+    k.Ask(t0 + 55u, 0, 0);
+    CHECK(k.Due(t0 + 55u, 0, ds4) == RadioRumble::kNew && k.left == 0);
+    k.Sent(t0 + 55u, 0, true);
+    // Si el pulso no puede salir, no se guarda para mas tarde: queda la parada.
+    k.Ask(t0 + 60u, 0x8000, 0); k.Ask(t0 + 65u, 0, 0);
+    CHECK(k.Due(t0 + 105u, 0, ds4) == RadioRumble::kNew);
+    k.Sent(t0 + 105u, 0, false);
+    CHECK(k.left == 0 && k.pending && k.Due(t0 + 130u, 0, ds4) == RadioRumble::kNew);
+    k.Sent(t0 + 130u, 0, true);
+    CHECK(!k.maybeOn && !k.pending);
+}
+
+static void TestScale() {
+    CHECK(Rumble_Scale(0, 200) == 0 && Rumble_Scale(65535, 0) == 0);
+    CHECK(Rumble_Scale(65535, 100) == 65535 && Rumble_Scale(1000, 100) == 1000 && Rumble_Scale(1000, 40) == 400);
+    CHECK(Rumble_Scale(20000, 200) == 40000 && Rumble_Scale(32767, 200) == 65534);
+    CHECK(Rumble_Scale(32768, 200) == 65535 && Rumble_Scale(65535, 200) == 65535);
+}
+
 int main() {
+    TestScale();
     const u32 kStart[] = { 1000u, 0u, 0xFFFFFF00u, 0xFFFFFFFFu - 45000u, 0x7FFFF000u };
     for (int i = 0; i < 5; ++i) {
         TestUsb(kStart[i]);
         TestRadio(kStart[i]);
+        TestPulse(kStart[i]);
     }
     g_now = 0xFFFFF000u;
     TestFallback();

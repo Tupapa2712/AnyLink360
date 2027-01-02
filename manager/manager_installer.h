@@ -31,7 +31,7 @@ enum AnyLinkInstallState {
 };
 
 struct AnyLinkInstallerOptions {
-    int  lang;              // 0..7 (ML_EN..ML_ZH)
+    int  lang;              // 0..8 (ML_EN..ML_DA)
     int  hackType;          // AnyLinkInstallHackType
     int  sourceMode;        // AnyLinkInstallSource
     int  driveMode;         // AnyLinkInstallDrive

@@ -418,6 +418,22 @@ static void CloseForReboot() {
 
 // Nada de lo que se pinta depende de como estaba la memoria: la misma pantalla con el objeto
 // creado sobre ceros y sobre basura.
+// #35: las ultimas filas del menu principal no se iluminaban.
+static void HubRows() {
+    for (int adv = 0; adv < 2; ++adv) {
+        ManagerApp* a = NewApp(kModes[5]);
+        Base(*a);
+        a->m_advancedMode = adv != 0;
+        a->m_screen = SCREEN_HUB;
+        for (int i = 0; i < a->HubItemCount(); ++i) {
+            a->m_hubIndex = i;
+            for (int f = 0; f < 60; ++f) a->UpdateAnimations(0.033f);
+            for (int k = 0; k < a->HubItemCount(); ++k) CHECK(k == i ? a->m_hubBarLerp[k] > 0.95f : a->m_hubBarLerp[k] < 0.05f);
+        }
+        delete a;
+    }
+}
+
 static void Fresh() {
     std::vector<unsigned long long> want;
     MSetLang(ML_ES);
@@ -475,6 +491,7 @@ static int Checks(const char* shots, const char* only) {
     }
     g_fakeRaster = false;
     g_where = "";
+    HubRows();
     Fresh();
     Trial();
     ExitDash();

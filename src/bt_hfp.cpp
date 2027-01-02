@@ -449,51 +449,6 @@ void BtHfpSession::OnDisconnectHandle(u16 handle) {
     }
 }
 
-void BtHfpSession::OnScoRxPcm8k(const u8* data, u16 len) {
-    if (!data || len < 5u) {
-        return;
-    }
-    // HCI SCO Packet: [2B handle+flags][1B dataLen][LE 16-bit PCM samples...]
-    u16 payloadBytes = static_cast<u16>(data[2]);
-    if (payloadBytes > static_cast<u16>(len - 3u)) {
-        payloadBytes = static_cast<u16>(len - 3u);
-    }
-    const u16 sampleCount = static_cast<u16>(payloadBytes / 2u);
-    if (sampleCount == 0u || sampleCount > 256u) {
-        return;
-    }
-    short nativePcm[256];
-    const u8* src = data + 3;
-    for (u16 i = 0; i < sampleCount; ++i) {
-        const u16 u = static_cast<u16>(static_cast<u16>(src[i * 2]) |
-                                       (static_cast<u16>(src[i * 2 + 1]) << 8));
-        nativePcm[i] = static_cast<short>(u);
-    }
-    PushMicPcm16(nativePcm, sampleCount);
-}
-
-void BtHfpSession::PushMicPcm16(const short* samples, size_t count) {
-    if (!samples || count == 0u) {
-        return;
-    }
-    u16 peak = m_micPeakLevel;
-    u32 w = static_cast<u32>(m_micWritePos);
-    const u32 r = static_cast<u32>(m_micReadPos);
-    for (size_t i = 0; i < count; ++i) {
-        short s = samples[i];
-        u16 mag = static_cast<u16>((s < 0) ? -static_cast<int>(s) : static_cast<int>(s));
-        if (mag > 32767u) mag = 32767u;
-        if (mag > peak) peak = mag;
-        if ((w - r) < kMicRingShorts) {
-            m_micRing[w & (kMicRingShorts - 1u)] = s;
-            ++w;
-        }
-    }
-    m_micWritePos  = static_cast<long>(w);
-    m_micPeakLevel = peak;
-    m_micDecayMs   = 0u;
-}
-
 size_t BtHfpSession::ReadMicPcm16(short* dst, size_t maxSamples) {
     if (!dst || maxSamples == 0u) {
         return 0u;

@@ -239,8 +239,6 @@ void Hid_ButtonOutput(const HidDeviceInfo& info, int raw, u16& buttons, u8& lt, 
 
 // Decodificadores de familia usados tambien por el camino BLE/HOGP.
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad);
-bool DecodeXboxGip(const u8* report, u16 len, HidPadState& pad);
-bool DecodeXboxXid(const u8* report, u16 len, HidPadState& pad);
 bool DecodeWiiRemote(const u8* report, u16 len, HidPadState& pad);
 // Flydigi Vader/Apex: reporte propietario de 32 bytes (USB) y reporte BLE de
 // 15 bytes. El reporte BLE tambien se usa como respaldo para el modo Bluetooth.

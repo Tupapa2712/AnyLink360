@@ -710,22 +710,13 @@ u8 ClassifyBtDeviceKind(u32 classOfDevice) {
     return BT_KIND_UNKNOWN;
 }
 
-const char* BtDeviceKindName(u8 kind) {
-    switch (kind) {
-        case BT_KIND_AUDIO:    return "Audio";
-        case BT_KIND_GAMEPAD:  return "Mando";
-        case BT_KIND_KEYBOARD: return "Teclado";
-        case BT_KIND_MOUSE:    return "Raton";
-        default:               return "BT";
-    }
-}
-
 struct ConfigParseState {
     int parsedCount;
     bool seenHidDefaultsV2;
     bool seenLangDefaultsV11;
     bool seenUsbAudioDefaultV2;
     bool seenBleDefaultV2;
+    bool seenCloudOffV62;
 };
 
 static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseState& st) {
@@ -862,6 +853,8 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
         st.seenLangDefaultsV11 = (val != 0);
     } else if (sscanf(line, "usb_audio_default_v2=%d", &val) == 1) {
         st.seenUsbAudioDefaultV2 = (val != 0);
+    } else if (sscanf(line, "cloud_off_v62=%d", &val) == 1) {
+        st.seenCloudOffV62 = (val != 0);
     } else if (sscanf(line, "ble_default_v2=%d", &val) == 1) {
         st.seenBleDefaultV2 = (val != 0);
     } else if (sscanf(line, "guide_quick_panel=%d", &val) == 1) {
@@ -883,7 +876,7 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
     } else if (sscanf(line, "reboot_close=%d", &val) == 1) {
         outConfig.rebootClose = (val != 0);
     } else if (sscanf(line, "vibration_scale=%d", &val) == 1) {
-        outConfig.vibrationScale = static_cast<u8>(val < 0 ? 0 : (val > 100 ? 100 : val));
+        outConfig.vibrationScale = static_cast<u8>(val < 0 ? 0 : (val > 200 ? 200 : val));
     } else if (sscanf(line, "impulse_triggers=%d", &val) == 1) {
         outConfig.impulseTriggers = (val != 0);
     } else if (sscanf(line, "guitar_pickup=%17s", strVal) == 1) {
@@ -1098,6 +1091,16 @@ bool LoadAnyLinkConfig(const char* appsDir, AnyLinkConfig& outConfig) {
         LogInfo("[CFG] Migracion BLE: escaneo LE/HOGP activado por defecto.");
     }
 
+    // v6.2: el modo nube ya no hace falta y el Manager no lo muestra. Se apaga una vez en
+    // quien lo tuviera encendido; la marca respeta a quien lo vuelva a poner a mano.
+    if (!st.seenCloudOffV62) {
+        outConfig.cloudGamingMode = false;
+        outConfig.cloudOnce = false;
+        outConfig.cloudTest = 0;
+        needSaveAfterMigration = true;
+        LogInfo("[CFG] Modo nube apagado (6.2)");
+    }
+
     Guitar_Normalize(&outConfig.guitar);
     if (needSaveAfterMigration) {
         SaveAnyLinkConfig(appsDir, outConfig);
@@ -1204,6 +1207,7 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
     CFG_APPEND( "xinput_kernel_hooks=%d\n", config.xinputKernelHooks ? 1 : 0);
     CFG_APPEND( "safe_mode=%d\n", config.safeMode ? 1 : 0);
     CFG_APPEND( "cloud_gaming_mode=%d\n", config.cloudGamingMode ? (config.cloudOnce ? CLOUD_MODE_ONCE : CLOUD_MODE_ON) : CLOUD_MODE_OFF);
+    CFG_APPEND( "cloud_off_v62=1\n");
     CFG_APPEND( "cloud_test=%u\n", static_cast<unsigned int>(config.cloudTest));
     CFG_APPEND( "cloud_exit_safe=%d\n", config.cloudExit.safe ? 1 : 0);
     CFG_APPEND( "cloud_exit_fix_all=%d\n", config.cloudExit.all ? 1 : 0);
@@ -1316,14 +1320,14 @@ static volatile LONG g_vibScaleLive = 100;
 static volatile LONG g_impulseLive = 1;
 
 void Config_SetVibrationScale(u8 percent) {
-    if (percent > 100u) percent = 100u;
+    if (percent > 200u) percent = 200u;
     InterlockedExchange(&g_vibScaleLive, static_cast<LONG>(percent));
 }
 
 u8 Config_GetVibrationScale() {
     LONG v = InterlockedCompareExchange(&g_vibScaleLive, 0, 0);
     if (v < 0) v = 0;
-    if (v > 100) v = 100;
+    if (v > 200) v = 200;
     return static_cast<u8>(v);
 }
 

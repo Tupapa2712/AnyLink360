@@ -37,7 +37,6 @@ bool NicArbiter_MayRun(NicOwner who);
 bool NicArbiter_Acquire(NicOwner who);
 void NicArbiter_Release(NicOwner who);
 void NicArbiter_SetWanted(NicOwner who);
-NicOwner NicArbiter_Holder();
 // Enlace de USB Ethernet, contado desde fuera (main.cpp).
 void NicArbiter_ReportUsbCable(bool up);
 bool NicArbiter_UsbCableUp();

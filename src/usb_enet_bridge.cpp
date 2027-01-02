@@ -9,6 +9,7 @@
 #include "usb_enet/UsbEnetChipset.h"
 #include "usb_enet/EnetInitDiag.h"
 #include "usb_enet_hooks.h"
+#include "clock_sync.h"
 #include "nic_arbiter.h"
 #include "usb_enet_logic.h"
 #include "dev_restart.h"
@@ -1600,6 +1601,7 @@ static DWORD WINAPI UsbEnetWorkerThreadProc(LPVOID) {
                             static_cast<unsigned>(stage),
                             static_cast<unsigned>(rxFrames),
                             static_cast<unsigned>(g_UsbEnet.Stats.TransmitFrameCount));
+                    if (linkUp) ClockSync_NotifyLinkUp("usb-enet");
                 }
                 if (Config_GetDiagVerbose() && now - load.sinceMs >= 60000u) LogEnetLoad(load, now);
                 if (now - lastStallCheck >= 500u) {

@@ -422,6 +422,7 @@ static void TestKeys() {
         if (!known) printf("  clave sin decidir en backup_data.cpp: %s\n", key.c_str()); CHECK(known);
     }
     CHECK(keys > 60);
+    CHECK(Backup_KeyClass("cloud_gaming_mode", "1") == BKC_LOCAL && Backup_KeyClass("cloud_off_v62", "1") == BKC_LOCAL);
     CHECK(Backup_KeyClass("cloud_token", "1") == BKC_UNKNOWN && Backup_KeyClass("audio_volume", "clave") == BKC_UNKNOWN && Backup_KeyClass("net_prefer", kToken) == BKC_UNKNOWN);
     CHECK(Backup_KeyClass("screen_aspect", "4:3") == BKC_SETTING && Backup_KeyClass("text_size", "large") == BKC_SETTING);
     CHECK(Backup_KeyClass("ui_sounds", "0") == BKC_SETTING && Backup_KeyClass("ui_volume", "60") == BKC_SETTING);

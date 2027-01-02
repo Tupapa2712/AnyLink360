@@ -57,14 +57,11 @@ void BtHid_Tick(u32 elapsedMs);
 bool BtHid_GetSlotMetaByAddr(const u8 bdAddr[6], char* outName, int nameCap, u32& outCod);
 bool BtHid_ConsumePairedDevice(u8 outBdAddr[6], char outMac[18], char outName[64], u32& outCod);
 
-// Consulta segura para XInput virtual y Manager IPC.
-bool BtHid_GetGamepadState(HidPadState& out);
 bool BtHid_GetSlotGamepadState(u32 index, HidPadState& out);
 bool BtHid_GetSlotStatus(u32 index, HidUsbStatus& out);
 bool BtHid_IsSlotReadyWithData(u32 index);
 u32  BtHid_GetDeviceCount();
 u32  BtHid_GetGeneration();
-bool BtHid_ConsumeGuidePressed();
 bool BtHid_ConsumeSlotGuidePressed(u32 index);
 void BtHid_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
 // Audio por jack DS4 por Bluetooth (experimental): SBC 32 kHz en el informe 0x11.
