@@ -84,6 +84,8 @@ struct Sent { u8 ep; Frame desc, data; u32 pad; bool isData; };
 struct Rig {
     const ChipCase* c;
     bool legacy;
+    bool wrongKey, eapolLost;       // el AP usa otra clave; las respuestas del saludo no le llegan
+    int reports;                    // avisos de entrega pedidos al firmware
     RtwWifi* w;
     std::vector<u8> reg;
     Frame efuse;                // imagen fisica
@@ -115,7 +117,8 @@ struct Rig {
         memset(w, 0xCD, sizeof(*w));
         unplugged = stall = badFw = badMac = btAsked = false;
         answerBt = true;
-        refuse = calibrations = 0;
+        wrongKey = eapolLost = false;
+        refuse = calibrations = reports = 0;
         bulkOuts = k.outs;
         radio = 0; nextBeacon = 0; apChan = 6; apVht = false;
         pn[0] = pn[1] = 0; seq = 1;
@@ -249,6 +252,15 @@ struct Rig {
             const u32 done = 0xABCDE;
             for (int i = 0; i < 4; ++i) r->reg[0x2820 + i] = (u8)(done >> (8 * i));
             ++r->calibrations;
+        }
+        if (L32(h + 8) & (1u << 19)) {                          // pide aviso: el firmware dice si llego
+            Frame c(12, 0);
+            c[0] = r->legacy ? 0x03 : 0xFF;
+            if (!r->legacy) c[2] = 0x0F;
+            c[r->legacy ? 2 : 11] = r->eapolLost ? 0x80 : 0;
+            c[r->legacy ? 8 : 10] = h[24];
+            ++r->reports;
+            r->rx.push_back(Wrap(c, false, 0, true));
         }
         r->sent.push_back(s);
         return true;
@@ -399,6 +411,7 @@ struct Rig {
         Wifi_Pbkdf2Begin(&j, (const u8*)kPass, sizeof(kPass) - 1, (const u8*)"Casa", 4, 4096, 32);
         while (!Wifi_Pbkdf2Step(&j, 4096)) {}
         memcpy(pmk, j.out, 32);
+        if (wrongKey) pmk[0] ^= 1;
         ap.Init(kAp, kMac, pmk, kRsne, 22);
         u8 m[600], e[2400];
         u32 n = ap.M1(m);
@@ -547,6 +560,22 @@ static void TestNet(const ChipCase& k, int chan) {
     ck(r.radio == (chan > 14 ? chan + 6 : chan), "la radio queda en el centro del canal");
     ck(memcmp(&r.reg[0x618], kAp, 6) == 0 && L16(&r.reg[0x6A8]) == 5 && (r.reg[0x102] & 3) == 2, "BSSID, AID y asociado en el chip");
 
+    // El saludo sale con prioridad de voz, velocidad basica y aviso de entrega.
+    int eapol = 0;
+    bool prio = true, plain = true;
+    for (size_t i = 0; i < r.sent.size(); ++i) {
+        const Sent& s = r.sent[i];
+        if (s.data.size() < 34 || (s.data[0] & 0x0C) != 0x08 || s.data[32] != 0x88 || s.data[33] != 0x8E) continue;
+        ++eapol;
+        prio = prio && (L32(&s.desc[4]) >> 8 & 0x1F) == 7 && s.data[24] == 7;
+        // w5: ancho en 5-6, LDPC en 7 y STBC en 8-9; w4: 6 Mb/s
+        plain = plain && (L32(&s.desc[20]) >> 5 & 0x1F) == 0 && (L32(&s.desc[16]) & 0x7F) == 4u &&
+                (L32(&s.desc[12]) & (1u << 8)) && ChecksumOk(k, s.desc);
+    }
+    ck(eapol == 2 && r.reports == 2 && prio, "saludo: M2 y M4 en la cola de voz, con aviso");
+    ck(plain, "saludo: velocidad basica, sin ajustes de los datos");
+    ck(g_log.find("Saludo: respuesta recibida") != std::string::npos, "saludo: el aviso llega al log");
+
     // Claves en la CAM: 4.. la de la consola, 1 la de grupo.
     const u32 pw = 4 << 3, gr = 1 << 3;
     ck(r.cam[pw] == (0x8010u | (kAp[0] << 16) | ((u32)kAp[1] << 24)) && r.cam[pw + 1] == L32(kAp + 2), "CAM: direccion, AES y valida");
@@ -691,6 +720,28 @@ static void TestNet(const ChipCase& k, int chan) {
 }
 
 // Convivencia: el Bluetooth cuenta lo que hace y el driver reparte la radio.
+// Clave mala, o respuesta que no llega al punto de acceso: no se dice lo mismo.
+static void TestHandshake(const ChipCase& k, bool lost) {
+    Rig r(k);
+    r.apChan = 6;
+    r.wrongKey = true;
+    r.eapolLost = lost;
+    ck(!r.Open() && r.StartNet() && !r.Join() && r.w->core.state == WIFI_ST_HANDSHAKE &&
+       r.reports >= 1, "el M3 no llega");
+    r.Run(9000);
+    int slow = 0, ofdm = 0;
+    for (size_t i = 0; i < r.sent.size(); ++i) {
+        const Sent& s = r.sent[i];
+        if ((L32(&s.desc[4]) >> 8 & 0x1F) != 7) continue;
+        ++((L32(&s.desc[16]) & 0x7F) == 4 ? ofdm : slow);
+    }
+    ck(r.reports == (lost ? 13 : 1) && ofdm == r.reports && slow == 0, "perdida: se repite, a 6 Mb/s");
+    ck(r.w->core.state != WIFI_ST_CONNECTED &&
+       (g_log.find("clave incorrecta") == std::string::npos) == lost &&
+       (g_log.find("el saludo WPA2 no termino") != std::string::npos) == lost, "motivo segun si el M2 llego");
+    RtwWifi_Close(r.w);
+}
+
 static void TestCoex(const ChipCase& k) {
     Rig r(k);
     ck(!r.Open() && r.StartNet() && r.Join(), "conectado");
@@ -802,6 +853,8 @@ int main() {
         TestBoot(kChips[i]);
         TestNet(kChips[i], 6);
         TestNet(kChips[i], 36);
+        TestHandshake(kChips[i], false);
+        TestHandshake(kChips[i], true);
         if (kChips[i].combo) TestCoex(kChips[i]);
         TestFailures(kChips[i]);
     }

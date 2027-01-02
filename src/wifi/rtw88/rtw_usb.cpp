@@ -364,14 +364,14 @@ void rtw_usb_rx_buffer(struct rtw_dev *rtwdev, u8 *buf, u32 len, bool c2h_only,
 			if (le32_get_bits(rx_desc->w2, RTW_RX_DESC_W2_C2H) && offset < total &&
 			    desc[offset] == C2H_BT_MP_INFO) {
 				rtw_fw_c2h_cmd_handle(rtwdev, desc + offset, total - offset);
-				desc[offset] = 0xff;	/* ya atendido */
+				desc[offset] = 0;	/* ya atendido; 0xff es C2H_HALMAC */
 			}
 		} else {
 			if (rtw_rx_query_rx_desc(rtwdev, desc, desc + desc_sz, &stat))
 				break;
 			if (!stat.is_c2h)
 				rx(ctx, &stat, desc + offset);
-			else if (desc[offset] != 0xff)
+			else if (desc[offset] != 0)
 				rtw_fw_c2h_cmd_handle(rtwdev, desc + offset, total - offset);
 		}
 

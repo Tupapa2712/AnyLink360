@@ -1921,6 +1921,12 @@ struct rtw_dev {
 	struct rtw_net_if vif;
 	struct rtw_peer peer;
 	u8 sta_cnt;		/* 0 o 1 */
+
+	/* avisos del firmware sobre las tramas EAPOL enviadas */
+	struct {
+		u8 sn;
+		u8 acked, lost;	/* sin recoger por rtw_wifi */
+	} eapol_tx;
 };
 
 bool rtw_io_dead(struct rtw_dev *rtwdev);
