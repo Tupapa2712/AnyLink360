@@ -1177,6 +1177,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"All 5 slots are in use. Disable another plugin first.", // MT_PL_E_FULL
         L"This ini cannot be read or edited safely: damaged, UTF-16 or larger than 16 KB. Nothing was touched.", // MT_PL_E_READ
         L"The change could not be saved. Check that the drive has free space and is not write-protected.", // MT_PL_E_WRITE
+        L"DASHBOARD ON EXIT", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- ES
     {
@@ -2346,6 +2347,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Los 5 slots están ocupados. Desactiva antes otro plugin.", // MT_PL_E_FULL
         L"Este ini no se puede leer o editar con seguridad: dañado, en UTF-16 o de más de 16 KB. No se tocó nada.", // MT_PL_E_READ
         L"No se pudo guardar el cambio. Mira que la unidad tenga espacio y no esté protegida contra escritura.", // MT_PL_E_WRITE
+        L"DASHBOARD AL SALIR", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- PT
     {
@@ -3515,6 +3517,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Os 5 slots estão ocupados. Desativa antes outro plugin.", // MT_PL_E_FULL
         L"Este ini não pode ser lido ou editado com segurança: danificado, em UTF-16 ou com mais de 16 KB. Nada foi alterado.", // MT_PL_E_READ
         L"Não foi possível guardar a alteração. Verifica se a unidade tem espaço e não está protegida contra escrita.", // MT_PL_E_WRITE
+        L"DASHBOARD AO SAIR", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- FR
     {
@@ -4684,6 +4687,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Les 5 slots sont occupés. Désactivez d'abord un autre plugin.", // MT_PL_E_FULL
         L"Ce ini ne peut pas être lu ou modifié sans risque : abîmé, en UTF-16 ou de plus de 16 Ko. Rien n'a été modifié.", // MT_PL_E_READ
         L"Impossible d'enregistrer. Vérifiez que l'unité a de la place et n'est pas protégée en écriture.", // MT_PL_E_WRITE
+        L"DASHBOARD À LA SORTIE", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- RU
     {
@@ -5853,6 +5857,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Все 5 слотов заняты. Сначала отключите другой плагин.", // MT_PL_E_FULL
         L"Этот ini нельзя безопасно прочитать или изменить: повреждён, в UTF-16 или больше 16 КБ. Ничего не изменено.", // MT_PL_E_READ
         L"Не удалось сохранить изменение. Проверьте место на накопителе и защиту от записи.", // MT_PL_E_WRITE
+        L"ОБОЛОЧКА ПРИ ВЫХОДЕ", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- PL
     {
@@ -7022,6 +7027,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Wszystkie 5 slotów jest zajętych. Najpierw wyłącz inny plugin.", // MT_PL_E_FULL
         L"Tego ini nie da się bezpiecznie odczytać ani zmienić: uszkodzony, w UTF-16 lub większy niż 16 KB. Nic nie zmieniono.", // MT_PL_E_READ
         L"Nie udało się zapisać zmiany. Sprawdź wolne miejsce i ochronę przed zapisem.", // MT_PL_E_WRITE
+        L"DASHBOARD PRZY WYJŚCIU", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- DE
     {
@@ -8191,6 +8197,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"Alle 5 Slots sind belegt. Deaktiviere zuerst ein anderes Plugin.", // MT_PL_E_FULL
         L"Diese ini lässt sich nicht sicher lesen oder ändern: beschädigt, UTF-16 oder größer als 16 KB. Nichts wurde angefasst.", // MT_PL_E_READ
         L"Die Änderung konnte nicht gespeichert werden. Prüfe freien Platz und Schreibschutz des Laufwerks.", // MT_PL_E_WRITE
+        L"DASHBOARD BEIM BEENDEN", // MT_CFG_EXIT_DASH
     },
     // ---------------------------------------------------------------- ZH (chino simplificado)
     {
@@ -9360,6 +9367,7 @@ const wchar_t* const kTexts[ML_COUNT][MT_COUNT] = {
         L"5 个插槽都已占用。请先禁用另一个插件。", // MT_PL_E_FULL
         L"无法安全读取或编辑此 ini：已损坏、是 UTF-16 格式或大于 16 KB。未做任何更改。", // MT_PL_E_READ
         L"无法保存更改。请检查驱动器是否有可用空间且未受写保护。", // MT_PL_E_WRITE
+        L"退出时的主界面", // MT_CFG_EXIT_DASH
     }
 };
 

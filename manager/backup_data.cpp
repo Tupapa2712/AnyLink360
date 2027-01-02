@@ -343,9 +343,9 @@ BackupKeyClass Backup_KeyClass(const std::string& key, const std::string& value)
     static const char* const kMarks[7] = { "theme", "manager_advanced", "usb_audio_default_v2", "ble_default_v2",
         "hid_defaults_v2", "lang_defaults_v11", "overlay_enabled" };
     static const char* const kLocal[6] = { "bt_last_ctrl", "bt_last_port", "last_device", "setup_done", "config_end", "saved_count" };
-    static const char* const kConsole[3] = { "hack_type", "dashboard", "dashboard_path" };
+    static const char* const kConsole[4] = { "hack_type", "dashboard", "dashboard_path", "exit_dashboard" };
     if (InList(key, kLocal, 6)) return BKC_LOCAL;
-    if (InList(key, kConsole, 3)) return IsWord(value, 120u, " :\\.-()[]") ? BKC_CONSOLE : BKC_UNKNOWN;
+    if (InList(key, kConsole, 4)) return IsWord(value, 120u, " :\\.-()[]") ? BKC_CONSOLE : BKC_UNKNOWN;
     if (Starts(key, "saved_")) return BKC_PAIR;
     for (size_t i = 0; i < sizeof(kReportSettings) / sizeof(kReportSettings[0]); ++i) {
         if (key == kReportSettings[i].key) return IsInt(value, 9u) ? BKC_SETTING : BKC_UNKNOWN;

@@ -210,6 +210,15 @@ static void TestDash() {
     CHECK(!Dash_IsOurTitleDir("FFFF3601_00000000") && !Dash_IsOurTitleDir("FFFF3601_1") && !Dash_IsOurTitleDir("FFFF3602_00000189") &&
           !Dash_IsOurTitleDir("FFFF3601_000001890"));
     for (int i = 0; i < DASH_COUNT; ++i) CHECK(Dash_ParseSetting(Dash_Key(i)) == i);
+    // Al salir: el .xex propio antes que default.xex, y solo los que estan.
+    CHECK(strcmp(Dash_Exe(DASH_OMNI360, 0), "Omni360.xex") == 0 && strcmp(Dash_Exe(DASH_OMNI360, 1), "default.xex") == 0 && !Dash_Exe(DASH_OMNI360, 2));
+    CHECK(strcmp(Dash_Exe(DASH_NEXUS, 0), "default.xex") == 0 && !Dash_Exe(DASH_NEXUS, 1));
+    CHECK(!Dash_Exe(DASH_AUTO, 0) && !Dash_Exe(DASH_OTHER, 0) && !Dash_Exe(DASH_COUNT, 0) && !Dash_Exe(DASH_AURORA, -1));
+    bool have[DASH_COUNT] = { false };
+    CHECK(Dash_NextExit(have, DASH_AUTO, 1) == DASH_AUTO && Dash_NextExit(have, DASH_NEXUS, 1) == DASH_AUTO);
+    have[DASH_AURORA] = have[DASH_OMNI360] = have[DASH_OTHER] = true;
+    CHECK(Dash_NextExit(have, DASH_AUTO, 1) == DASH_AURORA && Dash_NextExit(have, DASH_AURORA, 1) == DASH_OMNI360);
+    CHECK(Dash_NextExit(have, DASH_OMNI360, 1) == DASH_AUTO && Dash_NextExit(have, DASH_AUTO, -1) == DASH_OMNI360);
     // La carpeta elegida a mano se mira aunque el dashboard no se reconozca; las demas, no.
     DashEntry other = l.e[0];
     other.kind = DASH_OTHER;

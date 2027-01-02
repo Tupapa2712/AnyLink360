@@ -905,6 +905,26 @@ void ManagerSet_DropTemps(const MsetInfo& in) {
     delete t;
 }
 
+void ManagerSet_FindDashes(DashPaths& out) {
+    char value[40];
+    DashList l;
+    memset(&out, 0, sizeof(out));
+    AnyLinkInstaller_ReadText("dashboard", value, sizeof(value));
+    ScanDashes(Dash_ParseSetting(value), l);
+    for (int i = 0; i < l.count; ++i) {
+        const int kind = l.e[i].kind;
+        if (out.xex[kind][0]) continue;
+        for (int n = 0; const char* exe = Dash_Exe(kind, n); ++n) {
+            char path[200];
+            _snprintf(path, sizeof(path) - 1u, "%s\\%s", l.e[i].dir, exe);
+            path[sizeof(path) - 1u] = '\0';
+            if (!IsFile(path)) continue;
+            strcpy(out.xex[kind], path);
+            break;
+        }
+    }
+}
+
 int ManagerSet_SyncDash() {
     const DiskLock lock(false);
     if (!lock.held) return 0;

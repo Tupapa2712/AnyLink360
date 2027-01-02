@@ -55,6 +55,24 @@ inline int Dash_Classify(const char* xexPath) {
     return DASH_OTHER;
 }
 
+// Su .xex dentro de la carpeta, el mas propio primero. NULL = no hay mas.
+inline const char* Dash_Exe(int kind, int i) {
+    static const char* const kOwn[DASH_COUNT] = { NULL, "Aurora.xex", "Omni360.xex", NULL, NULL, NULL, NULL };
+    if (kind <= DASH_AUTO || kind >= DASH_OTHER || i < 0) return NULL;
+    if (kOwn[kind]) return i == 0 ? kOwn[kind] : i == 1 ? "default.xex" : NULL;
+    return i == 0 ? "default.xex" : NULL;
+}
+
+// El que se puede elegir para salir despues de 'now' (dir 1 o -1): automatico y los que hay en la
+// consola. Si no hay otro devuelve 'now'.
+inline int Dash_NextExit(const bool* have, int now, int dir) {
+    for (int n = 1; n < DASH_OTHER; ++n) {
+        const int k = ((now + dir * n) % DASH_OTHER + DASH_OTHER) % DASH_OTHER;
+        if (k == DASH_AUTO || have[k]) return k;
+    }
+    return now;
+}
+
 inline bool Dash_HasGameData(int kind) { return kind == DASH_AURORA || kind == DASH_FREESTYLE; }
 
 // Capturas. A diferencia de las otras tres imagenes, Aurora guarda aqui tambien las del usuario.

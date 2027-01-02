@@ -754,6 +754,7 @@ public:
         m_rebootMs = m_busyMs = 0u;
         m_soundsOn = true;
         m_soundVolume = UISND_VOLUME_DEFAULT;
+        m_exitDash = DASH_AUTO;
         m_soundHeadset = false;
         m_padPorts = m_soundTaskMs = m_soundReady = m_soundFailed = 0u;
         memset(&m_usbStatus, 0, sizeof(m_usbStatus));
@@ -897,6 +898,7 @@ public:
                        static_cast<unsigned>(GetExceptionCode()));
         }
         ReadSoundSettings();
+        ReadExitSetting();
         ManagerLog("[MANAGER] sonidos: ui_sounds=%d ui_volume=%d listos=%d/%d wav_propios=%d", m_soundsOn ? 1 : 0, m_soundVolume,
                    m_uiAudio.Ready(), static_cast<int>(UISND_COUNT), m_uiAudio.UserFiles());
 
@@ -1257,16 +1259,29 @@ public:
                 }
             }
         }
+        // Lo elegido en Ajustes manda sobre launch.ini. Si ya no esta, se sale como siempre.
+        bool chosenExit = false;
+        if (m_exitDash != DASH_AUTO) {
+            static DashPaths found;
+            ManagerSet_FindDashes(found);
+            if (found.xex[m_exitDash][0] != '\0') {
+                _snprintf(launchDefaultUse, sizeof(launchDefaultUse) - 1, "%s", found.xex[m_exitDash]);
+                launchDefaultUse[sizeof(launchDefaultUse) - 1] = '\0';
+                chosenExit = true;
+            } else {
+                ManagerLog("[MANAGER] exit_dashboard=%s not found; automatic", Dash_Key(m_exitDash));
+            }
+        }
         bool launched = false;
         if (launchDefaultUse[0] != '\0') {
             FILE* df = fopen(launchDefaultUse, "rb");
             if (df) {
                 fclose(df);
-                ManagerLog("[MANAGER] launching launch.ini Default: %s", launchDefaultUse);
+                ManagerLog("[MANAGER] launching %s: %s", chosenExit ? "exit_dashboard" : "launch.ini Default", launchDefaultUse);
                 Sleep(150);
                 launched = true;
                 XLaunchNewImage(launchDefaultUse, 0);
-                ManagerLog("[MANAGER] Default launch returned; trying fallback paths");
+                ManagerLog("[MANAGER] %s launch returned; trying fallback paths", chosenExit ? "exit_dashboard" : "Default");
                 launched = false;
             }
         }
@@ -1301,7 +1316,7 @@ enum CfgItemId {
     CFG_SAVE = 0, CFG_RECONNECT, CFG_FORGET, CFG_IPC, CFG_LANG,
     CFG_THEME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED, CFG_DS4_AUDIO,
     CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_FACTORY, CFG_INSTALLER, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT,
-    CFG_REPAIR, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_KEYBOARD, CFG_BACKUP, CFG_ASPECT, CFG_TEXT_SIZE, CFG_DEVICES, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_PLUGINS, CFG_ITEM_COUNT
+    CFG_REPAIR, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_KEYBOARD, CFG_BACKUP, CFG_ASPECT, CFG_TEXT_SIZE, CFG_DEVICES, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_PLUGINS, CFG_EXIT_DASH, CFG_ITEM_COUNT
     };
 
     const char* WirelessStateLabel() const {
@@ -1452,22 +1467,22 @@ enum CfgItemId {
         return (i < 12) ? kSimple[i] : CTRL_DISCONNECT;
     }
 
-    int CfgItemCount() const { return m_advancedMode ? 30 : 25; }
+    int CfgItemCount() const { return m_advancedMode ? 31 : 26; }
 
     CfgItemId CfgItemAt(int i) const {
-        static const CfgItemId kFull[30] = {
+        static const CfgItemId kFull[31] = {
             CFG_INSTALLER, CFG_REPAIR, CFG_PLUGINS, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_ADV_HDR, CFG_SAVE, CFG_RECONNECT, CFG_FORGET, CFG_IPC,
             CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE,
             CFG_ADVANCED, CFG_DS4_AUDIO, CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_FACTORY,
-            CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT
+            CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT_DASH, CFG_EXIT
         };
-        static const CfgItemId kSimple[25] = {
+        static const CfgItemId kSimple[26] = {
             CFG_INSTALLER, CFG_REPAIR, CFG_PLUGINS, CFG_DEVICES, CFG_BACKUP, CFG_REPORT, CFG_UPDATE_CHECK, CFG_LANG, CFG_THEME, CFG_KEYBOARD, CFG_ASPECT, CFG_TEXT_SIZE, CFG_SOUNDS, CFG_SOUND_VOLUME, CFG_VIBRATION, CFG_IMPULSE, CFG_ADVANCED,
-            CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_SAVE, CFG_FACTORY, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT
+            CFG_USB_ETH, CFG_CLOUD_GAMING, CFG_CLOUD_EXIT_FIX, CFG_SAVE, CFG_FACTORY, CFG_UPDATE, CFG_FIRMWARE, CFG_EXIT_DASH, CFG_EXIT
         };
         if (i < 0) i = 0;
-        if (m_advancedMode) return (i < 30) ? kFull[i] : CFG_EXIT;
-        return (i < 25) ? kSimple[i] : CFG_EXIT;
+        if (m_advancedMode) return (i < 31) ? kFull[i] : CFG_EXIT;
+        return (i < 26) ? kSimple[i] : CFG_EXIT;
     }
 
     void ClampModeCursors() {
@@ -1655,6 +1670,29 @@ enum CfgItemId {
         m_uiAudio.SetSettings(on, volume);
         m_uiAudio.PlayClick();
         ShowToast(ok ? MText(MT_TOAST_SAVED) : MText(MT_FLAG_FAIL));
+    }
+
+    void ReadExitSetting() {
+        char v[24];
+        m_exitDash = AnyLinkInstaller_ReadText("exit_dashboard", v, sizeof(v)) ? Dash_ParseSetting(v) : DASH_AUTO;
+        if (m_exitDash == DASH_OTHER) m_exitDash = DASH_AUTO;
+    }
+
+    // Solo se ofrecen los dashboards que estan en la consola.
+    void ChangeExitDash(int dir) {
+        static DashPaths found;
+        ManagerSet_FindDashes(found);
+        bool have[DASH_COUNT];
+        for (int i = 0; i < DASH_COUNT; ++i) have[i] = found.xex[i][0] != '\0';
+        const int next = Dash_NextExit(have, m_exitDash, dir);
+        if (next == m_exitDash) {
+            ShowToast(MText(MT_UNAVAILABLE));
+            return;
+        }
+        const bool ok = AnyLinkInstaller_WriteText("exit_dashboard", Dash_Key(next));
+        m_exitDash = next;                              // sin guardar, vale para esta salida
+        m_uiAudio.PlayClick();
+        ShowToast(MText(ok ? MT_TOAST_SAVED : MT_FLAG_FAIL));
     }
 
     void PollInput(float dt, InputState& out) {
@@ -4368,6 +4406,8 @@ enum CfgItemId {
                 ChangeSounds(!m_soundsOn, m_soundVolume);
             } else if (item == CFG_SOUND_VOLUME && (in.left || in.right || in.pressA)) {
                 ChangeSounds(m_soundsOn, UiSound_StepVolume(m_soundVolume, in.left ? -1 : 1));
+            } else if (item == CFG_EXIT_DASH && (in.left || in.right || in.pressA)) {
+                ChangeExitDash(in.left ? -1 : 1);
             } else if (item == CFG_THEME && (in.left || in.right || in.pressA)) {
                 int dir = (in.left) ? -1 : 1;
                 m_theme = (m_theme + dir + 5) % 5;
@@ -6864,6 +6904,10 @@ enum CfgItemId {
                 case CFG_ADV_HDR:
                     label = MText(MT_CFG_ADV_HDR);
                     badge = MText(MT_PRESS_A);
+                    break;
+                case CFG_EXIT_DASH:
+                    label = MText(MT_CFG_EXIT_DASH);
+                    badge = DashLabel(m_exitDash);
                     break;
                 case CFG_EXIT:
                     label = MText(MT_CFG_EXIT);
@@ -10196,6 +10240,7 @@ enum CfgItemId {
     UiAudio             m_uiAudio;
     bool                m_soundsOn;         // ui_sounds
     int                 m_soundVolume;      // ui_volume, de 10 a 100
+    int                 m_exitDash;         // exit_dashboard (DashKind); DASH_AUTO = launch.ini y rutas de siempre
     bool                m_soundHeadset;     // auricular Bluetooth conectado
     unsigned int        m_padPorts;         // mandos en XInput, un bit cada uno
     unsigned int        m_soundTaskMs;

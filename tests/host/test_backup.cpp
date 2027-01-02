@@ -425,7 +425,7 @@ static void TestKeys() {
     CHECK(Backup_KeyClass("cloud_token", "1") == BKC_UNKNOWN && Backup_KeyClass("audio_volume", "clave") == BKC_UNKNOWN && Backup_KeyClass("net_prefer", kToken) == BKC_UNKNOWN);
     CHECK(Backup_KeyClass("screen_aspect", "4:3") == BKC_SETTING && Backup_KeyClass("text_size", "large") == BKC_SETTING);
     CHECK(Backup_KeyClass("ui_sounds", "0") == BKC_SETTING && Backup_KeyClass("ui_volume", "60") == BKC_SETTING);
-    CHECK(Backup_KeyClass("saved_0_key", "1") == BKC_PAIR && Backup_KeyClass("last_device", "1") == BKC_LOCAL && Backup_KeyClass("dashboard_path", "Hdd1:\\Aurora\\Aurora.xex") == BKC_CONSOLE);
+    CHECK(Backup_KeyClass("saved_0_key", "1") == BKC_PAIR && Backup_KeyClass("last_device", "1") == BKC_LOCAL && Backup_KeyClass("dashboard_path", "Hdd1:\\Aurora\\Aurora.xex") == BKC_CONSOLE && Backup_KeyClass("exit_dashboard", "omni360") == BKC_CONSOLE);
     // Sitio propio: ni la copia del actualizador, ni lo que borra el instalador de PC.
     const std::string cs = Get("installer\\src\\AnyLink360Installer.cs"); CHECK(cs.find("AnyLink/backup") != std::string::npos && cs.find("settings_backup") == std::string::npos);
     CHECK(std::string(BACKUP_DIR).find(SET_DIR_BACKUP) != 0 && std::string(SET_DIR_SETTINGS).find(SET_DIR_UPDATE "\\") == 0);

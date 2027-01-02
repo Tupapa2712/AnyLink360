@@ -94,7 +94,8 @@ static const ReportWord kReportWords[] = {
     {"keyboard", {"anylink", "console", NULL}},
     {"screen_aspect", {"auto", "4:3", "16:9", NULL}},
     {"text_size", {"normal", "large", NULL}},
-    {"dashboard", {"auto", "aurora", "omni360", "series360", "freestyle", "nexus", "other", NULL}}
+    {"dashboard", {"auto", "aurora", "omni360", "series360", "freestyle", "nexus", "other", NULL}},
+    {"exit_dashboard", {"auto", "aurora", "omni360", "series360", "freestyle", "nexus", NULL}}
 };
 
 // Claves que no salen nunca y por que; test_report exige que toda clave guardada este
